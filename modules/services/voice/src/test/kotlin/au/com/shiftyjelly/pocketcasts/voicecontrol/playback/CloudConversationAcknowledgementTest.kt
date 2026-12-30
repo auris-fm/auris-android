@@ -100,6 +100,7 @@ class CloudConversationAcknowledgementTest {
         gracePeriodSignal = signal,
         currentPlaybackPositionMs = { null },
         elapsedNowMs = { 0L },
+        onsetClockNowMs = { 0L },
     )
 
     @Test

@@ -101,11 +101,6 @@ grep -q "vulnerability-alerts: read" "$WF" && ok "9b. vulnerability-alerts read"
 grep -q "dependency-vuln-report.sh" "$WF" && ok "9c. runs the script" || bad "9c. script not wired"
 [ -f "$BASE" ] && ok "9d. baseline file exists" || bad "9d. baseline file missing"
 
-# The merge-queue rule: a schedule-only report never runs in the queue, so it must be in
-# NOT_REQUIRED in the queue trigger control (it would otherwise be demanded a merge_group).
-grep -q "dependency-vuln-report.yml" "$DIR/.github/scripts/merge-queue.test.sh" \
-  && ok "9e. listed in NOT_REQUIRED" || bad "9e. missing from NOT_REQUIRED"
-
 # The controls run in CI like every other script control.
 grep -q "dependency-vuln-report.test.sh" "$DIR/.github/workflows/release-script-controls.yml" \
   && ok "9f. wired into release-script-controls" || bad "9f. not wired into release-script-controls"

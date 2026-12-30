@@ -35,6 +35,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.robolectric.RuntimeEnvironment
 import uniffi.fingerprint_uniffi.CheckpointMatcher
@@ -129,6 +130,7 @@ class FingerprintDecodeHarness(
             referenceRetriever = FingerprintReferenceRetriever(
                 OkHttpClient(),
                 RuntimeEnvironment.getApplication(),
+                mock<EventHorizon>(),
             ),
             eventHorizon = eventHorizon,
             // A real application context: the platform check reads the package manager.
@@ -143,6 +145,9 @@ class FingerprintDecodeHarness(
             cloudFetcher = cloudReferenceSource,
             cloudReferenceStore = cloudReferenceStore,
             decodePolicy = decodePolicy,
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            },
             scope = scope,
             audioStreamOpener = FakeAudioStreamOpener(),
             fingerprinterFactory = WindowedFingerprinterFactory { _, _ -> fakeStreamer() },
@@ -258,7 +263,7 @@ class FingerprintDecodeHarness(
                 podcastUuid: String,
                 cachedEtag: String?,
             ): CloudFingerprintReferenceFetcher.Fetch = if (data == null) {
-                CloudFingerprintReferenceFetcher.Fetch.Unavailable
+                CloudFingerprintReferenceFetcher.Fetch.Unavailable("decode")
             } else {
                 CloudFingerprintReferenceFetcher.Fetch.Fresh(data, "etag")
             }

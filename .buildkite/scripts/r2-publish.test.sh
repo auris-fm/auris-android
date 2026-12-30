@@ -28,6 +28,36 @@ cp "$DIR/.buildkite/commands/auris-r2-apk.sh" "$WORK/repo/.buildkite/commands/"
 # then test a laxer script than production runs.
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
 cp "$DIR/.buildkite/scripts/verify-play-apk.sh" "$WORK/repo/.buildkite/scripts/"
+# The step sources auris-hosted-tools.sh (which sources the interpreter
+# gate) before anything else, so the fixture carries those from the start.
+cp "$DIR/.buildkite/commands/auris-hosted-tools.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.buildkite/commands/auris-hosted-tools-lib.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
+# this machine's PATH resolves -- the interpreter gate has its own suite. Without this the producer
+# fails at that gate and every case below reads as a hand-off defect.
+cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
+mkdir -p "$WORK/repo/pin-bin"
+cat > "$WORK/repo/pin-bin/ruby" <<'PINSTUB'
+#!/bin/bash
+if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
+  echo "ruby $(cat .ruby-version) (fixture) [arm64-darwin]"
+  exit 0
+fi
+exec REAL_RUBY_PLACEHOLDER "$@"
+PINSTUB
+sed -i.bak "s|REAL_RUBY_PLACEHOLDER|$(command -v ruby)|" "$WORK/repo/pin-bin/ruby" && rm -f "$WORK/repo/pin-bin/ruby.bak"
+cat > "$WORK/repo/pin-bin/bundle" <<'PINSTUB'
+#!/bin/bash
+if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
+  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ \t]/,""); print}' Gemfile.lock)"
+  exit 0
+fi
+exit 0
+PINSTUB
+chmod +x "$WORK/repo/pin-bin/ruby" "$WORK/repo/pin-bin/bundle"
+
 printf 'versionName=8.20\nversionCode=9452\n' > "$WORK/repo/version.properties"
 printf 'dummy-apk-bytes-v1' > "$WORK/apk.bin"
 
@@ -65,6 +95,30 @@ chmod +x "$WORK/bin/rclone"
 # Mock curl: the create-only SigV4 PUT. Honors If-None-Match: * against the
 # store (412 when the object exists), records the header so the control can
 # assert the condition rides the committing request.
+# pkg-config stub: the real hosted image has NO libffi headers, so the
+# tools script must install libffi-dev+pkg-config; the stub lets the
+# default controls pass through while the header rows exercise the
+# install/fail-closed branches.
+export MOCK_APT_DONE="$WORK/apt-installed"
+cat > "$WORK/bin/pkg-config" <<'MOCK'
+#!/bin/bash
+# MOCK_PKG_CONFIG_LIBFFI=absent simulates the image before the install;
+# once the apt stub has "installed" (marker file), libffi exists.
+if [ "${MOCK_PKG_CONFIG_LIBFFI:-present}" = absent ]; then
+  [ -f "$MOCK_APT_DONE" ] && exit 0
+  exit 1
+fi
+exit 0
+MOCK
+# apt-get stub: records its argv; MOCK_APT_GET_EXIT sets its rc; a
+# successful `install` writes the marker the pkg-config stub honours.
+cat > "$WORK/bin/apt-get" <<'MOCK'
+#!/bin/bash
+echo "apt-get $*" >> "$MOCK_LOG"
+if [ "$1" = install ] && [ "${MOCK_APT_GET_EXIT:-0}" = 0 ]; then touch "$MOCK_APT_DONE"; fi
+exit "${MOCK_APT_GET_EXIT:-0}"
+MOCK
+chmod +x "$WORK/bin/pkg-config" "$WORK/bin/apt-get"
 cat > "$WORK/bin/curl" <<'MOCK'
 #!/bin/bash
 echo "curl $*" >> "$MOCK_LOG"
@@ -82,6 +136,18 @@ for a in "$@"; do
   case "$a" in https://*) url="$a";; "If-None-Match: *") cond=1;; esac
   prev="$a"
 done
+# Release downloads (rclone zip, ruby tarball) get TAMPERED bytes: the
+# checksum controls below prove the step fails closed on a wrong digest,
+# so the mock must hand out bytes that do not match the pinned digests.
+case "$*" in
+  *releases/download/*)
+    [ -n "$out" ] || exit 0
+    # MOCK_RELEASE_BODY_FILE: serve this exact file instead of tampered
+    # bytes, so the wrong-layout control can ship a digest-pinned fixture.
+    if [ -n "${MOCK_RELEASE_BODY_FILE:-}" ]; then cp "$MOCK_RELEASE_BODY_FILE" "$out"
+    else printf 'tampered-bytes' > "$out"; fi
+    exit 0 ;;
+esac
 if [ -n "${MOCK_CURL_FAIL_BODY:-}" ]; then
   # Like curl -o: the error body goes to the output file on ANY status.
   [ -n "$out" ] && printf '%s' "$MOCK_CURL_FAIL_BODY" > "$out"
@@ -121,17 +187,47 @@ MOCK
 chmod +x "$WORK/bin/buildkite-agent"
 
 # Mock bundle exec ruby fetcher: copies the fixture APK into place.
+# ruby stub: PATH already resolving the pinned interpreter is the
+# skip-install path the step takes when the image carries the right ruby
+cat > "$WORK/bin/ruby" <<'RUBYMOCK'
+#!/bin/bash
+# MOCK_RUBY_VERSION simulates an image whose system ruby is too old, which
+# is what sends the step into the install branch.
+[ "$1" = "-v" ] && { echo "ruby ${MOCK_RUBY_VERSION:-3.4.9} (stub) [x86_64-linux]"; exit 0; }
+exec "$(command -v real-ruby || command -v ruby3 || echo /usr/bin/ruby)" "$@"
+RUBYMOCK
+chmod +x "$WORK/bin/ruby"
+
 cat > "$WORK/bin/bundle" <<'MOCK'
 #!/bin/bash
+echo "bundle $*" >> "$MOCK_LOG"
 # Require `bundle install` before any `bundle exec` (checkout-local
 # vendor/bundle must be prepared in THIS step, like the Play step).
-if [ "$1" = install ]; then touch "$MOCK_BUNDLE_INSTALLED"; exit 0; fi
+if [ "$1" = "-v" ]; then
+  # relative path: the stub runs at the fixture repo root and $DIR is not
+  # exported (it would be empty in the child and print a bare version)
+  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ 	]/,""); print}' Gemfile.lock)"
+  exit 0
+fi
+# Order gate: the tools script exports AURIS_TOOLS_READY; if it were sourced
+# AFTER the bundle block (the regression that ran bundle on system 3.2.3),
+# install would run without the marker and the step must fail here.
+if [ "$1" = install ]; then
+  if [ "${AURIS_TOOLS_READY:-}" != 1 ]; then
+    echo "FAIL: bundle install ran before auris-hosted-tools.sh (system ruby, not pinned)" >&2
+    exit 1
+  fi
+  touch "$MOCK_BUNDLE_INSTALLED"; exit 0
+fi
 if [ "$1 $2" = "exec ruby" ]; then
   if [ ! -f "$MOCK_BUNDLE_INSTALLED" ]; then
     echo "FAIL: bundle exec without bundle install" >&2
     exit 1
   fi
   cp "$MOCK_APK" "$6"
+  # the step's EXIT cleanup removes the credentials file; capture what the
+  # upload stage actually saw
+  cp google-upload-credentials.json "$MOCK_SA_CAPTURE" 2>/dev/null
 fi
 exit 0
 MOCK
@@ -147,11 +243,13 @@ export PATH="$WORK/bin:$PATH"
 export MOCK_STORE="$WORK/store" MOCK_META="$WORK/meta" MOCK_SECRETS="$WORK/secrets"
 export MOCK_LOG="$WORK/rclone.log" MOCK_APK="$WORK/apk.bin" MOCK_ARTIFACTS="$WORK/artifacts"
 export MOCK_CURL_ARGV="$WORK/curl-argv" MOCK_CURL_STDIN="$WORK/curl-stdin"
-export MOCK_BUNDLE_INSTALLED="$WORK/bundle-installed"
+export MOCK_BUNDLE_INSTALLED="$WORK/bundle-installed" MOCK_SA_CAPTURE="$WORK/sa-captured"
 mkdir -p "$MOCK_ARTIFACTS"
 printf 'id' > "$MOCK_SECRETS/R2_APK_ACCESS_KEY_ID"
 printf 'secret' > "$MOCK_SECRETS/R2_APK_SECRET_ACCESS_KEY"
-export PLAY_SERVICE_ACCOUNT_JSON='{}'
+# The store also carries the Play service account: the hosted-queue path
+# reads it from here (the mini supplies it as env instead).
+printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 # The step passes the job's CA bundle to rclone explicitly (Go ignores SSL_CERT_FILE on macOS)
 # and fails closed without one. These controls are about identity and atomicity, so give the
 # fixture a readable bundle; the CA rule has its own suite.
@@ -165,6 +263,7 @@ run_r2() { (cd "$WORK/repo" && ./.buildkite/commands/auris-r2-apk.sh >/dev/null 
 run_r2; check "fresh publish succeeds" 0 "$?"
 [ -f "$MOCK_STORE/auris-download/apk/auris-8.20-9522.apk" ] && r=ok || r=missing
 check "versioned object created" ok "$r"
+
 grep -q 'If-None-Match: \*' "$MOCK_LOG" && r=ok || r=missing
 check "create-only header sent" ok "$r"
 grep -q '"versionCode": 9522' "$MOCK_STORE/auris-download/apk/latest.json" && r=ok || r=missing
@@ -198,6 +297,148 @@ grep -q 'If-None-Match' "$MOCK_CURL_ARGV" && r=ok || r=missing
 check "condition still passed as header arg" ok "$r"
 grep -q 'user = "id:secret"' "$MOCK_CURL_STDIN" && r=ok || r=missing
 check "expected credential arrives via stdin config" ok "$r"
+
+# 2. HOSTED MOVE, ONE CREDENTIAL PATH: the store is the only source (the
+# mini's file gate does not exist on hosted agents, and two paths means
+# two policies). The store value must reach the upload stage, and a
+# secret-get DENIAL (non-zero exit, like the policy gives a PR build) must
+# fail the step closed, naming the credential -- no fallback may turn a
+# denial into a green build.
+rm -f "$MOCK_CURL_ARGV" "$MOCK_CURL_STDIN" "$MOCK_LOG"
+run_r2; check "store-only path publishes" 0 "$?"
+[ "$(cat "$MOCK_SA_CAPTURE" 2>/dev/null)" = '{"type":"service_account"}' ] && r=ok || r="wrong: $(cat "$MOCK_SA_CAPTURE" 2>/dev/null)"
+check "store SA reached the upload stage" ok "$r"
+rm -f "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON" "$MOCK_LOG"
+# a leftover mini-gate env value must NOT rescue the step once the store
+# denies: one source means one policy
+OUTS="$(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"legacy-mini-gate"}' ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCS=$?
+check "secret-get denial fails the step" 1 "$RCS"
+echo "$OUTS" | grep -q "PLAY_SERVICE_ACCOUNT_JSON missing" && r=ok || r="wrong: $OUTS"
+check "denial names the missing credential" ok "$r"
+printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
+
+# 2b. CHECKSUM FAIL-CLOSED: the install branches are the security gates.
+# The curl mock serves tampered bytes for release downloads, so:
+# (a) an interpreter too old sends the step into the ruby install, whose
+#     digest check must fail the step BEFORE any tar unpacks; and
+# (b) rclone missing from PATH sends it into the rclone install, whose
+#     digest check must fail the step. Neither may publish anything.
+# a PATH without apt-get (pkg-config stays in $WORK/bin)
+rm -rf "$WORK/bin-noapt"; mkdir -p "$WORK/bin-noapt"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = apt-get ] || ln -s "$f" "$WORK/bin-noapt/$b"; done
+rm -f "$MOCK_CURL_ARGV" "$MOCK_CURL_STDIN" "$MOCK_LOG"
+# a clean slate, so "nothing published" is checkable after the failure
+rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
+OUTC="$(cd "$WORK/repo" && MOCK_RUBY_VERSION=3.2.3 ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCC=$?
+check "old interpreter + tampered tarball fails the step" 1 "$RCC"
+echo "$OUTC" | grep -q "ruby tarball failed the checksum" && r=ok || r="wrong: $OUTC"
+check "ruby checksum failure names itself" ok "$r"
+find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
+check "nothing published after the ruby checksum failure" ok "$r"
+[ -f "$WORK/repo/ruby-3.4.9-ubuntu-24.04-x64.tar.gz" ] && r=kept || r=ok
+check "tampered ruby tarball removed" ok "$r"
+# (b) rclone not on PATH: same PATH minus the rclone stub
+rm -rf "$WORK/bin2"; mkdir -p "$WORK/bin2"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = rclone ] || ln -s "$f" "$WORK/bin2/$b"; done
+# The host may carry a REAL rclone (e.g. /usr/local/bin) that `command -v`
+# would find and use to skip the install branch; strip every PATH dir that
+# has one, so PATH resolves NO rclone anywhere.
+BASE_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -x "$d/rclone" ] || printf '%s\n' "$d"; done | paste -sd: -)"
+rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
+rm -f "$MOCK_LOG"
+OUTR="$(cd "$WORK/repo" && PATH="$WORK/bin2:$BASE_PATH" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCR=$?
+check "rclone missing + tampered zip fails the step" 1 "$RCR"
+echo "$OUTR" | grep -q "rclone zip failed the checksum" && r=ok || r="wrong: $OUTR"
+check "rclone checksum failure names itself" ok "$r"
+find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
+check "nothing published after the rclone checksum failure" ok "$r"
+
+# (b2) NATIVE GEM HEADERS: the pinned image has no libffi headers, so
+# the tools script must install libffi-dev+pkg-config BEFORE bundle
+# install, and fail closed when they are still unavailable.
+# (i) install fails -> fail closed, message names the install
+rm -f "$MOCK_LOG"
+OUTH="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent MOCK_APT_GET_EXIT=100 ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCH=$?
+check "apt install failure fails the step" 1 "$RCH"
+echo "$OUTH" | grep -q "libffi-dev/pkg-config install failed" && r=ok || r="wrong: $OUTH"
+check "apt failure names the install" ok "$r"
+# (ii) success path: absent -> apt ok -> headers afterwards -> step goes on
+rm -f "$MOCK_LOG" "$MOCK_APT_DONE"
+rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
+OUTS="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCS=$?
+check "absent headers + successful install completes the step" 0 "$RCS"
+[ -f "$MOCK_APT_DONE" ] && r=ok || r="apt marker missing"
+check "success path ran the apt install" ok "$r"
+grep -q -- "--no-install-recommends" "$MOCK_LOG" && r=ok || r="missing --no-install-recommends"
+check "header install uses --no-install-recommends" ok "$r"
+FIRST_APT="$(grep -n 'apt-get' "$MOCK_LOG" | head -1 | cut -d: -f1)"
+FIRST_BUNDLE="$(grep -n 'bundle' "$MOCK_LOG" | head -1 | cut -d: -f1)"
+[ -n "$FIRST_APT" ] && [ -n "$FIRST_BUNDLE" ] && [ "$FIRST_APT" -lt "$FIRST_BUNDLE" ] && r=ok || r="apt=$FIRST_APT bundle=$FIRST_BUNDLE"
+check "headers installed BEFORE any bundle call" ok "$r"
+# (iii) headers already present -> apt never called
+rm -f "$MOCK_LOG" "$MOCK_APT_DONE"
+OUTP="$(cd "$WORK/repo" && ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCP=$?
+check "headers present completes the step" 0 "$RCP"
+grep -q "apt-get" "$MOCK_LOG" && r="apt ran: $(grep apt-get "$MOCK_LOG" | head -1)" || r=ok
+check "headers present skips apt entirely" ok "$r"
+# (iv) apt-get reachable but broken -> the install-failed branch
+rm -rf "$WORK/bin-noapt"; mkdir -p "$WORK/bin-noapt"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = apt-get ] || ln -s "$f" "$WORK/bin-noapt/$b"; done
+printf '#!/bin/bash\nexit 127\n' > "$WORK/bin-noapt/apt-get"; chmod +x "$WORK/bin-noapt/apt-get"
+rm -f "$MOCK_LOG"
+OUTN="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent PATH="$WORK/bin-noapt:$BASE_PATH" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCN=$?
+check "broken apt-get + no headers fails closed" 1 "$RCN"
+echo "$OUTN" | grep -q "libffi-dev/pkg-config install failed" && r=ok || r="wrong: $OUTN"
+check "broken-apt failure names the install" ok "$r"
+# (v) NO apt-get reachable anywhere -> the command -v branch, whose
+# message only that branch prints. PATH points ONLY at a directory of
+# symlinks to the system tools the step needs (none of them apt-get)
+# plus the stubs; works on the Linux runner, where /usr/bin has apt-get.
+rm -rf "$WORK/bin-noapt2"; mkdir -p "$WORK/bin-noapt2"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = apt-get ] || ln -s "$f" "$WORK/bin-noapt2/$b"; done
+for d in /usr/bin /bin /usr/local/bin; do
+  [ -d "$d" ] || continue
+  for b in dirname mkdir cat sed awk grep tar find head xargs mv chmod tr shasum sha256sum uname cp rm basename install ruby bundle gem; do
+    [ -e "$WORK/bin-noapt2/$b" ] || [ -x "$d/$b" ] && ln -s "$d/$b" "$WORK/bin-noapt2/$b" 2>/dev/null
+  done
+done
+[ -x "$WORK/bin-noapt2/dirname" ] || { echo "test setup: no dirname on this host"; exit 1; }
+rm -f "$MOCK_LOG"
+OUTV="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent PATH="$WORK/bin-noapt2" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCV=$?
+check "no apt-get reachable + no headers fails closed" 1 "$RCV"
+echo "$OUTV" | grep -q "libffi development headers unavailable" && r=ok || r="wrong: $OUTV"
+check "no-apt failure names the unavailable headers" ok "$r"
+
+# (c) WRONG LAYOUT: the layout check is its own function, tested directly
+# on a fixture (no env override on the digest: the pin is a constant, and
+# the end-to-end rows above already prove the checksum gate fails the
+# step and publishes nothing).
+FIXDIR="$WORK/badlayout"; rm -rf "$FIXDIR"; mkdir -p "$FIXDIR/bin"
+printf '#!/bin/sh\necho ruby 3.4.9 wrong-layout\n' > "$FIXDIR/bin/ruby"
+chmod +x "$FIXDIR/bin/ruby"
+FIXTGZ="$WORK/badlayout.tgz"
+tar -czf "$FIXTGZ" -C "$FIXDIR" bin
+BAD_RUBY_DIR="$WORK/toolcache/Ruby/3.4.9/x64"
+OUTF="$(. .buildkite/commands/auris-hosted-tools-lib.sh; check_ruby_layout "$BAD_RUBY_DIR" "$FIXTGZ" 2>&1)"; RCF=$?
+check "wrong-layout check fails" 1 "$RCF"
+echo "$OUTF" | grep -q "no ruby at ${BAD_RUBY_DIR}/bin/ruby" && r=ok || r="wrong: $OUTF"
+check "wrong-layout failure names the expected path" ok "$r"
+# exact line: a tar listing entry, not the failure message that mentions the path
+echo "$OUTF" | grep -qx "bin/ruby" && r=ok || r="no tar listing in: $OUTF"
+check "wrong-layout failure prints the tar listing" ok "$r"
+[ -f "$FIXTGZ" ] && r=ok || r=gone
+check "wrong-layout fixture kept for the diagnostic (removal is the caller's)" ok "$r"
+# good layout passes: a dir with x64/bin/ruby returns 0
+GOODDIR="$WORK/goodlayout"; mkdir -p "$GOODDIR/x64/bin"
+printf '#!/bin/sh\n' > "$GOODDIR/x64/bin/ruby"; chmod +x "$GOODDIR/x64/bin/ruby"
+. .buildkite/commands/auris-hosted-tools-lib.sh
+check_ruby_layout "$GOODDIR/x64" "$FIXTGZ"; RCG=$?
+check "good layout passes the check" 0 "$RCG"
+# sourcing the lib only must NOT arm the order gate (definitions, no side effects)
+[ "${AURIS_TOOLS_READY:-UNSET}" = UNSET ] && r=ok || r="set to ${AURIS_TOOLS_READY}"
+check "lib sourcing sets no AURIS_TOOLS_READY" ok "$r"
+
+printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 
 # 1c. PUT failure with a canary in the R2 error body: fixed diagnostic only.
 # Remove the versioned object first so the PUT actually runs (an existing
@@ -274,32 +515,26 @@ printf 'aab' > "$MOCK_ARTIFACTS/app/build/outputs/bundle/release/app-release.aab
 # stay green if the release step stopped uploading it. Run the real release
 # script into the same artifact store the consumer downloads from.
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" "$WORK/repo/.buildkite/commands/"
+# The variant guards run against a real AAB, which this fixture does not build:
+# carry stubs that record the call (their behavior lives in their own control tests).
+cat > "$WORK/repo/.buildkite/scripts/debuglog-release-guard.sh" <<'GUARDSTUB'
+#!/bin/bash
+echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
+GUARDSTUB
+cat > "$WORK/repo/.buildkite/scripts/release-variant-check.sh" <<'CHECKSTUB'
+#!/bin/bash
+echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
+CHECKSTUB
+chmod +x "$WORK/repo/.buildkite/scripts/debuglog-release-guard.sh" "$WORK/repo/.buildkite/scripts/release-variant-check.sh"
+# The release step runs the sentry-upload-proof gate on gradle's captured log.
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" "$WORK/repo/.buildkite/scripts/"
+# The release step exports the native FetchContent dirs through this helper.
+cp "$DIR/.buildkite/scripts/native-deps.sh" "$WORK/repo/.buildkite/scripts/"
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" "$WORK/repo/.buildkite/commands/"
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
 # Both release steps now assert the repo's pinned ruby and bundler before doing any work. This
 # control targets the artifact hand-off, so give the fixture the pinned pair rather than whatever
-# this machine's PATH resolves -- the interpreter gate has its own suite. Without this the producer
-# fails at that gate and every case below reads as a hand-off defect.
-cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
-cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
-mkdir -p "$WORK/repo/pin-bin"
-cat > "$WORK/repo/pin-bin/ruby" <<'PINSTUB'
-#!/bin/bash
-if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
-  echo "ruby $(cat .ruby-version) (fixture) [arm64-darwin]"
-  exit 0
-fi
-exec REAL_RUBY_PLACEHOLDER "$@"
-PINSTUB
-sed -i.bak "s|REAL_RUBY_PLACEHOLDER|$(command -v ruby)|" "$WORK/repo/pin-bin/ruby" && rm -f "$WORK/repo/pin-bin/ruby.bak"
-cat > "$WORK/repo/pin-bin/bundle" <<'PINSTUB'
-#!/bin/bash
-if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
-  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ \t]/,""); print}' Gemfile.lock)"
-  exit 0
-fi
-exit 0
-PINSTUB
-chmod +x "$WORK/repo/pin-bin/ruby" "$WORK/repo/pin-bin/bundle"
 
 # The release step prepares native dependency trees before building; this control targets the
 # artifact hand-off, so stub that preparation with two already-present trees. No clone, no network.
@@ -332,6 +567,13 @@ for v in all_proxy ALL_PROXY http_proxy HTTP_PROXY https_proxy HTTPS_PROXY; do
   val="${!v:-}"
   [ -n "$val" ] && printf '%s=%s\n' "$v" "$val" >> gradlew-env.txt
 done
+# The sentry-upload-proof gate audits this log; a realistic stub carries the
+# proven-upload lines.
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 PRODSTUB
   chmod +x gradlew
@@ -356,7 +598,7 @@ sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
   all_proxy=http://localhost:7897 \
   https_proxy=http://localhost:7897 \
-  BUILDKITE_BUILD_NUMBER=8522 \
+  BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
@@ -384,7 +626,7 @@ check "producer runs and carries its built version" 0 "$?"
 sentryAuthToken=$(printf '\t\t')
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
-  BUILDKITE_BUILD_NUMBER=8522 \
+  BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \
     ./.buildkite/commands/auris-release-aab.sh > "$WORK/ws.out" 2>&1
 )
 # Exit 1 alone is not the evidence: any later failure would give the same code.
@@ -495,7 +737,7 @@ for BAD in missing corrupt; do
   else
     printf 'not-a-number\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
   fi
-  (cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
     ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
   check "$BAD carried version fails the step" 1 "$?"
   [ ! -f "$MOCK_FASTLANE_RAN" ] \

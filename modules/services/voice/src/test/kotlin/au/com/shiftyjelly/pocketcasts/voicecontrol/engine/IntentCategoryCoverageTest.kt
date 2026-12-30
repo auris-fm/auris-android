@@ -5,11 +5,10 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotRepair
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
@@ -68,7 +67,7 @@ class IntentCategoryCoverageTest {
             VoiceIntent.Queue.Clear to "queue.clear",
             VoiceIntent.PlaybackQuery.WhatsPlaying to "playback_query.whats_playing",
             VoiceIntent.StatsQuery.ListeningTime() to "stats_query.listening_time",
-            VoiceIntent.CloudRoute(request = "anything", tier = CloudTier.Free) to "cloud_route",
+            VoiceIntent.CloudRoute(request = "anything") to "cloud_route",
         )
         cases.forEach { (intent, expected) ->
             assertEquals(
@@ -111,9 +110,9 @@ class IntentCategoryCoverageTest {
         // A cloud route's request is the utterance itself, on both the model-chosen and the
         // fallback path. Naming the field after it would write the user's speech into the record.
         val utterance = "play the seventh episode of the podcast I added last tuesday"
-        val chosen = predictedIntentFor(VoiceIntent.CloudRoute(request = utterance, tier = CloudTier.Free))
+        val chosen = predictedIntentFor(VoiceIntent.CloudRoute(request = utterance))
         val fallback = predictedIntentFor(
-            VoiceIntent.CloudRoute(request = utterance, tier = CloudTier.Free, origin = VoiceIntent.CloudRouteOrigin.RoutingFailure),
+            VoiceIntent.CloudRoute(request = utterance, origin = VoiceIntent.CloudRouteOrigin.RoutingFailure),
         )
         assertEquals("cloud_route", chosen)
         assertEquals("cloud_route", fallback)
@@ -179,28 +178,35 @@ class IntentCategoryCoverageTest {
      * thing that can drift from the schema.
      */
     private fun schemaSatisfyingParams(tool: String, action: String): Map<String, Any?> {
-        val declared = SlotRepair.ACTION_PARAMS[tool to action].orEmpty()
+        val declared = SlotExtractor.ACTION_PARAMS[tool to action].orEmpty()
         return declared.associateWith { key ->
             when (key) {
-                "speed", "delta" -> 0.5
+                // A volume delta is an integer slot (a fractional one is refused, never
+                // truncated); speed takes fractions.
+                "speed" -> 0.5
+
+                "delta" -> if (tool == "volume") 2 else 0.5
+
                 "enabled" -> true
+
                 "mode" -> "skip"
+
                 "position_seconds", "index", "volume" -> 1
+
                 "minutes" -> 5
+
                 "delta_seconds" -> 10
+
                 else -> "value"
             }
         }
     }
 
     @Test
-    fun `an intent the schema does not define publishes no name`() {
-        // The canonical schema has no action for these two, and the spec says a name comes only
-        // from the schema. They are reachable -- the forward mapper builds them and the executor
-        // answers them -- so they are not dead code; publishing an invented action would put a
-        // name in the record that nothing can interpret.
-        assertEquals(null, predictedIntentFor(VoiceIntent.PlaybackQuery.CurrentPodcast))
-        assertEquals(null, predictedIntentFor(VoiceIntent.StatsQuery.QueueTotal))
+    fun `current podcast publishes the canonical schema name`() {
+        // core PR 316 added `playback_query.current_podcast` to the canonical tool schema, so the
+        // intent now publishes its name instead of leaving the record nameless.
+        assertEquals("playback_query.current_podcast", predictedIntentFor(VoiceIntent.PlaybackQuery.CurrentPodcast))
     }
 
     @Test
@@ -223,7 +229,7 @@ class IntentCategoryCoverageTest {
             // strip slots silently. Every alias the mapper accepts must also be declared there.
             assertTrue(
                 "'effects.$action' must be declared in the slot table too",
-                SlotRepair.ACTION_PARAMS.containsKey("effects" to action),
+                SlotExtractor.ACTION_PARAMS.containsKey("effects" to action),
             )
         }
     }
@@ -260,8 +266,8 @@ class IntentCategoryCoverageTest {
         VoiceIntent.StatsQuery.ListeningTime(), VoiceIntent.StatsQuery.TopPodcasts(),
         VoiceIntent.StatsQuery.EpisodesFinished(), VoiceIntent.StatsQuery.ListeningStreak,
         VoiceIntent.StatsQuery.SubscriptionCount, VoiceIntent.StatsQuery.UnplayedTotal,
-        VoiceIntent.StatsQuery.DownloadStats, VoiceIntent.StatsQuery.QueueTotal,
+        VoiceIntent.StatsQuery.DownloadStats,
         VoiceIntent.StatsQuery.NewEpisodes(), VoiceIntent.StatsQuery.TimeSinceLastListen,
-        VoiceIntent.CloudRoute(request = "", tier = CloudTier.Free),
+        VoiceIntent.CloudRoute(request = ""),
     )
 }

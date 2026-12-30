@@ -59,7 +59,7 @@ class MicrophoneCaptureTest {
 
         override fun isCapturing(): Boolean = capturing
 
-        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int {
+        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int {
             // A starved stream reports nothing and consumes nothing: only a timeout comes back.
             Thread.sleep(timeoutMs.toLong())
             return 0
@@ -226,6 +226,7 @@ class MicrophoneCaptureTest {
         val collector = launch(Dispatchers.Default) {
             runCatching { engine.captureEvents().collect { } }
         }
+        // SUBJECT-SIZED, not a hang guard: three starvation periods is the liveness window under test.
         val deadline = System.currentTimeMillis() + OboeConfig.STARVED_AFTER_MS * 3
         while (System.currentTimeMillis() < deadline) {
             hardware.consumedFrames += OboeConfig.FRAMES_PER_POLL

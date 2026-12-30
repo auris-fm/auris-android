@@ -1,13 +1,20 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.content.Context
+import android.content.res.Resources
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
+import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
+import au.com.shiftyjelly.pocketcasts.servers.sync.EpisodeSyncRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
+import au.com.shiftyjelly.pocketcasts.servers.sync.FilePost
+import au.com.shiftyjelly.pocketcasts.servers.sync.PodcastEpisodesResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
+import au.com.shiftyjelly.pocketcasts.servers.sync.UserChangeResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceTokenResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
 import com.automattic.eventhorizon.EventHorizon
@@ -15,9 +22,14 @@ import com.automattic.eventhorizon.LoginIdentityType
 import com.automattic.eventhorizon.OnboardingFlowType
 import com.automattic.eventhorizon.SignInSourceType
 import com.automattic.eventhorizon.UserAccountCreatedEvent
+import com.automattic.eventhorizon.UserAccountCreationFailedEvent
+import com.automattic.eventhorizon.UserAccountDeletedEvent
 import com.automattic.eventhorizon.UserSignedInEvent
+import com.automattic.eventhorizon.UserSigninFailedEvent
 import com.squareup.moshi.Moshi
+import java.util.Date
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,9 +39,12 @@ import org.mockito.Mock
 import org.mockito.MockitoAnnotations
 import org.mockito.junit.MockitoJUnitRunner
 import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import retrofit2.HttpException
+import retrofit2.Response
 
 @RunWith(MockitoJUnitRunner::class)
 class SyncManagerImplTest {
@@ -47,6 +62,9 @@ class SyncManagerImplTest {
     private lateinit var syncServiceManager: SyncServiceManager
 
     @Mock
+    private lateinit var sessionRefresher: AurisSessionRefresher
+
+    @Mock
     private lateinit var moshi: Moshi
 
     @Mock
@@ -54,6 +72,7 @@ class SyncManagerImplTest {
 
     private lateinit var syncManager: SyncManagerImpl
     private val eventSink = TestEventSink()
+    private val termsOutdatedReading = MutableTermsReading()
 
     @Before
     fun setUp() {
@@ -65,6 +84,9 @@ class SyncManagerImplTest {
             settings = settings,
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
+            sessionRefresher = sessionRefresher,
+            termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = termsOutdatedReading,
             moshi = moshi,
             notificationManager = notificationManager,
         )
@@ -87,6 +109,49 @@ class SyncManagerImplTest {
     }
 
     @Test
+    fun `account created with password reports the onboarding flow`() = runTest {
+        whenever(syncServiceManager.register(any(), any())).thenReturn(createMockLoginResponse(isNew = true))
+
+        syncManager.createUserWithEmailAndPassword(
+            email = "test@example.com",
+            password = "password123",
+            signInSource = SignInSource.UserInitiated.Onboarding,
+            flow = OnboardingFlowType.AccountEncouragement,
+        )
+
+        assertEquals(
+            UserAccountCreatedEvent(
+                source = LoginIdentityType.Password,
+                sourceInCode = SignInSourceType.Onboarding,
+                redirectPath = "none",
+                flow = OnboardingFlowType.AccountEncouragement,
+            ),
+            eventSink.pollEvent(),
+        )
+    }
+
+    @Test
+    fun `account created with google reports the onboarding flow`() = runTest {
+        whenever(syncServiceManager.loginGoogle(any())).thenReturn(createMockLoginResponse(isNew = true))
+
+        syncManager.loginWithGoogle(
+            idToken = "google_token",
+            signInSource = SignInSource.UserInitiated.Onboarding,
+            flow = OnboardingFlowType.AccountEncouragement,
+        )
+
+        assertEquals(
+            UserAccountCreatedEvent(
+                source = LoginIdentityType.Google,
+                sourceInCode = SignInSourceType.Onboarding,
+                redirectPath = "none",
+                flow = OnboardingFlowType.AccountEncouragement,
+            ),
+            eventSink.pollEvent(),
+        )
+    }
+
+    @Test
     fun `should not update user interaction when is not user registration`() = runTest {
         val response = createMockLoginResponse(isNew = false)
         whenever(syncServiceManager.loginGoogle(any())).thenReturn(response)
@@ -96,7 +161,7 @@ class SyncManagerImplTest {
 
     @Test
     fun `device auth login as new account fires account created event`() = runTest {
-        whenever(syncServiceManager.deviceToken(any(), any())).thenReturn(createDeviceTokenResponse())
+        whenever(syncServiceManager.deviceToken(any())).thenReturn(createDeviceTokenResponse())
         syncManager.loginWithDeviceAuth("device-code", SignInSource.UserInitiated.Onboarding, isNewAccount = true)
         assertEquals(
             UserAccountCreatedEvent(
@@ -113,7 +178,7 @@ class SyncManagerImplTest {
 
     @Test
     fun `device auth login as existing account fires signed in event`() = runTest {
-        whenever(syncServiceManager.deviceToken(any(), any())).thenReturn(createDeviceTokenResponse())
+        whenever(syncServiceManager.deviceToken(any())).thenReturn(createDeviceTokenResponse())
         syncManager.loginWithDeviceAuth("device-code", SignInSource.UserInitiated.Onboarding, isNewAccount = false)
         assertEquals(
             UserSignedInEvent(
@@ -125,6 +190,219 @@ class SyncManagerImplTest {
         )
         assertTrue(eventSink.isEmpty())
         verifyNotificationNotCalled()
+    }
+
+    @Test
+    fun `device auth failure as new account fires account creation failed event`() = runTest {
+        stubResources()
+        whenever(syncServiceManager.deviceToken(any())).thenThrow(RuntimeException("boom"))
+        syncManager.loginWithDeviceAuth("device-code", SignInSource.UserInitiated.Onboarding, isNewAccount = true)
+        assertTrue(eventSink.pollEvent() is UserAccountCreationFailedEvent)
+    }
+
+    @Test
+    fun `device auth failure as existing account fires signin failed event`() = runTest {
+        stubResources()
+        whenever(syncServiceManager.deviceToken(any())).thenThrow(RuntimeException("boom"))
+        syncManager.loginWithDeviceAuth("device-code", SignInSource.UserInitiated.Onboarding, isNewAccount = false)
+        assertTrue(eventSink.pollEvent() is UserSigninFailedEvent)
+    }
+
+    @Test
+    fun `the terms hold throws a signed-in request rather than sending it`() {
+        // The central hold (docs/specs/accounts.md#accounts): while the account still owes an
+        // acceptance, a signed-in request is held — thrown, not sent — and an account route is
+        // exempt, because that is the path that resolves the hold.
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        org.junit.Assert.assertThrows(TermsHoldException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                syncManager.getCacheTokenOrLogin { AccessToken("unused") }
+            }
+        }
+        org.junit.Assert.assertThrows(TermsHoldException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                syncManager.getCacheTokenOrLogin<String> {
+                    kotlinx.coroutines.delay(0)
+                    "sent"
+                }
+            }
+        }
+        org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+    }
+
+    @Test
+    fun `the Rx token path holds too and nothing is sent`() {
+        // The other door to the same hold: the Rx callers (episode sync, promo redeem) must
+        // also error with TermsHoldException while the debt stands, with no request leaving.
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        val request = EpisodeSyncRequest(
+            uuid = "episode-uuid",
+            podcast = "podcast-uuid",
+            position = 0L,
+            duration = 0L,
+            status = EpisodeSyncRequest.STATUS_UNPLAYED,
+        )
+        val testObserver = syncManager.episodeSyncRxCompletable(request).test()
+        testObserver.awaitTerminalEvent()
+        org.junit.Assert.assertTrue(
+            "the Completable must error with the hold: ${testObserver.errors()}",
+            testObserver.errors().any { it is TermsHoldException },
+        )
+        org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+    }
+
+    @Test
+    fun `an account route passes the hold, and lifting it resumes sending`() = runTest {
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(retrofit2.Response.success<Unit>(null))
+
+        // deleteAccount is an account route: it must reach the service while the hold stands.
+        assertEquals(true, syncManager.deleteAccount().success)
+
+        // And once the acceptance lands, ordinary requests flow again.
+        termsOutdatedReading.flow.value = false
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(retrofit2.Response.success<Unit>(null))
+        assertEquals(true, syncManager.deleteAccount().success)
+    }
+
+    @Test
+    fun `deleting the account fires account deleted event when the server reports success`() = runTest {
+        val response = retrofit2.Response.success<Unit>(null)
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(response)
+
+        assertEquals(true, syncManager.deleteAccount().success)
+        assertEquals(UserAccountDeletedEvent, eventSink.pollEvent())
+        assertTrue(eventSink.isEmpty())
+    }
+
+    @Test
+    fun `deleting the account fires no event when the server reports failure`() = runTest {
+        val response = retrofit2.Response.error<Unit>(403, "".toResponseBody(null))
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(response)
+
+        assertEquals(false, syncManager.deleteAccount().success)
+        assertTrue(eventSink.isEmpty())
+    }
+
+    @Test
+    fun `signed playback url is fetched with the cached token`() = runTest {
+        val episode = UserEpisode(uuid = "episode-uuid", publishedDate = Date())
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.getSignedPlaybackUrl(episode, AccessToken("access-token"))).thenReturn("https://files.example.com/signed")
+
+        assertEquals("https://files.example.com/signed", syncManager.getSignedPlaybackUrl(episode))
+    }
+
+    @Test
+    fun `signed playback url is retried with a refreshed token when unauthorized`() = runTest {
+        val episode = UserEpisode(uuid = "episode-uuid", publishedDate = Date())
+        val expiredToken = AccessToken("expired-access-token")
+        val freshToken = AccessToken("fresh-access-token")
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(expiredToken, freshToken)
+        whenever(syncServiceManager.getSignedPlaybackUrl(episode, expiredToken))
+            .thenThrow(HttpException(Response.error<String>(401, "".toResponseBody())))
+        whenever(syncServiceManager.getSignedPlaybackUrl(episode, freshToken)).thenReturn("https://files.example.com/signed")
+        whenever(sessionRefresher.renew(expiredToken)).thenReturn(SessionRenewal.Renewed(freshToken))
+
+        assertEquals("https://files.example.com/signed", syncManager.getSignedPlaybackUrl(episode))
+        verify(sessionRefresher).renew(expiredToken)
+    }
+
+    @Test
+    fun `file is deleted from the server with the cached token`() = runTest {
+        val episode = UserEpisode(uuid = "episode-uuid", publishedDate = Date())
+        val response = Response.success<Void>(null)
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.deleteFromServer(episode, AccessToken("access-token"))).thenReturn(response)
+
+        assertEquals(response, syncManager.deleteFromServer(episode))
+    }
+
+    @Test
+    fun `file image is deleted from the server with the cached token`() = runTest {
+        val episode = UserEpisode(uuid = "episode-uuid", publishedDate = Date())
+        val response = Response.success<Void>(null)
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.deleteImageFromServer(episode, AccessToken("access-token"))).thenReturn(response)
+
+        assertEquals(response, syncManager.deleteImageFromServer(episode))
+    }
+
+    @Test
+    fun `unauthorized file delete response is returned without refreshing the token`() = runTest {
+        val episode = UserEpisode(uuid = "episode-uuid", publishedDate = Date())
+        val response = Response.error<Void>(401, "".toResponseBody())
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.deleteFromServer(episode, AccessToken("access-token"))).thenReturn(response)
+
+        assertEquals(response, syncManager.deleteFromServer(episode))
+        verify(syncAccountManager, never()).invalidateAccessToken()
+    }
+
+    @Test
+    fun `files are posted with the cached token`() = runTest {
+        val files = listOf(FilePost(uuid = "episode-uuid", title = "title", colour = 0, playedUpTo = 0, playingStatus = 1, duration = 60, hasCustomImage = false))
+        val response = Response.success<Void>(null)
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.postFiles(files, AccessToken("access-token"))).thenReturn(response)
+
+        assertEquals(response, syncManager.postFiles(files))
+        verify(syncAccountManager, never()).invalidateAccessToken()
+    }
+
+    @Test
+    fun `podcast episodes are fetched with the cached token`() = runTest {
+        val response = PodcastEpisodesResponse(episodesSortOrder = 1, autoStartFrom = 0, subscribed = true, episodes = emptyList())
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.getPodcastEpisodes("podcast-uuid", AccessToken("access-token"))).thenReturn(response)
+
+        assertEquals(response, syncManager.getPodcastEpisodes("podcast-uuid"))
+        verify(syncAccountManager, never()).invalidateAccessToken()
+    }
+
+    @Test
+    fun `file usage is fetched with the cached token`() = runTest {
+        val usage = FileAccount(totalFiles = 2, totalSize = 1024, usedSize = 512)
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.getFileUsage(AccessToken("access-token"))).thenReturn(usage)
+
+        assertEquals(usage, syncManager.getFileUsage())
+        verify(syncAccountManager, never()).invalidateAccessToken()
+    }
+
+    @Test
+    fun `file usage is fetched with a refreshed token when nothing is cached`() = runTest {
+        val usage = FileAccount(totalFiles = 2, totalSize = 1024, usedSize = 512)
+        val freshToken = AccessToken("fresh-access-token")
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(null, freshToken)
+        whenever(syncServiceManager.getFileUsage(freshToken)).thenReturn(usage)
+        whenever(sessionRefresher.renew(null)).thenReturn(SessionRenewal.Renewed(freshToken))
+
+        assertEquals(usage, syncManager.getFileUsage())
+        verify(sessionRefresher).renew(null)
+    }
+
+    private fun stubResources() {
+        val resources = mock<Resources>()
+        whenever(context.resources).thenReturn(resources)
+        whenever(resources.getString(any())).thenReturn("error")
     }
 
     private fun createDeviceTokenResponse() = DeviceTokenResponse(

@@ -587,11 +587,9 @@ class CloudAudioPlayer(
     /**
      * Reads the track's playback head in TRACK frames, or null when it cannot be observed. Test seam
      * mirrors [readAudioTimestamp]; the default is the platform's own head position.
+     * The frames handed to the current track so far. Exposed for tests that drive the head seam.
      */
-    /** The frames handed to the current track so far. Exposed for tests that drive the head seam. */
     fun trackFramesForTest(): Long = trackFrames
-
-
 
     /**
      * How far into the answer's playback the user has actually heard, in milliseconds: the

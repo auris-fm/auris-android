@@ -1,9 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.referrals
 
 import app.cash.turbine.test
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.Experiment
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.Variation
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
@@ -55,7 +52,6 @@ class ReferralsClaimGuestPassViewModelTest {
     private val paymentClient = PaymentClient.test(paymentDataSource)
     private val referralManager = mock<ReferralManager>()
     private val userManager = mock<UserManager>()
-    private val experimentProvider = mock<ExperimentProvider>()
     private val settings = mock<Settings>()
     private lateinit var viewModel: ReferralsClaimGuestPassViewModel
     private val referralCode = "referral_code"
@@ -71,7 +67,7 @@ class ReferralsClaimGuestPassViewModelTest {
     @Test
     fun `given referral subscription offer found with treatment, when vm init, then state is loaded with installment plan`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        initViewModel(experimentVariation = Variation.Treatment())
+        initViewModel()
 
         viewModel.state.test {
             assertEquals(UiState.Loaded(installmentReferralPlan), awaitItem())
@@ -79,19 +75,9 @@ class ReferralsClaimGuestPassViewModelTest {
     }
 
     @Test
-    fun `given control variation, when vm init, then state is loaded with regular plan`() = runTest {
-        FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        initViewModel(experimentVariation = Variation.Control)
-
-        viewModel.state.test {
-            assertEquals(UiState.Loaded(regularReferralPlan), awaitItem())
-        }
-    }
-
-    @Test
-    fun `given feature flag disabled, when vm init, then state is loaded with regular plan regardless of experiment`() = runTest {
+    fun `given feature flag disabled, when vm init, then state is loaded with regular plan`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, false)
-        initViewModel(experimentVariation = Variation.Treatment())
+        initViewModel()
 
         viewModel.state.test {
             assertEquals(UiState.Loaded(regularReferralPlan), awaitItem())
@@ -99,13 +85,13 @@ class ReferralsClaimGuestPassViewModelTest {
     }
 
     @Test
-    fun `given feature flag enabled and treatment but installment not available, when vm init, then falls back to regular plan`() = runTest {
+    fun `given feature flag enabled but installment not available, when vm init, then falls back to regular plan`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
         // Remove installment products from payment data source
         paymentDataSource.loadedProducts = paymentDataSource.loadedProducts.filterNot {
             it.id.contains("installment")
         }
-        initViewModel(experimentVariation = Variation.Treatment())
+        initViewModel()
 
         viewModel.state.test {
             // Should fallback to regular plan if installment not available
@@ -300,20 +286,17 @@ class ReferralsClaimGuestPassViewModelTest {
         signInState: SignInState = SignInState.SignedOut,
         referralValidationResult: ReferralManager.ReferralResult<ReferralValidationResponse> = SuccessResult(mock()),
         showWelcomeSetting: UserSetting<Boolean> = UserSetting.Mock(false, mock()),
-        experimentVariation: Variation = Variation.Control,
     ) {
         whenever(settings.referralClaimCode).thenReturn(UserSetting.Mock(referralCode, mock()))
         whenever(settings.showReferralWelcome).thenReturn(showWelcomeSetting)
         whenever(referralManager.validateReferralCode(referralCode)).thenReturn(referralValidationResult)
         whenever(userManager.getSignInState()).thenReturn(Flowable.just(signInState))
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(experimentVariation)
         viewModel = ReferralsClaimGuestPassViewModel(
             paymentClient = paymentClient,
             referralManager = referralManager,
             userManager = userManager,
             settings = settings,
             eventHorizon = EventHorizon(TestEventSink()),
-            experimentProvider = experimentProvider,
         )
     }
 }

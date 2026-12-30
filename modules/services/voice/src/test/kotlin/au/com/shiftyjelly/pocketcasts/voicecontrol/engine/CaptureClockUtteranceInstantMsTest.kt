@@ -22,7 +22,7 @@ class CaptureClockUtteranceInstantMsTest {
         override fun startInputStream() = true
         override fun closeInputCapture() {}
         override fun isCapturing() = false
-        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray) = 0
+        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray) = 0
         override fun getSpeechPcm(buffer: ShortArray) = 0
         override fun getSpeechPcmRange(out: ShortArray, fromSample: Int) = 0
         override fun getSpeechPcmSize() = 0
@@ -33,12 +33,12 @@ class CaptureClockUtteranceInstantMsTest {
         override fun getSpeechEndStreamPosition() = 0L
         override fun getFramesConsumed() = 0L
         override fun getCaptureClock(): LongArray? = clock
+
         // The interface contract: the origin only describes the utterance the caller's
         // generation names, and only while the capture accounting is STILL continuous -- a drop
         // or overrun after the onset invalidates positions the same as one before it. (The real
         // hardware enforces both in native; the fake mirrors them.)
-        override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? =
-            origin?.takeIf { it[0] == utteranceGeneration && continuous }
+        override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? = origin?.takeIf { it[0] == utteranceGeneration && continuous }
     }
 
     @Test

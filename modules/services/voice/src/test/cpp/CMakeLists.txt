@@ -162,6 +162,26 @@ target_link_options(vad_segment_delivery_tsan_test PRIVATE -fsanitize=thread)
 
 target_link_libraries(vad_segment_delivery_tsan_test PRIVATE Threads::Threads)
 
+# The onset-stamp probe: the SpeechStarted event's raisedAtMs is the capture time of the
+# onset frame on the host's monotonic clock (fallback path when the capture-clock observation
+# is unavailable), monotonic across utterances and near "now" -- never an unset value.
+add_executable(vad_onset_stamp_test
+    VadOnsetStampTest.cpp
+    ${CPP_DIR}/NativeVadProcessor.cpp
+    ${CPP_DIR}/OboeAudioCapture.cpp
+    OboeLibraryStubs.cpp
+)
+
+target_include_directories(vad_onset_stamp_test PRIVATE
+    ${SHIM_DIR}
+    ${CPP_DIR}
+    ${OBOE_INCLUDE}
+)
+
+target_compile_options(vad_onset_stamp_test PRIVATE -Wall -Wextra -O1 -g)
+
+target_link_libraries(vad_onset_stamp_test PRIVATE Threads::Threads)
+
 # The capture/VAD start-ownership control compiles the REAL jni_bridge.cpp entry points together
 # with the real capture and processor translation units. JniBridgeHostPlatformStubs.cpp supplies
 # ONLY the platform boundaries a host lacks (the five JNIEnv calls jni_bridge.cpp makes, dlopen,

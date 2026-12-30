@@ -7,7 +7,6 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import java.io.File
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -24,12 +23,14 @@ import timber.log.Timber
  * Canary Flash is a distilled multilingual model with native speech translation to
  * English. It runs through sherpa-onnx `OfflineRecognizer` with an `OfflineCanaryModelConfig`
  * that selects source/target languages. For the de/es/fr cohort the default task is
- * **translate** (`srcLang` = OS locale, `tgtLang` = "en") so commands arrive as English,
+ * **translate** (`srcLang` = the voice language: the chosen language, otherwise the phone's
+ * locale; `tgtLang` = "en") so commands arrive as English,
  * matching the monolingual intent-router design.
  */
 @Singleton
 class CanaryFlashBackend @Inject constructor(
-    private val currentLocale: () -> Locale,
+    /** The language voice runs in: the chosen one, or the phone's locale. */
+    private val voiceLanguage: VoiceLanguage,
 ) : AsrBackend {
 
     private var recognizer: OfflineRecognizer? = null
@@ -192,7 +193,8 @@ class CanaryFlashBackend @Inject constructor(
         loadVerified = false
     }
 
-    private fun canarySourceLanguage(): String = currentLocale().language
+    @VisibleForTesting
+    internal fun canarySourceLanguage(): String = voiceLanguage.resolved()
 
     /** Source language tied to the loaded recognizer (null if not ready). */
     @VisibleForTesting

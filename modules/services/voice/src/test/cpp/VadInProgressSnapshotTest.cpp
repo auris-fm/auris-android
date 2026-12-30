@@ -113,7 +113,7 @@ int main() {
         }
 
         // Wait for the onset, then look at the in-progress snapshot while speech is definitely running.
-        const int started = processor.waitForEvent(10000, &gen);
+        const int started = processor.waitForEvent(10000, &gen, nullptr);
         check(started == 1, "speech onset is reported");
 
         // Read IMMEDIATELY after the onset event, without sleeping: the script's speech run is short
@@ -139,8 +139,8 @@ int main() {
         const int64_t liveGeneration = header[0];
 
         // Now let the segment close and confirm the partial view goes away.
-        check(processor.waitForEvent(10000, &gen) == 3, "trailing silence precedes the segment close (no cutoff configured)");
-        const int ended = processor.waitForEvent(15000, &gen);
+        check(processor.waitForEvent(10000, &gen, nullptr) == 3, "trailing silence precedes the segment close (no cutoff configured)");
+        const int ended = processor.waitForEvent(15000, &gen, nullptr);
         check(ended == 2, "speech end is reported");
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         std::fill(header, header + 3, static_cast<int64_t>(-1));
@@ -171,10 +171,10 @@ int main() {
             return 1;
         }
 
-        check(processor.waitForEvent(10000, &gen) == 1, "speech onset is reported (events run)");
-        check(processor.waitForEvent(10000, &gen) == 4, "the cutoff event fires once the utterance crosses the configured length");
-        check(processor.waitForEvent(10000, &gen) == 3, "trailing silence is reported on the first silent frame");
-        check(processor.waitForEvent(15000, &gen) == 2, "speech end is reported (events run)");
+        check(processor.waitForEvent(10000, &gen, nullptr) == 1, "speech onset is reported (events run)");
+        check(processor.waitForEvent(10000, &gen, nullptr) == 4, "the cutoff event fires once the utterance crosses the configured length");
+        check(processor.waitForEvent(10000, &gen, nullptr) == 3, "trailing silence is reported on the first silent frame");
+        check(processor.waitForEvent(15000, &gen, nullptr) == 2, "speech end is reported (events run)");
         // The cutoff event is once per utterance: no second one before the segment ends.
         check(gen >= 0, "the cutoff event carries its utterance's generation");
         processor.stop();
@@ -209,7 +209,7 @@ int main() {
         int32_t sizeA = -1;
         // Phase 1: drain events until the first end; every event must carry ONE generation.
         while (true) {
-            const int event = processor.waitForEvent(10000, &gen);
+            const int event = processor.waitForEvent(10000, &gen, nullptr);
             if (event == 0) { check(false, "pairing: events ran out before an end"); break; }
             if (event == -1) break;
             if (event == 1) {
@@ -261,11 +261,11 @@ int main() {
             std::printf("FAIL  processor (short) did not start\n");
             return 1;
         }
-        const int shortOnset = processor.waitForEvent(10000, &gen);
+        const int shortOnset = processor.waitForEvent(10000, &gen, nullptr);
         check(shortOnset == 1, "short utterance: onset is reported");
-        const int shortTrail = processor.waitForEvent(10000, &gen);
+        const int shortTrail = processor.waitForEvent(10000, &gen, nullptr);
         check(shortTrail == 3, "short utterance: trailing silence fires without a cutoff first");
-        const int shortEnd = processor.waitForEvent(15000, &gen);
+        const int shortEnd = processor.waitForEvent(15000, &gen, nullptr);
         std::printf("      short utterance final event=%d\n", shortEnd);
         // The 40 silent frames run past the 7-frame silence timeout, so the segment CLOSES: the final
         // event is the close, not a cutoff and not a timeout. Pinning the value keeps this case on the

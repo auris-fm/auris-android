@@ -9,7 +9,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.ui.VoiceSharingSetting
  * The sharing rows' secondary copy, mapped from the reviewed ViewModel's durable state.
  *
  * Extracted as a pure function over a string resolver so the BINDING's mapping is unit-testable
- * without Robolectric (reviewer 578bb62a: VM-only controls cannot prove the fragment's mapping).
+ * without Robolectric (the copy-mapping rule: VM-only controls cannot prove the fragment's mapping).
  * The composable layer supplies `stringResource`; this object owns only the decision.
  */
 object VoiceSharingSettingsRowCopy {
@@ -37,18 +37,5 @@ object VoiceSharingSettingsRowCopy {
             FailedOperation.WITHDRAW -> strings(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_withdraw_failed)
             FailedOperation.NONE -> benefits
         }
-    }
-
-    /**
-     * The delete row's secondary copy. Two honest states: the REQUEST in
-     * flight and a visible failure — none means deleted. Deletion completes synchronously on 204.
-     */
-    fun deleteSecondary(
-        state: VoiceSharingSettingsUiState,
-        strings: (Int) -> String,
-    ): String = when {
-        state.deletionRequested -> strings(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_delete_pending)
-        state.deletionFailed -> strings(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_delete_failed)
-        else -> ""
     }
 }

@@ -21,12 +21,11 @@ dependencies {
     api(projects.modules.services.model)
     api(projects.modules.services.preferences)
     api(projects.modules.services.utils)
+    implementation(projects.modules.services.coroutines)
     implementation(projects.modules.services.servers)
 
     implementation(platform(libs.firebase.bom))
 
-    implementation(libs.automattic.explat)
-    implementation(libs.automattic.tracks)
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.config)
 

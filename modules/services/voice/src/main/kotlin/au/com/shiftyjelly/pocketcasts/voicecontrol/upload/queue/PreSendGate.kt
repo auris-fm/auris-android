@@ -6,6 +6,13 @@ import org.json.JSONObject
 sealed interface GateVerdict {
     data object Send : GateVerdict
 
+    /**
+     * The recording stays queued untouched: the condition resolves by waiting (an account that
+     * has yet to accept the current terms accepts it later, and sending then loses nothing).
+     * Unlike [Refuse], nothing is deleted and no retry budget is spent.
+     */
+    data class Hold(val reason: String) : GateVerdict
+
     /** The recording must be deleted, and [reason] says why in the log. */
     data class Refuse(val reason: String) : GateVerdict
 }
@@ -38,6 +45,7 @@ class AccountPreSendGate(
     private val currentAccount: () -> String?,
     private val currentEpoch: () -> String?,
     private val sharingEnabled: () -> Boolean,
+    private val termsAccepted: () -> Boolean = { true },
     private val maxAgeMs: Long = FolderQueue.MAX_AGE_MS,
     private val now: () -> Long = System::currentTimeMillis,
 ) : PreSendGate {
@@ -77,6 +85,13 @@ class AccountPreSendGate(
         if (!recording.audio.isFile || recording.audio.length() <= 0L) {
             return GateVerdict.Refuse("its audio could not be read")
         }
+
+        // The terms hold keeps data rather than destroying it, so every Refuse runs before it: a
+        // recording that is already too old (or otherwise unsendable) is deleted even while the
+        // hold stands, instead of sitting on the phone for as long as the hold lasts. The
+        // account is signed in and sharing is on, so once the notice is accepted the rest of
+        // the queue drains as it would have — that is what makes this a Hold, not a Refuse.
+        if (!termsAccepted()) return GateVerdict.Hold("the account has not accepted the current terms")
 
         return GateVerdict.Send
     }

@@ -35,11 +35,11 @@ class PlaybackManagerChapterSink @Inject constructor(
         val state = playbackManager.playbackStateRelay.blockingFirst()
         val chapters = state.chapters
         return if (chapters.isEmpty()) {
-            VoiceResponse.Spoken("No chapters")
+            VoiceResponse.Spoken("No chapters", "en")
         } else {
             val titles = chapters.take(5).mapIndexed { i, ch -> "${i + 1}. ${ch.title}" }
             val more = if (chapters.size > 5) ", and ${chapters.size - 5} more" else ""
-            VoiceResponse.Spoken(titles.joinToString(", ") + more)
+            VoiceResponse.Spoken(titles.joinToString(", ") + more, "en")
         }
     }
 
@@ -47,27 +47,27 @@ class PlaybackManagerChapterSink @Inject constructor(
         val state = playbackManager.playbackStateRelay.blockingFirst()
         val chapter = state.chapters.getChapter(state.positionMs.milliseconds)
         return if (chapter != null) {
-            VoiceResponse.Spoken(chapter.title)
+            VoiceResponse.Spoken(chapter.title, "en")
         } else {
-            VoiceResponse.Spoken("No chapter playing")
+            VoiceResponse.Spoken("No chapter playing", "en")
         }
     }
 
     override fun queryCount(): VoiceResponse.Spoken {
         val state = playbackManager.playbackStateRelay.blockingFirst()
-        return VoiceResponse.Spoken("${state.chapters.size} chapters")
+        return VoiceResponse.Spoken("${state.chapters.size} chapters", "en")
     }
 
     override fun queryNext(): VoiceResponse.Spoken {
         val state = playbackManager.playbackStateRelay.blockingFirst()
         val chapters = state.chapters
         val current = chapters.getChapter(state.positionMs.milliseconds)
-        if (current == null) return VoiceResponse.Spoken("No next chapter")
+        if (current == null) return VoiceResponse.Spoken("No next chapter", "en")
         val idx = chapters.indexOf(current)
         return if (idx < chapters.size - 1) {
-            VoiceResponse.Spoken(chapters[idx + 1].title)
+            VoiceResponse.Spoken(chapters[idx + 1].title, "en")
         } else {
-            VoiceResponse.Spoken("Last chapter")
+            VoiceResponse.Spoken("Last chapter", "en")
         }
     }
 }

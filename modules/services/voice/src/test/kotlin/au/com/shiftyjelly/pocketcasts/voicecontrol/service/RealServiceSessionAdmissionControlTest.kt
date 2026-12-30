@@ -89,6 +89,8 @@ class RealServiceSessionAdmissionControlTest {
         routeMonitorScope.cancel()
         controllers.forEach { controller ->
             runCatching { controller.destroy() }
+            // FIXED DRAIN WINDOW, not a hang guard: it idles the looper for a set time and cannot
+            // wait longer than that, so the shared guard would only make teardown take 10 minutes.
             val deadline = System.currentTimeMillis() + 5_000
             while (System.currentTimeMillis() < deadline) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -121,33 +123,28 @@ class RealServiceSessionAdmissionControlTest {
 
     /** Whether the start got as far as accepting the engine. */
     private fun engineStarted(service: VoiceControlService): Boolean {
-        val state = service.javaClass.getDeclaredField("engineStart")
-            .apply { isAccessible = true }.get(service)
-        return state.javaClass.getDeclaredField("isStarted")
-            .apply { isAccessible = true }.getBoolean(state)
+        val lifecycle = service.javaClass.getDeclaredField("engineStart")
+            .apply { isAccessible = true }.get(service) as EngineSessionLifecycle
+        return lifecycle.isStarted
     }
 
     private fun takenSession(service: VoiceControlService): Any? = service.javaClass.getDeclaredField("voiceSession").apply { isAccessible = true }.get(service)
 
     /** Await the current teardown, pumping the Main looper the releases run on. */
     private suspend fun awaitTeardown(service: VoiceControlService): TeardownResult {
-        val teardown = service.currentTeardown
-        assertNotNull("a platform stop must start a teardown", teardown)
-        // Above the engine's own worst-case join: it retries up to eight rounds of five seconds.
-        val deadline = System.currentTimeMillis() + 60_000
-        while (!teardown!!.isCompleted) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (System.currentTimeMillis() > deadline) break
-            Thread.sleep(20)
-        }
-        // The bound is on the COROUTINE, and only after the pump has actually seen completion: a
-        // fixed five seconds here would expire while the engine's own join rounds were still running
-        // and report a timeout instead of the verdict under test.
-        check(teardown.isCompleted) { "teardown did not finish within the pump bound" }
+        val teardown = service.currentTeardown ?: error("a platform stop must start a teardown")
+        // No fixed bound on the await: the engine's join retries eight rounds of five seconds, so
+        // only the shared ceiling is above it.
+        awaitWedgeGuarded(
+            what = "the teardown to finish",
+            pump = { shadowOf(Looper.getMainLooper()).idle() },
+            condition = { teardown.isCompleted },
+        )
         return withTimeout(5_000) { teardown.await() }
     }
 
     private fun pump(ms: Long) {
+        // SUBJECT-SIZED: the caller's chosen pump duration, not a guard on anything.
         val deadline = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -258,14 +255,12 @@ class RealServiceSessionAdmissionControlTest {
             val claimed = sessionGate.acquire(timeoutMs = 1_000) as VoiceSessionGate.Admission.Acquired
             setSession(service, claimed.session)
             service.onStartCommand(Intent(VoiceControlService.STOP_ACTION), 0, 1)
-            val teardown = service.currentTeardown
-            assertNotNull("a platform stop must start a teardown", teardown)
-            val deadline = System.currentTimeMillis() + 30_000
-            while (!teardown!!.isCompleted) {
-                shadowOf(Looper.getMainLooper()).idle()
-                if (System.currentTimeMillis() > deadline) break
-                Thread.sleep(20)
-            }
+            val teardown = service.currentTeardown ?: error("a platform stop must start a teardown")
+            awaitWedgeGuarded(
+                what = "the teardown to finish",
+                pump = { shadowOf(Looper.getMainLooper()).idle() },
+                condition = { teardown.isCompleted },
+            )
             val result = withTimeout(5_000) { teardown.await() }
             assertTrue("precondition: the teardown must be Held, got $result", result is TeardownResult.Held)
 

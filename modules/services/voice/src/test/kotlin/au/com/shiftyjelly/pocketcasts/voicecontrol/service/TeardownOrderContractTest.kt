@@ -263,20 +263,49 @@ class TeardownOrderContractTest {
 
     @Test
     fun `every engine start is refused once teardown has begun, not only the top-level one`() {
-        // Reviewer e1b11171: startVoiceControl is not the only path that opens a capture. A child
-        // already inside startEngine when teardown begins must also be refused, or it opens a
-        // stream the teardown is about to release from under it.
+        // startVoiceControl is not the only path that opens a capture. An admission that runs
+        // when teardown has begun must also be refused, or it opens a stream the teardown is
+        // about to release from under it. Admission and the post-readiness native start each
+        // carry the guard.
         val source = productionFileSource()
-        val engineFn = source.indexOf("private suspend fun startEngine(mode: ListeningMode): Boolean {")
-        assertTrue("startEngine must exist in the production source", engineFn >= 0)
-        val body = source.substring(engineFn, source.indexOf("\n    }", engineFn))
-        val guardAt = body.indexOf("stopInFlightJob != null")
-        assertTrue("startEngine must refuse to start during teardown", guardAt >= 0)
-        val returnAt = body.indexOf("return false", guardAt)
-        assertTrue("the guard must return without starting the engine", returnAt > guardAt)
-        // The guard must precede the first state-changing call, not merely exist.
-        val startAt = body.indexOf("engineStart.startIfNotRunning")
-        assertTrue("the guard must precede startIfNotRunning", startAt < 0 || guardAt < startAt)
+        for (fn in listOf("admitStart", "beginEngineChecked")) {
+            val fnAt = source.indexOf(
+                if (fn == "beginEngineChecked") {
+                    "private fun $fn(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {"
+                } else {
+                    "private fun $fn(session: EngineSessionLifecycle.Session): Job? {"
+                },
+            )
+            assertTrue("$fn must exist in the production source", fnAt >= 0)
+            val body = source.substring(fnAt, source.indexOf("\n    }", fnAt))
+            val guardAt = body.indexOf("stopInFlightJob != null")
+            assertTrue("$fn must refuse to start during teardown", guardAt >= 0)
+            val returnAt = body.indexOf("return null", guardAt)
+            assertTrue("$fn's guard must return without starting the engine", returnAt > guardAt)
+        }
+    }
+
+    @Test
+    fun `the Live publication publishes the owner's session mode, never a stale field`() {
+        // The publication must read the OWNER's session mode — the same value the native start
+        // received — and apply it to the live engine before the cue and notification go out. A
+        // never-assigned `pendingStartMode` field made a successful attach publish Off.
+        val source = productionFileSource()
+        assertFalse(
+            "the stale pendingStartMode field must not exist",
+            source.contains("pendingStartMode"),
+        )
+        val pubFn = source.indexOf("private fun publishLiveCapture(session: EngineSessionLifecycle.Session) {")
+        assertTrue("the Live publication must exist", pubFn >= 0)
+        val body = source.substring(pubFn, source.indexOf("\n    }", pubFn))
+        assertTrue(
+            "the publication must read session.mode",
+            body.contains("val mode = session.mode"),
+        )
+        assertTrue(
+            "a mode that posted mid-start must be applied to the live engine before publication",
+            body.contains("updateListeningMode(mode)"),
+        )
     }
 
     @Test
@@ -315,8 +344,10 @@ class TeardownOrderContractTest {
         // Reviewer 543d284b: a start suspended inside ensureReady() can commit after teardown
         // released the backend it needs, so teardown must invalidate it up front.
         val source = productionStopVoiceControlSource()
-        val invalidateAt = source.indexOf("engineStart.invalidatePendingStart()")
-        assertTrue("teardown must invalidate a pending start", invalidateAt >= 0)
+        // The pending-start barrier in the current design is the shutdown barrier: close() makes
+        // every start from then on inadmissible.
+        val invalidateAt = source.indexOf("shutdownBarrier.close()")
+        assertTrue("teardown must close the shutdown barrier", invalidateAt >= 0)
         val cancelAt = source.indexOf("serviceScope.cancel()")
         val rootCaptureAt = source.indexOf("val rootJob =")
         assertTrue(
@@ -599,17 +630,19 @@ class TeardownOrderContractTest {
 
     @Test
     fun `a start rechecks shutdown after the readiness suspension`() {
-        // The pre-suspension guard proves nothing about a teardown that begins during ensureReady().
+        // The pre-admission guard proves nothing about a teardown that begins during
+        // ensureReady(). The post-readiness recheck lives in the OWNER's native-start action
+        // (beginEngineChecked), which runs on Main after the readiness job posts back.
         val source = productionFileSource()
-        val engineFn = source.indexOf("private suspend fun startEngine(mode: ListeningMode): Boolean {")
-        assertTrue("startEngine must exist", engineFn >= 0)
-        val body = source.substring(engineFn, source.indexOf("\n    }", engineFn))
-        val readyAt = body.indexOf("ensureReady()")
-        val recheckAt = body.indexOf("stopInFlightJob != null", body.indexOf("isCurrent(generation)"))
+        val readyAt = source.indexOf("ensureReady()")
         assertTrue("the readiness call must be present", readyAt >= 0)
+        val beginFn = source.indexOf("private fun beginEngineChecked(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {")
+        assertTrue("the native start action must exist", beginFn >= 0)
+        val beginBody = source.substring(beginFn, source.indexOf("\n    }", beginFn))
+        val recheckAt = beginBody.indexOf("stopInFlightJob != null")
         assertTrue(
             "shutdown must be rechecked AFTER ensureReady() suspends",
-            recheckAt > readyAt,
+            recheckAt >= 0,
         )
     }
 

@@ -15,6 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,7 +40,22 @@ import org.mockito.kotlin.verify
  * aggregation semantics have their own dedicated controls
  * ([VoiceAsrEngineAggregationTest]).
  */
+@kotlinx.coroutines.ExperimentalCoroutinesApi
 class VoiceIntentDispatcherLifecycleTest {
+
+    /**
+     * The executor runs on the dispatcher's IO worker while responses render on Main, so these
+     * plain JVM tests install a Main dispatcher for the hop.
+     */
+    @org.junit.Before
+    fun setUpMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+    }
+
+    @org.junit.After
+    fun teardownMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.resetMain()
+    }
 
     private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher()
 
@@ -54,7 +71,7 @@ class VoiceIntentDispatcherLifecycleTest {
     private fun token() = VoiceAsrEngine.InvocationToken(id = 1L, captureId = UUID.randomUUID())
 
     private fun executor(behavior: (VoiceIntent, ((VoiceActionOutcome) -> Unit)?) -> VoiceResponse) = org.mockito.kotlin.mock<VoicePlaybackIntentExecutor> {
-        on { runBlocking { execute(any(), any(), any(), anyOrNull()) } }.thenAnswer { inv ->
+        on { runBlocking { execute(any(), any(), any(), anyOrNull(), anyOrNull()) } }.thenAnswer { inv ->
             @Suppress("UNCHECKED_CAST")
             val intent = inv.getArgument<VoiceIntent>(0)
             // execute(intent, outcome, onOutcome, timingRequestId): the REQUEST-OWNED outcome is
@@ -99,7 +116,7 @@ class VoiceIntentDispatcherLifecycleTest {
             invocationToken = token(),
         )
         job?.join()
-        // THE PRE-BODY EXIT (reviewer dab802ec): a launch finally would never run; the
+        // THE PRE-BODY EXIT: a launch finally would never run; the
         // completion handler must.
         verify(engine, times(1)).settleInvocation(any())
         Unit
@@ -315,7 +332,7 @@ class VoiceIntentDispatcherLifecycleTest {
                     // a bound-exceeded wait must surface on the TEST thread: it parks here until
                     // the test releases the body. A hung body (a dispatch regression to inline
                     // running) fails the test's release-side await with its own message instead.
-                    if (!probe.bodyRelease.await(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                    if (!probe.bodyRelease.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                         // Worker errors are swallowed by the coroutine exception handler, so the
                         // flag -- not the timeout itself -- carries the fact to the test thread.
                         probe.bodyWaitTimedOut.set(true)
@@ -336,12 +353,12 @@ class VoiceIntentDispatcherLifecycleTest {
                 // into a false failure, and only a genuinely missing cleanup trips it.
                 assertTrue(
                     "the cleanup never ran within the safety bound",
-                    probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
             } else {
                 assertTrue(
                     "the body never started within the safety bound",
-                    probe.bodyStarted.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.bodyStarted.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
                 // Cancelling only MARKS the job cancelling; the parked body must unwind for the job
                 // to COMPLETE, so release it and then observe the handler on the completing thread.
@@ -352,7 +369,7 @@ class VoiceIntentDispatcherLifecycleTest {
                 au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.finishFor(id, cancelled = true, failed = false)
                 assertTrue(
                     "the cleanup never ran within the safety bound",
-                    probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
                 org.junit.Assert.assertNotEquals(
                     "a cancelled-mid-body dispatch settles on the completing worker thread, not the test's",
@@ -363,7 +380,7 @@ class VoiceIntentDispatcherLifecycleTest {
             job?.let { j ->
                 runBlocking {
                     try {
-                        kotlinx.coroutines.withTimeout(60_000) { j.join() }
+                        kotlinx.coroutines.withTimeout(WEDGE_GUARD_MS) { j.join() }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         throw AssertionError("the dispatch job never completed within the safety bound", e)
                     }
@@ -373,15 +390,19 @@ class VoiceIntentDispatcherLifecycleTest {
             runBlocking {
                 withContext(Dispatchers.Default) {
                     try {
-                        kotlinx.coroutines.withTimeout(60_000) { published.await() }
+                        kotlinx.coroutines.withTimeout(WEDGE_GUARD_MS) { published.await() }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         throw AssertionError("the invocation's timing record was never published within the safety bound", e)
                     }
                 }
             }
-            assertFalse(
-                "after the handler finished its work the record must be finished",
-                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id),
+            // The publish sink runs inside publish() BEFORE the record unregisters itself, so the
+            // deferred completing says only that the table was written. Await the finished state
+            // itself (the unregistration) rather than reading it in the same breath as the sink.
+            awaitWedgeGuarded(
+                what = "the timing record to finish after the handler finished its work",
+                pollMs = 5,
+                condition = { !au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id) },
             )
             assertEquals("the invocation must settle exactly once", 1, probe.settleCalls.get())
             assertFalse(
@@ -402,5 +423,92 @@ class VoiceIntentDispatcherLifecycleTest {
     @Test
     fun `cancelled mid-body - cleanup runs on the body worker and leaves no live record`() {
         runCleanupShape(id = "wire-cleanup-async", cancelFromAnotherThread = true)
+    }
+
+    // NO QUEUE (recognition-pipeline): the dispatcher releases the engine's no-queue slot for a
+    // LOCAL call when the call has EXECUTED — after the executor returns, BEFORE render — keyed
+    // by the utterance's admitted id, and on every exit that never reached execution.
+    @Test
+    fun `execution releases the slot after the call and before render`() = runBlocking {
+        val engine = engine()
+        val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val executor = org.mockito.kotlin.mock<VoicePlaybackIntentExecutor> {
+            on { runBlocking { execute(any(), any(), any(), anyOrNull(), anyOrNull()) } }.thenAnswer { inv ->
+                @Suppress("UNCHECKED_CAST")
+                val intent = inv.getArgument<VoiceIntent>(0)
+                val onOutcome = inv.getArgument<((VoiceActionOutcome) -> Unit)?>(2)
+                onOutcome?.invoke(VoiceActionOutcome.Performed)
+                order += "executed"
+                VoiceResponse.Silent
+            }
+        }
+        Mockito.doAnswer { order += "settled" }.`when`(engine).noteExecutionSettled(anyOrNull())
+        val job = dispatcher().dispatch(
+            scope = scope(),
+            engine = engine,
+            executor = executor,
+            render = { _, _ -> order += "rendered" },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-exec-1",
+        )
+        job?.join()
+        // Both exits signal (post-execute release + completion cleanup); the ENGINE dedupes by
+        // completing the deferred once.
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.times(2)).noteExecutionSettled("req-exec-1")
+        assertEquals(
+            "the slot releases after the call executes and before the response renders",
+            listOf("executed", "settled", "rendered"),
+            order.toList().take(3),
+        )
+        Unit
+    }
+
+    @Test
+    fun `a debounced dispatch releases the slot it refused`() = runBlocking {
+        val engine = engine()
+        val d = dispatcher()
+        val executor = executor { _, _ -> VoiceResponse.Silent }
+        d.dispatch(
+            scope = scope(),
+            engine = engine,
+            executor = executor,
+            render = { _, _ -> },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-first",
+        )
+        d.dispatch(
+            scope = scope(),
+            engine = engine,
+            executor = executor,
+            render = { _, _ -> },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-debounced",
+        )
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.times(1)).noteExecutionSettled("req-debounced")
+        Unit
+    }
+
+    @Test
+    fun `an exit that never reaches execution still releases the slot`() = runBlocking {
+        val engine = engine()
+        val job = dispatcher().dispatch(
+            scope = CoroutineScope(Job().apply { cancel() }),
+            engine = engine,
+            executor = executor { _, _ -> error("the body must never run") },
+            render = { _, _ -> },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-cancelled",
+        )
+        job?.join()
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.times(1)).noteExecutionSettled("req-cancelled")
+        Unit
     }
 }

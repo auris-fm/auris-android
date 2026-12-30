@@ -51,7 +51,7 @@ class PlaybackManagerEffectsSink @Inject constructor(
         val speed = effects.playbackSpeed
         val trim = effects.trimMode.name.lowercase()
         val boost = if (effects.isVolumeBoosted) "on" else "off"
-        return VoiceResponse.Spoken("Speed $speed, trim silence $trim, volume boost $boost")
+        return VoiceResponse.Spoken("Speed $speed, trim silence $trim, volume boost $boost", "en")
     }
 
     private fun applySpeed(speed: Double) {

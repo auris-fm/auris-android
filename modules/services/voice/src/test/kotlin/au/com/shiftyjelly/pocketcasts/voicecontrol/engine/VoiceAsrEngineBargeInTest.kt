@@ -4,8 +4,8 @@ import android.content.Context
 import android.media.AudioManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
-
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
@@ -21,10 +21,10 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -38,7 +38,7 @@ import org.mockito.kotlin.whenever
 
 /**
  * The engine's share of the barge-in contract: a genuine speech onset (the segmenter's
- * [VoiceSegmenterResult.SpeechStarted], which the echo filter's output feeds) must ASK the sink
+ * [VoiceSegmenterResult.SpeechStarted(0L)], which the echo filter's output feeds) must ASK the sink
  * to stop a playing cloud answer. The engine must not decide whether anything is playing, and
  * the ask must change nothing about how the utterance is recognised or routed.
  */
@@ -58,6 +58,7 @@ class VoiceAsrEngineBargeInTest {
     private val gracePeriodSignal = mock<GracePeriodSignal>()
     private val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
     private val backend = mock<AsrBackend>()
+
     private val translationStage = mock<TranslationStage>()
     private val retentionSink = ContributionRetentionSink()
     private val observer = mock<SegmentObserver>()
@@ -69,11 +70,27 @@ class VoiceAsrEngineBargeInTest {
     private class RecordingBargeIn : CloudAnswerBargeIn {
         val asked = CompletableDeferred<Unit>()
         var calls = 0
-        override suspend fun stopForSpeechOnset(): Boolean {
+        var claimedCount = 0
+        val unclaimedReleases = mutableListOf<java.util.UUID?>()
+        val claimedIds = mutableListOf<java.util.UUID?>()
+        var handoverWaiting = false
+        override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean {
             calls += 1
             asked.complete(Unit)
             return false
         }
+
+        override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+            unclaimedReleases += captureId
+        }
+
+        override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+            claimedCount += 1
+            claimedIds += captureId
+            return handoverWaiting
+        }
+
+        override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {}
     }
 
     /** The reference PCM the device is currently playing (a deterministic pseudo-noise answer). */
@@ -144,6 +161,14 @@ class VoiceAsrEngineBargeInTest {
         whenever(voiceAudioProcessor.attachCapture()).thenReturn(true)
         whenever(voiceAudioProcessor.startProcessing()).thenReturn(capture)
         whenever(voiceAudioProcessor.peekSpeechDelta(any())).thenReturn(0 to ShortArray(0))
+        // The admission reads requiredModel and the grace state on every SpeechStarted, BEFORE
+        // the barge-in gate job launches: an unstubbed mock would throw there and silently
+        // kill the collector before the gate ever ran.
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(false))
+        // The admission reads requiredModel on every SpeechStarted, BEFORE the barge-in gate
+        // job launches: an unstubbed mock would throw there and silently kill the collector.
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
         kotlinx.coroutines.runBlocking {
             whenever(
                 wakeWordDetector.detect(any(), any(), any()),
@@ -186,7 +211,7 @@ class VoiceAsrEngineBargeInTest {
             playbackBufferProvider = reference,
             onsetReferenceProvider = onsetReferenceProvider,
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ -> },
+            onIntent = { _, _, _ -> false },
         )
     }
 
@@ -196,7 +221,7 @@ class VoiceAsrEngineBargeInTest {
         val bargeIn = RecordingBargeIn()
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
         )
         engine.start()
 
@@ -211,7 +236,7 @@ class VoiceAsrEngineBargeInTest {
     fun `an engine with no barge-in binding processes onsets unchanged`() = runTest {
         val engine = createEngine(
             bargeIn = null,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
         )
         engine.start()
         advanceUntilIdle()
@@ -225,7 +250,7 @@ class VoiceAsrEngineBargeInTest {
         val reference = playedReference()
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = SnapshotReader(capturedOnset(reference)),
         )
@@ -251,7 +276,7 @@ class VoiceAsrEngineBargeInTest {
         val mixed = capturedOnset(reference, speech, echoGain = 0.6f)
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(List(10) { mixed }),
         )
@@ -275,6 +300,7 @@ class VoiceAsrEngineBargeInTest {
         private val windows = windows
         private var served = 0
         private val flattened: ShortArray = windows.reduce { acc, w -> acc + w }
+
         // Capture accrues per readSnapshot call, MEMOIZED like BatchReader's: the reference
         // provider runs between the gate's header probe and its judge, so it must see exactly
         // the capture clock that probe reported.
@@ -320,7 +346,7 @@ class VoiceAsrEngineBargeInTest {
         val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(echoThenSpeechWindows(reference, speech, echoWindows = 14, extraWindows = 1)),
         )
@@ -344,7 +370,7 @@ class VoiceAsrEngineBargeInTest {
         // The segment must stay eligible and fire on the residual run, not on the opening verdict.
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(echoThenSpeechWindows(reference, speech, echoWindows = 14, extraWindows = 6)),
         )
@@ -383,7 +409,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(windows),
         )
@@ -422,7 +448,7 @@ class VoiceAsrEngineBargeInTest {
         val quiet = ShortArray(far.size) { i -> (0.03f * far[i] * 32767f).toInt().toShort() }
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(List(12) { quiet }),
         )
@@ -449,7 +475,7 @@ class VoiceAsrEngineBargeInTest {
         val pure = ShortArray(1_600) { i -> (speech[i] * 32767f).toInt().toShort() }
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(List(10) { pure }),
         )
@@ -488,15 +514,20 @@ class VoiceAsrEngineBargeInTest {
         var captureInstantCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
-            routeOutputLatencyMs = { latencyReads += 1; 150L },
+            routeOutputLatencyMs = {
+                latencyReads += 1
+                150L
+            },
             onsetReferenceProvider = OnsetReferenceProvider {
                 // The RENDERED window: playback has sounded up to the capture clock's now.
                 val rendered = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
             utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
@@ -510,7 +541,9 @@ class VoiceAsrEngineBargeInTest {
                 val end = s0 + reader.currentSamples()
                 val samples = stream.copyOfRange(end - 32_000, end)
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    samples, 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                    samples,
+                    16_000,
+                    startPositionMs = (end - 32_000) * 1000L / 16_000,
                 )
             },
         )
@@ -535,6 +568,7 @@ class VoiceAsrEngineBargeInTest {
     ) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
         var reads = 0
             private set
+
         // Capture accrues in batch quanta, MEMOIZED at each snapshot: the reference provider
         // runs between the gate's snapshot and its judge, and other readers may poll this
         // reader too — so the provider must see exactly the capture clock the gate's snapshot
@@ -593,21 +627,25 @@ class VoiceAsrEngineBargeInTest {
         val reader = BatchReader(windows.toList(), perSnapshot = 1)
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             reference = {
                 // The SUBMITTED window, as the endpoint filter sees it: newest written audio.
                 val end = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(end - 32_000, end), 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(end - 32_000, end),
+                    16_000,
+                    startPositionMs = (end - 32_000) * 1000L / 16_000,
                 )
             },
             onsetReferenceProvider = OnsetReferenceProvider {
                 // The RENDERED window with the observation's position for its start.
                 val rendered = s0 + reader.currentSamples() - backlog
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
         )
@@ -615,13 +653,17 @@ class VoiceAsrEngineBargeInTest {
             reference = {
                 val end = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(end - 32_000, end), 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(end - 32_000, end),
+                    16_000,
+                    startPositionMs = (end - 32_000) * 1000L / 16_000,
                 )
             },
             onsetReferenceProvider = OnsetReferenceProvider {
                 val rendered = s0 + reader.currentSamples() - backlog
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
         )
@@ -656,12 +698,14 @@ class VoiceAsrEngineBargeInTest {
         var rendered = s0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
                 rendered = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
             utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
@@ -701,7 +745,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
@@ -711,12 +755,16 @@ class VoiceAsrEngineBargeInTest {
                 if (providerCalls in 1..4) {
                     val rendered = s0 - acoustic + providerCalls * 1_600
                     au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                        stream.copyOfRange(rendered - 800, rendered), 16_000, startPositionMs = (rendered - 800) * 1000L / 16_000,
+                        stream.copyOfRange(rendered - 800, rendered),
+                        16_000,
+                        startPositionMs = (rendered - 800) * 1000L / 16_000,
                     )
                 } else {
                     val rendered = s0 + reader.currentSamples()
                     au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                        stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                        stream.copyOfRange(rendered - 32_000, rendered),
+                        16_000,
+                        startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                     )
                 }
             },
@@ -760,14 +808,15 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
                 providerCalls += 1
                 val rendered = onset + reader.currentSamples()
                 val staleness = if (providerCalls == 1) stale else 0
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
                     startPositionMs = (rendered - 32_000 + staleness) * 1000L / 16_000,
                 )
             },
@@ -815,7 +864,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
@@ -823,7 +872,9 @@ class VoiceAsrEngineBargeInTest {
                 // The RENDERED window advances with the capture clock the header probe reported.
                 val rendered = s0 + reader.currentSamples
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
             utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->

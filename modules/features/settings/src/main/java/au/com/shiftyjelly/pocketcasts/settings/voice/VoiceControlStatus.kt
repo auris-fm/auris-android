@@ -29,7 +29,7 @@ internal fun voiceControlStatus(
 ): String {
     if (!permissionGranted) return "Blocked: microphone permission required"
     if (gate.isNotAllowed(EnabledByUserCondition.ID)) return "Disabled in settings"
-    if (gate.isNotAllowed(ModelsReadyCondition.ID)) return "Blocked: model download in progress"
+    gate.rules[ModelsReadyCondition.ID]?.let { modelsReadyStatus(it) }?.let { return it }
     if (!gate.setupPassed) return "Blocked: setup"
     if (gate.isNotAllowed(NotOnCallCondition.ID)) return "Blocked: phone call in progress"
     if (gate.isNotAllowed(NotCastingCondition.ID)) return "Blocked: casting active"
@@ -46,6 +46,22 @@ internal fun voiceControlStatus(
             capturing && mode == ListeningMode.WakeWord -> "Active (wake word required)"
             else -> "Off"
         }
+    }
+}
+
+/**
+ * The `models_ready` row says why the models are not ready: a failed download reads as failed, a
+ * download that is running reads as in progress, and models that are not downloading at all (a
+ * language with no voice support, or a download waiting for free space) read as not downloaded.
+ */
+private fun modelsReadyStatus(state: VoiceControlRuleState): String? = when (state) {
+    VoiceControlRuleState.Allowed -> null
+
+    is VoiceControlRuleState.Blocked -> "Blocked: model download failed"
+
+    is VoiceControlRuleState.Unknown -> when (state.reason) {
+        ModelsReadyCondition.REASON_NOT_DOWNLOADED -> "Blocked: models not downloaded"
+        else -> "Blocked: model download in progress"
     }
 }
 

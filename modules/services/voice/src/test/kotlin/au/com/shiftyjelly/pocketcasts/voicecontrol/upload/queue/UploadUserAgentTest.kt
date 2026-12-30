@@ -40,7 +40,7 @@ class UploadUserAgentTest {
 
     @Test
     fun `an upload carries the platform user-agent`() = runBlocking {
-        val queue = FolderQueue(tmp.newFolder("q"), 32, {})
+        val queue = FolderQueue(tmp.newFolder("q"))
         queue.publish(
             captureId = UUID.randomUUID().toString(),
             audioWriter = { it.writeBytes(ByteArray(8)) },
@@ -57,7 +57,7 @@ class UploadUserAgentTest {
             queue = queue,
         )
 
-        assertEquals(201, uploader.send(queue.recordings().single()))
+        assertEquals(201, uploader.send(queue.recordings().single())?.statusCode)
 
         val recorded = server.takeRequest()
         val ua = recorded.getHeader("User-Agent")

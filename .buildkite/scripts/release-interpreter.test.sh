@@ -36,8 +36,23 @@ FIXTURE_JAVA_HOME="$(dirname "$(dirname "$SAVED_KEYTOOL")")"
 
 mkdir -p app .buildkite/commands .buildkite/scripts bin
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+# The variant guards run against a real AAB, which these fixtures do not build:
+# carry stubs that record the call, so the step proves it invokes them and their own
+# control tests prove what they check.
+cat > .buildkite/scripts/debuglog-release-guard.sh <<'GUARDSTUB'
+#!/bin/bash
+echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
+GUARDSTUB
+cat > .buildkite/scripts/release-variant-check.sh <<'CHECKSTUB'
+#!/bin/bash
+echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
+CHECKSTUB
+chmod +x .buildkite/scripts/debuglog-release-guard.sh .buildkite/scripts/release-variant-check.sh
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" .
 printf 'versionName=7.90\nversionCode=9452\n' > version.properties
 printf 'org.gradle.jvmargs=-Xmx1g\n' > gradle.properties
@@ -48,6 +63,11 @@ touch app/build/outputs/bundle/release/app-release.aab
 cat > gradlew <<'STUB'
 #!/bin/bash
 echo reached > gradlew-reached
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 STUB
 chmod +x gradlew
@@ -122,6 +142,7 @@ export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass
 export ANDROID_UPLOAD_KEY_ALIAS=upload
 export ANDROID_UPLOAD_KEY_PASSWORD=testpass
 export BUILDKITE_BUILD_NUMBER=9452
+export AURIS_RELEASE_AGENT_RAM_GB=8
 export JAVA_HOME="$FIXTURE_JAVA_HOME"
 
 aab() { # bin-path out-file

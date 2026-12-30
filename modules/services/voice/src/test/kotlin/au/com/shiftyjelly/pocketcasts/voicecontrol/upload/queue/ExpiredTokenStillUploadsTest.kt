@@ -31,7 +31,7 @@ class ExpiredTokenStillUploadsTest {
         server.enqueue(MockResponse().setResponseCode(201))
         server.start()
         try {
-            val queue = FolderQueue(tmp.newFolder("q"), 32, {})
+            val queue = FolderQueue(tmp.newFolder("q"))
             queue.publish(
                 captureId = UUID.randomUUID().toString(),
                 audioWriter = { it.writeBytes(ByteArray(8)) },
@@ -60,7 +60,7 @@ class ExpiredTokenStillUploadsTest {
 
             val answer = uploader.send(queue.recordings().single())
 
-            assertEquals(201, answer)
+            assertEquals(201, answer?.statusCode)
             assertEquals("the expired entry must be replaced, not waited on", 1, acquisitions.get())
             assertEquals("and the request must actually reach the server", 1, server.requestCount)
             // Deletion is the loop's decision on seeing the answer, not the sender's.

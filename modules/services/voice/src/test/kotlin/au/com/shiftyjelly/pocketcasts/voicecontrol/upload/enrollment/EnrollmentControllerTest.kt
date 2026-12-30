@@ -88,8 +88,7 @@ class EnrollmentControllerTest {
         onLocalWithdrawal: () -> Unit = {},
     ) = EnrollmentController(
         enrollOperation = { v, _ -> operations.enroll(v) },
-        withdrawOperation = { _ -> operations.withdraw() },
-        deleteOperation = { operations.deleteData() },
+        withdrawOperation = { _, _, _ -> operations.withdraw() },
         clearLocalPending = onLocalWithdrawal,
         ownerSession = { session },
     )
@@ -110,8 +109,7 @@ class EnrollmentControllerTest {
                 // BEFORE the result is inspected, which is exactly the property under test.
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { session },
         )
@@ -167,8 +165,7 @@ class EnrollmentControllerTest {
         // would be observed.
         val subject = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { session },
         )
@@ -194,7 +191,8 @@ class EnrollmentControllerTest {
         subject.applyForOutcome(outcome) {
             startCompeting.countDown()
             // Give the competing issuer every chance to run; a shared critical section keeps it
-            // blocked here, so this wait simply expires.
+            // blocked here, so this wait simply expires. EXPECTED-EXPIRY, not a hang guard: the
+            // expiry is the pass path, so it stays small.
             val deadline = System.currentTimeMillis() + 400
             while (System.currentTimeMillis() < deadline) {
                 if (competingFinished.get()) {
@@ -240,8 +238,7 @@ class EnrollmentControllerTest {
         val session = java.util.concurrent.atomic.AtomicLong(7L)
         val subject = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { session.get() },
             underOwnerTransaction = { block ->
@@ -265,6 +262,7 @@ class EnrollmentControllerTest {
         var observedTransitionDuringEffect = false
         subject.applyForOutcome(outcome) {
             startTransition.countDown()
+            // EXPECTED-EXPIRY, not a hang guard: the wait runs out on the pass path, so it stays small.
             val deadline = System.currentTimeMillis() + 400
             while (System.currentTimeMillis() < deadline) {
                 if (transitionFinished.get()) {
@@ -300,8 +298,7 @@ class EnrollmentControllerTest {
                 // late success is allowed to reach the state flow at all.
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { session },
         )
@@ -347,8 +344,7 @@ class EnrollmentControllerTest {
                 mine.await()
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { session },
         )
@@ -386,8 +382,7 @@ class EnrollmentControllerTest {
                 gate.await()
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { session },
         )
@@ -459,39 +454,45 @@ class EnrollmentControllerTest {
     }
 
     @Test
-    fun `withdrawal issues exactly one operation and never a deletion`() = runTest {
+    fun `withdrawal issues exactly one operation - the off is its own request`() = runTest {
         val operations = FakeOperations(withdrawResult = VoiceSharingMutationResult.Failure)
         controller(operations).withdraw()
         assertEquals(
-            "withdrawal must issue the withdrawal operation only; deletion is a separate user action",
+            "turning sharing off is ONE request (the Voice Sharing spec: DELETE /data); there is no separate delete",
             listOf("withdraw"),
             operations.calls,
         )
     }
 
     @Test
-    fun `deletion is separate from withdrawal and a 202 is pending not deleted`() = runTest {
-        val operations = FakeOperations(deletion = true)
-        val subject = controller(operations)
-
-        val outcome = subject.deleteSharedData()
-
-        assertEquals("deletion must not withdraw as a side effect", listOf("delete"), operations.calls)
-        val deletionState = (outcome as? EnrollmentOutcome.DataDeleted)?.state
-        assertEquals(
-            "deletion is synchronous, so a confirmed answer means the data is gone",
-            DeletionState.Done,
-            deletionState,
-        )
+    fun `an off the server did not confirm is surfaced as failed rather than assumed`() = runTest {
+        val operations = FakeOperations(withdrawResult = VoiceSharingMutationResult.Failure)
+        val outcome = controller(operations).withdraw()
+        assertTrue("an unconfirmed off must not be reported as done", outcome is EnrollmentOutcome.Failed)
     }
 
     @Test
-    fun `a deletion the server did not confirm is surfaced as failed rather than assumed`() = runTest {
-        val operations = FakeOperations(deletion = false)
-        val outcome = controller(operations).deleteSharedData()
+    fun `a later on is refused locally while this account's off is still pending`() = runTest {
+        val operations = FakeOperations()
+        var pending = true
+        val subject = EnrollmentController(
+            enrollOperation = { version, _ -> operations.enroll(version) },
+            withdrawOperation = { _, _, _ -> operations.withdraw() },
+            clearLocalPending = {},
+            pendingOffExists = { pending },
+            ownerSession = { 1L },
+        )
         assertTrue(
-            "an unconfirmed deletion must not be reported as done",
-            outcome is EnrollmentOutcome.Failed,
+            "a later on goes out only after the off is confirmed (the Voice Sharing spec)",
+            subject.enroll(acceptedDisclosureVersion = "voice-sharing-v2") is EnrollmentOutcome.Refused,
+        )
+        assertTrue("nothing reached the network", operations.calls.isEmpty())
+        pending = false
+        subject.enroll(acceptedDisclosureVersion = "voice-sharing-v2")
+        assertEquals(
+            "once the off landed, the ordinary opt-in path runs",
+            listOf("enroll:voice-sharing-v2"),
+            operations.calls,
         )
     }
 

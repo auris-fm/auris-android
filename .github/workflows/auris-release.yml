@@ -29,11 +29,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash .buildkite/scripts/trigger-release.test.sh
+      # The Robolectric seed list the all-module step depends on: a missing base pin or an
+      # unparsed @Config form makes that step fail, so its derivation gates like the others.
+      - run: bash .buildkite/scripts/derive-test-sdk-list.test.sh
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
+      # The tests-ran guard is wired into the hosted test steps; a pipeline change
+      # that drops it must gate the release like the other controls. Below setup-java:
+      # its warm-retry control runs a real Gradle build, which needs the pinned JDK,
+      # not whatever the runner image ships.
+      - run: bash .buildkite/scripts/assert-tests-ran.test.sh
+      # BK 577: the seed and Robolectric were pointed at different directories, so Robolectric
+      # found an empty repository and fell back to a ~200 MB download that failed. The seed owns
+      # the link, so a regression there breaks the test steps and gates the release.
+      - run: bash .buildkite/scripts/robolectric-home-link.test.sh
       - run: bash .buildkite/scripts/keystore-decode.test.sh
+      # A staging build must be signed with the staging key; the debug-key fallback is what
+      # produces an APK Android refuses to install over the staging app.
+      - run: bash .buildkite/scripts/staging-signing.test.sh
+      # A review that produces no summary must fail rather than record a clean
+      # round; run 49972159710 went green while posting nothing.
+      - run: bash .github/scripts/claude-review-summary.test.sh
       # The interpreter gate needs ruby on PATH; ubuntu runners carry one. It reads the
       # pins from the checkout, so no version is repeated here.
       - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
@@ -46,6 +64,19 @@ jobs:
       - run: bash .buildkite/scripts/bundle-install-visibility.test.sh
       - run: bash .buildkite/scripts/aab-handoff.test.sh
       - run: bash .buildkite/scripts/native-deps.test.sh
+      - run: bash .buildkite/scripts/sentry-upload-proof.test.sh
+      # The JVM-caps control needs no Java: it drives the caps arithmetic directly.
+      - run: bash .buildkite/scripts/release-jvm-caps.test.sh
+      # The Sentry-contract control configures the real project (Gradle help on :app),
+      # so it needs the toolchain the repo pins.
+      - run: bash .buildkite/scripts/release-sentry-contract.test.sh
+      # The signing-path control: the lane-written keystore path must be the one Gradle reads.
+      - run: bash .buildkite/scripts/release-signing-path.test.sh
+      # The staging variant identity control: the release AAB must never say "Auris Staging",
+      # and the debug AAB must say nothing else. Gates like the other controls.
+      - run: bash .buildkite/scripts/release-variant-check.test.sh
+      # The debug-log release guard: the gated sources must not compile into the release AAB.
+      - run: bash .buildkite/scripts/debuglog-release-guard.test.sh
 
 
   play-api-surface:
@@ -71,6 +102,8 @@ jobs:
           echo "Installing pinned version $PIN"
           gem install google-apis-androidpublisher_v3 -v "$PIN" --no-document
       - run: ruby .buildkite/scripts/fetch-play-apk-api.test.rb
+      # Retry control needs the same real gem (see the PR controls job).
+      - run: ruby .buildkite/scripts/fetch-play-apk-retry.test.rb
 
   trigger-release:
     name: "Trigger the release build"

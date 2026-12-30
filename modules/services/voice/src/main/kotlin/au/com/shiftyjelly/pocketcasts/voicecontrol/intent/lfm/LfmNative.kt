@@ -16,8 +16,6 @@ object LfmNative {
 
     fun classify(promptTokenIds: IntArray, poolStart: Int, poolEnd: Int): String? = nativeClassify(promptTokenIds, poolStart, poolEnd)
 
-    fun generate(prefill: String, nPredict: Int = 64): String? = nativeGenerate(prefill, nPredict)
-
     fun tokenize(text: String, addBos: Boolean = false): IntArray? = nativeTokenize(text, addBos)
 
     fun reset() = nativeReset()
@@ -38,8 +36,6 @@ object LfmNative {
         poolStart: Int,
         poolEnd: Int,
     ): String?
-
-    private external fun nativeGenerate(prefill: String, nPredict: Int): String?
 
     private external fun nativeTokenize(text: String, addBos: Boolean): IntArray?
 

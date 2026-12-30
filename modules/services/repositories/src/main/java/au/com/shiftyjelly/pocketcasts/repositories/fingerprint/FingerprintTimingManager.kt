@@ -16,7 +16,9 @@ import au.com.shiftyjelly.pocketcasts.repositories.di.FingerprintScope
 import au.com.shiftyjelly.pocketcasts.repositories.di.TranscriptReferenceBaseUrl
 import au.com.shiftyjelly.pocketcasts.repositories.playback.ExoPlayerDataSourceFactory
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
+import au.com.shiftyjelly.pocketcasts.repositories.playback.shouldCacheEntireEpisode
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability
 import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import au.com.shiftyjelly.pocketcasts.utils.Network
 import au.com.shiftyjelly.pocketcasts.utils.Util
@@ -25,6 +27,7 @@ import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.fingerprint.FingerprintDecodePolicy
 import au.com.shiftyjelly.pocketcasts.utils.fingerprint.FingerprintPolicy
 import com.automattic.eventhorizon.EventHorizon
+import com.automattic.eventhorizon.GeneratedChaptersDownloadTriggerType
 import com.automattic.eventhorizon.SyncedTranscriptsPreparationCompletedEvent
 import com.automattic.eventhorizon.SyncedTranscriptsPreparationFailedEvent
 import com.automattic.eventhorizon.SyncedTranscriptsPreparationStartedEvent
@@ -253,6 +256,7 @@ class FingerprintTimingManager @Inject constructor(
     private val cloudFetcher: CloudReferenceSource,
     private val cloudReferenceStore: CloudReferenceStore,
     private val decodePolicy: FingerprintDecodePolicy,
+    private val generatedChaptersAvailability: GeneratedChaptersAvailability,
     /**
      * Where preparation and decoding run. Injected so a caller can own the lifetime of that work;
      * production gets its own supervisor scope on [Dispatchers.Default].
@@ -273,6 +277,16 @@ class FingerprintTimingManager @Inject constructor(
         PLAYBACK,
         TRANSCRIPT_VIEW,
         BOOKMARK,
+        CHAT,
+        ;
+
+        val downloadTrigger: GeneratedChaptersDownloadTriggerType
+            get() = when (this) {
+                PLAYBACK -> GeneratedChaptersDownloadTriggerType.Playback
+                TRANSCRIPT_VIEW -> GeneratedChaptersDownloadTriggerType.TranscriptView
+                BOOKMARK -> GeneratedChaptersDownloadTriggerType.Bookmark
+                CHAT -> GeneratedChaptersDownloadTriggerType.Chat
+            }
     }
 
     /**
@@ -324,12 +338,14 @@ class FingerprintTimingManager @Inject constructor(
             is CloudFingerprintReferenceFetcher.Fetch.Fresh -> {
                 cloudReferenceStore.save(episodeUuid, fetched.payload, fetched.etag)
                 Timber.d("FingerprintTimingManager: cloud reference loaded (${fetched.payload.size} bytes) for $episodeUuid")
+                fingerprintSource(episodeUuid, source = "cloud", reason = "fetch", status = "ok")
                 return resolved(fetched.payload)
             }
 
             is CloudFingerprintReferenceFetcher.Fetch.NotModified -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: cloud reference revalidated (304) for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = "revalidated", status = "ok")
                     return resolved(stored.payload)
                 }
                 // 304 but the stored payload is missing or corrupt: one unconditional refetch.
@@ -337,20 +353,40 @@ class FingerprintTimingManager @Inject constructor(
                 if (refetched is CloudFingerprintReferenceFetcher.Fetch.Fresh) {
                     cloudReferenceStore.save(episodeUuid, refetched.payload, refetched.etag)
                     Timber.d("FingerprintTimingManager: cloud reference refetched (${refetched.payload.size} bytes) for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = "refetch", status = "ok")
                     return resolved(refetched.payload)
                 }
+                fingerprintSource(
+                    episodeUuid,
+                    source = "fallback",
+                    reason = "refetch-" + ((refetched as? CloudFingerprintReferenceFetcher.Fetch.Unavailable)?.reason ?: "no-reference"),
+                    status = "no-reference",
+                )
             }
 
-            CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
+            is CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: revalidation failed; keeping stored cloud reference for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = fetched.reason, status = "kept-stored")
                     return resolved(stored.payload)
                 }
                 // No refetch here: with nothing stored, offline / 404 / persistent 401 ends now.
+                fingerprintSource(episodeUuid, source = "fallback", reason = fetched.reason, status = "no-reference")
             }
         }
         Timber.d("FingerprintTimingManager: cloud reference unavailable for $episodeUuid")
         return null
+    }
+
+    /**
+     * THE one decision line per resolve: which reference source the episode used, and why.
+     * The fetcher reports its reason through [CloudFingerprintReferenceFetcher.Fetch.Unavailable]
+     * instead of logging its own decision, so a resolve can never log two contradicting lines.
+     * Carries the episode id (the same non-secret id the Timber.d lines above name) and never a
+     * token or a URL.
+     */
+    private fun fingerprintSource(episodeUuid: String, source: String, reason: String, status: String) {
+        Timber.i("fingerprint source=%s reason=%s status=%s episode=%s", source, reason, status, episodeUuid)
     }
 
     private fun resolved(payload: ByteArray): ResolvedCloudReference = ResolvedCloudReference(
@@ -445,9 +481,11 @@ class FingerprintTimingManager @Inject constructor(
 
     // Context for current preparation
     private var currentTrigger = PrepareTrigger.PLAYBACK
+    private var retainedTrigger: PrepareTrigger? = null
 
     @Volatile
     private var currentEpisodeUuid: String? = null
+    private var preparingEpisodeUuid: String? = null
     private var currentAudioFilePath: String? = null
     private var currentSharedCacheKey: String? = null
     private var currentDurationSec: Double = 0.0
@@ -484,11 +522,16 @@ class FingerprintTimingManager @Inject constructor(
         scope.launch {
             var lastEpisodeUuid: String? = null
             playbackManager.playbackStateFlow.collect { state ->
-                if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) return@collect
+                // NOT gated on Feature.SYNCED_TRANSCRIPTS (upstream's transcript screen): the
+                // cloud assistant answers about "this moment" from this fingerprint, and its
+                // trigger is playback start. The flag defaults off outside debug builds, so gating
+                // here silently stopped episode registration in release builds.
+                // Chapters no longer take part: registration is ours now, for every listener and
+                // every episode, so only start and stop move it. A chapters change needs nothing.
                 val uuid = state.episodeUuid
                 if (state.isPlaying && !uuid.isNullOrEmpty() && uuid != lastEpisodeUuid) {
                     lastEpisodeUuid = uuid
-                    prepareForCurrentEpisode(PrepareTrigger.PLAYBACK)
+                    updatePlaybackPreparation(uuid)
                 } else if (lastEpisodeUuid != null && (state.isEmpty || state.isStopped)) {
                     lastEpisodeUuid = null
                     stop()
@@ -497,7 +540,47 @@ class FingerprintTimingManager @Inject constructor(
         }
     }
 
+    private suspend fun updatePlaybackPreparation(episodeUuid: String) {
+        // OUR TRIGGER, NOT UPSTREAM'S. Playback start registers the episode for the cloud
+        // assistant for every listener and every episode: the assistant answers "where am I" from
+        // this fingerprint, and nothing in the specs limits that to Plus subscribers or to episodes
+        // with generated chapters. Upstream's chapters/subscription gate still decides its own
+        // transcript preparation below; the metered-network guard is the one that applies here too.
+        if (!isPlaybackRegistrationBlocked()) {
+            prepareCurrentEpisode(PrepareTrigger.PLAYBACK)
+        } else {
+            releasePlaybackPreparation(episodeUuid)
+        }
+    }
+
+    /**
+     * The only thing that stops playback-start registration: a metered network the listener asked
+     * to be warned about. Deliberately ignores upstream's `isGeneratedChaptersAllowed` and
+     * `hasGeneratedChapters`, which scope upstream's generated-chapters feature, not ours.
+     */
+    private fun isPlaybackRegistrationBlocked(): Boolean = shouldBlockOnDemandResolve(
+        isDownloaded = false,
+        warnOnMeteredNetwork = settings.warnOnMeteredNetwork.value,
+        isUnmetered = { Network.isUnmeteredConnection(context) },
+    )
+
+    private suspend fun releasePlaybackPreparation(episodeUuid: String) {
+        Timber.d("FingerprintTimingManager: skipping playback preparation for $episodeUuid")
+        mutex.withLock {
+            val ownerEpisodeUuid = currentEpisodeUuid ?: preparingEpisodeUuid
+            val isOtherEpisode = ownerEpisodeUuid != null && ownerEpisodeUuid != episodeUuid
+            val isPlaybackOnly = ownerEpisodeUuid == episodeUuid && currentTrigger == PrepareTrigger.PLAYBACK
+            if (isOtherEpisode || isPlaybackOnly) {
+                resetToIdle()
+            }
+        }
+    }
+
     fun prepareForCurrentEpisode(trigger: PrepareTrigger) {
+        scope.launch { prepareCurrentEpisode(trigger) }
+    }
+
+    private suspend fun prepareCurrentEpisode(trigger: PrepareTrigger, retained: PrepareTrigger? = null) {
         val episode = playbackManager.getCurrentEpisode() ?: run {
             // No episode is currently loaded, so there is no episode UUID to attribute this to.
             markUnavailable(reason = "no_episode", episodeUuid = null)
@@ -510,27 +593,37 @@ class FingerprintTimingManager @Inject constructor(
         val audioSource = episode.downloadedFilePath ?: episode.downloadUrl
         // Reuse the player's on-disk cache (same UUID key) instead of a second download when it applies.
         val sharedCacheKey = episodeUuid.takeIf {
-            !episode.isDownloaded && !episode.isDownloading && !episode.isStreamUrlHls && settings.cacheEntirePlayingEpisode.value
+            shouldCacheEntireEpisode(
+                episode = episode,
+                isHlsStream = episode.isStreamUrlHls,
+                cacheEntirePlayingEpisodeEnabled = settings.cacheEntirePlayingEpisode.value,
+                maxCacheSizeBytes = settings.getExoPlayerCacheEntirePlayingEpisodeSizeInMB() * 1024 * 1024L,
+            )
         }
 
-        scope.launch {
-            val gen: Long
-            mutex.withLock {
-                // Already prepared for this episode — reuse existing state. A failed preparation may
-                // retry when the user opens the transcript, since the failure could be transient.
-                val retryableFailure = trigger == PrepareTrigger.TRANSCRIPT_VIEW && state is State.Failed
-                if (currentEpisodeUuid == episodeUuid && state !is State.Idle && !retryableFailure) {
-                    if (trigger == PrepareTrigger.TRANSCRIPT_VIEW) {
-                        currentTrigger = trigger
-                    }
-                    return@launch
+        val gen: Long
+        mutex.withLock {
+            // Already prepared for this episode — reuse existing state. A failed preparation may
+            // retry when the user opens the transcript or a chat quote, since the failure could be transient.
+            val retryableFailure = canRetryFailedPreparation(trigger) && state is State.Failed
+            if (currentEpisodeUuid == episodeUuid && state !is State.Idle && !retryableFailure) {
+                if (trigger != PrepareTrigger.PLAYBACK) {
+                    currentTrigger = trigger
                 }
-                // The tap builds the map progressively; keep whatever the last episode accumulated.
-                persistMappingCacheIfFull()
-                resetState()
-                generation++
-                gen = generation
+                retainTrigger(trigger)
+                return
             }
+            // The tap builds the map progressively; keep whatever the last episode accumulated.
+            persistMappingCacheIfFull()
+            resetState()
+            generation++
+            gen = generation
+            preparingEpisodeUuid = episodeUuid
+            currentTrigger = trigger
+            retainTrigger(trigger)
+            retained?.let(::retainTrigger)
+        }
+        scope.launch {
             // Abort if a newer stop()/prepare() has started since we acquired the lock.
             if (gen != generation) return@launch
             startDownloadCompletionObserver(episodeUuid)
@@ -555,28 +648,35 @@ class FingerprintTimingManager @Inject constructor(
         val episode = playbackManager.getCurrentEpisode() ?: return
         if (episode.uuid != episodeUuid || !episode.isDownloaded) return
         scope.launch {
-            val trigger = currentTrigger
+            val trigger: PrepareTrigger
+            val retained: PrepareTrigger?
             mutex.withLock {
                 if (currentEpisodeUuid != episodeUuid || !currentIsStreaming) return@launch
+                trigger = currentTrigger
+                retained = retainedTrigger
                 generation++
                 resetState()
                 _stateFlow.value = State.Idle
             }
             Timber.d("FingerprintTimingManager: episode finished downloading — switching to local file")
-            prepareForCurrentEpisode(trigger)
+            prepareCurrentEpisode(trigger, retained)
         }
     }
 
     fun stop() {
         scope.launch {
             mutex.withLock {
-                generation++
-                persistMappingCacheIfFull()
-                resetState()
-                _stateFlow.value = State.Idle
+                resetToIdle()
             }
         }
         Timber.d("FingerprintTimingManager: stopped")
+    }
+
+    private fun resetToIdle() {
+        generation++
+        persistMappingCacheIfFull()
+        resetState()
+        _stateFlow.value = State.Idle
     }
 
     fun onTranscriptShown(episodeUuid: String) {
@@ -584,11 +684,20 @@ class FingerprintTimingManager @Inject constructor(
         prepareForCurrentEpisode(PrepareTrigger.TRANSCRIPT_VIEW)
     }
 
+    fun onChatQuoteShown(episodeUuid: String) {
+        if (playbackManager.getCurrentEpisode()?.uuid != episodeUuid) return
+        prepareForCurrentEpisode(PrepareTrigger.CHAT)
+    }
+
     fun onTranscriptDismissed(episodeUuid: String) {
         scope.launch {
             mutex.withLock {
-                if (currentEpisodeUuid == episodeUuid && currentTrigger == PrepareTrigger.TRANSCRIPT_VIEW) {
-                    currentTrigger = PrepareTrigger.PLAYBACK
+                val ownerEpisodeUuid = currentEpisodeUuid ?: preparingEpisodeUuid
+                if (ownerEpisodeUuid == episodeUuid && currentTrigger == PrepareTrigger.TRANSCRIPT_VIEW) {
+                    currentTrigger = retainedTrigger ?: PrepareTrigger.PLAYBACK
+                    if (retainedTrigger == null && isPlaybackRegistrationBlocked()) {
+                        resetToIdle()
+                    }
                 }
             }
         }
@@ -618,7 +727,11 @@ class FingerprintTimingManager @Inject constructor(
      * Decodes only a small search window around the expected location, matches into a scratch
      * accumulator, and never touches the continuous mapping or the public state.
      */
-    suspend fun resolvePlaybackTime(episode: BaseEpisode, referenceTime: Duration): ChapterSeekResult {
+    suspend fun resolvePlaybackTime(
+        episode: BaseEpisode,
+        referenceTime: Duration,
+        trigger: GeneratedChaptersDownloadTriggerType,
+    ): ChapterSeekResult {
         if (decodePolicy.current() != FingerprintPolicy.PLATFORM) {
             return densePlaybackTime(episode.uuid, referenceTime)
                 ?.let { ChapterSeekResult.Resolved(it, usedPrior = true) }
@@ -635,6 +748,7 @@ class FingerprintTimingManager @Inject constructor(
                 audioSource = audioSource,
                 isDownloaded = episode.isDownloaded,
                 referenceTimeSec = referenceTime.toDouble(DurationUnit.SECONDS),
+                trigger = trigger,
             )
         }
     }
@@ -645,6 +759,7 @@ class FingerprintTimingManager @Inject constructor(
         audioSource: String,
         isDownloaded: Boolean,
         referenceTimeSec: Double,
+        trigger: GeneratedChaptersDownloadTriggerType,
     ): ChapterSeekResult {
         val blocked = shouldBlockOnDemandResolve(
             isDownloaded = isDownloaded,
@@ -676,7 +791,7 @@ class FingerprintTimingManager @Inject constructor(
         // Only a definitive 404 reports the reference as missing; transient fetch failures stay retryable.
         val reference = warmReference ?: run {
             val fetched = withTimeoutOrNull(FingerprintConstants.ON_DEMAND_FETCH_TIMEOUT_MS) {
-                loadOrFetchReferenceData(podcastUuid, episodeUuid, audioSource, isDownloaded)
+                loadOrFetchReferenceData(podcastUuid, episodeUuid, audioSource, isDownloaded, trigger)
             } ?: return ChapterSeekResult.Unresolved(ChapterSeekResult.REASON_TIMEOUT)
             val referenceData = when (fetched) {
                 is FingerprintReferenceRetriever.FetchResult.Success -> fetched.data
@@ -780,6 +895,7 @@ class FingerprintTimingManager @Inject constructor(
         episodeUuid: String,
         audioSource: String,
         isDownloaded: Boolean,
+        trigger: GeneratedChaptersDownloadTriggerType,
     ): FingerprintReferenceRetriever.FetchResult {
         if (isDownloaded) {
             referenceRetriever.loadReferenceData(audioSource)?.let { return FingerprintReferenceRetriever.FetchResult.Success(it) }
@@ -791,7 +907,7 @@ class FingerprintTimingManager @Inject constructor(
             referenceRetriever.loadCachedReference(episodeUuid)?.let { return FingerprintReferenceRetriever.FetchResult.Success(it) }
         }
         val baseUrl = transcriptBaseUrl
-        val fetched = referenceRetriever.fetchReferenceData(baseUrl, podcastUuid, episodeUuid)
+        val fetched = referenceRetriever.fetchReferenceData(baseUrl, podcastUuid, episodeUuid, trigger)
         if (fetched is FingerprintReferenceRetriever.FetchResult.Success) {
             if (isDownloaded) {
                 referenceRetriever.saveReferenceData(fetched.data, audioSource)
@@ -909,8 +1025,7 @@ class FingerprintTimingManager @Inject constructor(
      * function for why dropping that offset would slide everything after an ad earlier by the ad's
      * length. Null only when there is no map at all.
      */
-    fun estimatedPlaybackTimeMs(forReferenceTime: Double, entries: List<TimeMappingEntry>): Int? =
-        estimateUncovered(forReferenceTime, entries)
+    fun estimatedPlaybackTimeMs(forReferenceTime: Double, entries: List<TimeMappingEntry>): Int? = estimateUncovered(forReferenceTime, entries)
 
     @Volatile
     private var lastMatchedContentResult = true
@@ -973,6 +1088,7 @@ class FingerprintTimingManager @Inject constructor(
         catchUpJob?.cancel()
         catchUpJob = null
         currentEpisodeUuid = null
+        preparingEpisodeUuid = null
         currentAudioFilePath = null
         currentSharedCacheKey = null
         currentDurationSec = 0.0
@@ -991,6 +1107,13 @@ class FingerprintTimingManager @Inject constructor(
         currentIsStreaming = false
         currentEager = false
         currentTrigger = PrepareTrigger.PLAYBACK
+        retainedTrigger = null
+    }
+
+    private fun retainTrigger(trigger: PrepareTrigger) {
+        if (trigger == PrepareTrigger.CHAT || trigger == PrepareTrigger.BOOKMARK) {
+            retainedTrigger = trigger
+        }
     }
 
     /**
@@ -1002,6 +1125,7 @@ class FingerprintTimingManager @Inject constructor(
         if (Util.getAppPlatform(context) != AppPlatform.Phone) return false
         if (decodePolicy.current() != FingerprintPolicy.PLATFORM) return false
         return computeEager(
+            isGeneratedChaptersAllowed = generatedChaptersAvailability.isAllowed(),
             hasGeneratedChapters = chapterManager.get().hasGeneratedChapters(episodeUuid),
             isDownloaded = isDownloaded,
         )
@@ -1017,12 +1141,6 @@ class FingerprintTimingManager @Inject constructor(
         durationSec: Double,
         trigger: PrepareTrigger,
     ) {
-        if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) {
-            markUnavailable(reason = "feature_disabled", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
-            Timber.d("FingerprintTimingManager: feature disabled")
-            return
-        }
-
         if (Util.getAppPlatform(context) != AppPlatform.Phone) {
             markUnavailable(reason = "unsupported_platform", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
             Timber.d("FingerprintTimingManager: unsupported platform")
@@ -1100,6 +1218,7 @@ class FingerprintTimingManager @Inject constructor(
             }
         } else {
             Timber.d("FingerprintTimingManager: cloud alignment off — no gateway URL (cutover inactive) for $episodeUuid")
+            fingerprintSource(episodeUuid, source = "fallback", reason = "cloud-disabled", status = "skipped")
         }
 
         // Try loading cached reference from disk. A reference cached while streaming is still valid
@@ -1123,7 +1242,7 @@ class FingerprintTimingManager @Inject constructor(
         Timber.d("FingerprintTimingManager: fetching reference from server for $episodeUuid")
 
         val baseUrl = transcriptBaseUrl
-        val fetchResult = referenceRetriever.fetchReferenceData(baseUrl, podcastUuid, episodeUuid)
+        val fetchResult = referenceRetriever.fetchReferenceData(baseUrl, podcastUuid, episodeUuid, trigger.downloadTrigger)
         if (gen != generation) return
 
         val referenceData = when (fetchResult) {
@@ -1923,9 +2042,10 @@ class FingerprintTimingManager @Inject constructor(
 
         /** Core eager-pass gate (assumes the platform check already passed). */
         internal fun computeEager(
+            isGeneratedChaptersAllowed: Boolean,
             hasGeneratedChapters: Boolean,
             isDownloaded: Boolean,
-        ): Boolean = hasGeneratedChapters && isDownloaded
+        ): Boolean = isGeneratedChaptersAllowed && hasGeneratedChapters && isDownloaded
 
         /** A chapter tap is user-initiated, so metered data is allowed unless the user asked to be warned. */
         internal fun shouldBlockOnDemandResolve(
@@ -1933,6 +2053,17 @@ class FingerprintTimingManager @Inject constructor(
             warnOnMeteredNetwork: Boolean,
             isUnmetered: () -> Boolean,
         ): Boolean = !isDownloaded && warnOnMeteredNetwork && !isUnmetered()
+
+        internal fun shouldPrepareOnPlayback(
+            isGeneratedChaptersAllowed: Boolean,
+            hasGeneratedChapters: Boolean,
+            warnOnMeteredNetwork: Boolean,
+            isUnmetered: () -> Boolean,
+        ): Boolean = isGeneratedChaptersAllowed &&
+            hasGeneratedChapters &&
+            !shouldBlockOnDemandResolve(isDownloaded = false, warnOnMeteredNetwork = warnOnMeteredNetwork, isUnmetered = isUnmetered)
+
+        internal fun canRetryFailedPreparation(trigger: PrepareTrigger): Boolean = trigger == PrepareTrigger.TRANSCRIPT_VIEW || trigger == PrepareTrigger.CHAT
 
         fun interpolate(
             time: Double,

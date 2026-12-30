@@ -11,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotifi
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
-import au.com.shiftyjelly.pocketcasts.ui.helper.AppIcon
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme.ThemeType
 import com.automattic.eventhorizon.EventHorizon
@@ -27,6 +26,8 @@ import org.mockito.Mock
 import org.mockito.Mockito.mock
 import org.mockito.MockitoAnnotations
 import org.mockito.junit.MockitoJUnitRunner
+import org.mockito.kotlin.any
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -51,9 +52,6 @@ class SettingsAppearanceViewModelTest {
 
     @Mock
     private lateinit var theme: Theme
-
-    @Mock
-    private lateinit var appIcon: AppIcon
 
     @Mock
     private lateinit var notificationManager: NotificationManager
@@ -85,7 +83,6 @@ class SettingsAppearanceViewModelTest {
             settings = settings,
             userEpisodeManager = userEpisodeManager,
             theme = theme,
-            appIcon = appIcon,
             eventHorizon = EventHorizon(TestEventSink()),
             notificationManager = notificationManager,
         )

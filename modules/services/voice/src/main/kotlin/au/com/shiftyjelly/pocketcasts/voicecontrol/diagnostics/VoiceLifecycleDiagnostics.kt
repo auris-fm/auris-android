@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 /** Payload-free lifecycle evidence. Enqueue at the decision; never write a file under an owner lock. */
 object VoiceLifecycleDiagnostics {
-    enum class Source { Grace, Route, Devices, CommunicationDevice, ScoState, Acquisition, Foreground, Cloud, Gate, ServiceObserver, ServiceStop, CapturePipeline }
+    enum class Source { Grace, Route, Devices, CommunicationDevice, ScoState, Acquisition, PlaybackObservation, Foreground, Cloud, Gate, ServiceObserver, ServiceStop, CapturePipeline }
     internal enum class Kind { Window, Hold, Turn, Eligibility, Capture, Gate }
     internal enum class Reason {
         Wake,
@@ -49,6 +49,12 @@ object VoiceLifecycleDiagnostics {
         TurnFeedbackDropped,
         TurnConnectionFailed,
         TurnSocketClosedAfterEnd,
+        ActionReceived,
+        ActionCalling,
+        ActionDispatched,
+        ActionRefused,
+        ActionUnknown,
+        ActionNoOp,
         Observed,
         ContextLost,
         CaptureStarted,
@@ -145,6 +151,9 @@ object VoiceLifecycleDiagnostics {
         }
     }
 
+    /** Losses no written line reports yet, so a capture can include them in its accounting. */
+    internal fun unreportedDropsForTest(): Long = dropped.get()
+
     // A barrier through the actual writer, so tests inspect LogBuffer rather than a substitute callback.
     internal suspend fun flushForTest() {
         val done = CompletableDeferred<Unit>()
@@ -158,7 +167,7 @@ object VoiceLifecycleDiagnostics {
 
     // Stable rule bits. Unknown rules get one sentinel bit; arbitrary rule IDs/reasons are never logged.
     internal fun ruleMask(ids: Set<String>): Int {
-        val known = listOf("user_not_disabled", "device_supported", "models_ready", "not_on_call", "not_casting", "battery_ok", "other_app_playing", "app_in_foreground", "playback_context", "grace_period_active")
+        val known = listOf("user_not_disabled", "device_supported", "models_ready", "not_on_call", "not_casting", "battery_ok", "other_app_playing", "app_in_foreground", "playback_context", "grace_period_active", "setup_allows_listening")
         return ids.fold(0) { mask, id -> mask or (1 shl known.indexOf(id).let { if (it < 0) 15 else it }) }
     }
 }

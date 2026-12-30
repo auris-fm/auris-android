@@ -121,7 +121,7 @@ int main() {
         while (true) {
             // This control reads the PCM size counter, not the utterance generation, so it passes
             // no out-pointer; waitForEvent accepts nullptr for a caller that does not need it.
-            const int event = processor.waitForEvent(30000, nullptr);
+            const int event = processor.waitForEvent(30000, nullptr, nullptr);
             if (event == 1) {
                 // THE CALL SITE: this is exactly what VoiceAsrEngine.SpeechStarted does on main —
                 // read the size counter, then drain the buffer as the utterance's initial chunk.

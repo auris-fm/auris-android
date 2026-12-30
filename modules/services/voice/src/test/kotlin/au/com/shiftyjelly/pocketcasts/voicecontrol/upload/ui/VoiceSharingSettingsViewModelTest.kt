@@ -78,7 +78,6 @@ class VoiceSharingSettingsViewModelTest {
         suspend fun await(): Boolean = release.await()
     }
 
-    private val deleteGate = ReceiptGate()
     private fun enrolledProjection() = VoiceSharingAccountProjection(
         plan = VoiceSharingPlan.PRO,
         voiceSharingEnrolled = true,
@@ -105,7 +104,8 @@ class VoiceSharingSettingsViewModelTest {
         onWithdrawIssue: (() -> Unit)? = null,
         cancelInFlightUpload: () -> Unit = {},
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
-        recordLocalWithdrawal: () -> Boolean = { false },
+        recordLocalWithdrawal: (String?) -> Boolean = { false },
+        liveAccount: () -> String? = { "user@example.com" },
         savedChoice: (suspend () -> au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice?)? = null,
     ): VoiceSharingSettingsViewModel {
         // Mirrors what the production store holds given the projection the test published: apply()
@@ -143,14 +143,14 @@ class VoiceSharingSettingsViewModelTest {
                 onEnrollIssue?.invoke()
                 enrollGate.await()
             },
-            withdrawOperation = { _ ->
+            withdrawOperation = { _, _, _ ->
                 onWithdrawIssue?.invoke()
                 withdrawGate.await()
             },
-            deleteOperation = { false },
             clearLocalPending = {},
             recordLocalWithdrawal = recordLocalWithdrawal,
             ownerSession = ownerSession,
+            liveAccount = liveAccount,
         )
         return VoiceSharingSettingsViewModel(
             projection = projection,
@@ -561,69 +561,6 @@ class VoiceSharingSettingsViewModelTest {
     }
 
     @Test
-    fun `deletion is honest - pending is not success and failure stays visible`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { 1L },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { 1L },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("deletion in flight shows the REQUEST state", vm.state.value.deletionRequested)
-        assertFalse("pending deletion is not settled success", vm.state.value.deletionFailed)
-        deleteGate.release.complete(false)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("a failed deletion is no longer in flight", vm.state.value.deletionRequested)
-        assertTrue("a failed deletion stays visible until the next action", vm.state.value.deletionFailed)
-    }
-
-    @Test
-    fun `a session switch retires deletion presentation`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: deletion request in flight", vm.state.value.deletionRequested)
-        session = 2L
-        setProjection(enrolledProjection().copy(enrollmentEpoch = "epoch-B"))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("account B must not see account A's deletion state", vm.state.value.deletionRequested)
-        assertFalse(vm.state.value.deletionFailed)
-    }
-
-    @Test
     fun `the shell reports whether an account projection has been observed`() = runTest(mainDispatcher) {
         val vm = viewModel()
 
@@ -631,71 +568,6 @@ class VoiceSharingSettingsViewModelTest {
         setProjection(enrolledProjection())
         mainDispatcher.scheduler.advanceUntilIdle()
         assertTrue(vm.state.value.projectionObserved)
-    }
-
-    @Test
-    fun `a deletion in flight is distinct from confirmed deletion`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { 1L },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { 1L },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("the tap is the REQUEST in flight", vm.state.value.deletionRequested)
-
-        deleteGate.release.complete(true)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("the confirmed deletion ends the request-in-flight state", vm.state.value.deletionRequested)
-        assertFalse(vm.state.value.deletionFailed)
-    }
-
-    @Test
-    fun `a deletion completing after a session switch mutates nothing`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: deletion request in flight", vm.state.value.deletionRequested)
-        session = 2L
-        setProjection(enrolledProjection().copy(enrollmentEpoch = "epoch-B"))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        deleteGate.release.complete(true)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.state.value.deletionRequested)
-        assertFalse(vm.state.value.deletionFailed)
     }
 
     @Test
@@ -713,173 +585,8 @@ class VoiceSharingSettingsViewModelTest {
         assertFalse(vm.state.value.enrolled)
     }
 
-    @Test
-    fun `deleting previously accepted data stays available after a withdrawal with an epoch`() = runTest(mainDispatcher) {
-        val withdrawn = enrolledProjection().copy(
-            voiceSharingEnrolled = false,
-            withdrawalState = WithdrawalState.WITHDRAWN,
-            enrollmentEpoch = "epoch-1",
-        )
-        setProjection(withdrawn)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        val vm = viewModel()
-        assertFalse("PREMISE: withdrawn", vm.state.value.enrolled)
-        assertTrue(
-            "a withdrawal clears membership, not the right to delete accepted data",
-            vm.state.value.deleteAvailable,
-        )
-    }
-
-    @Test
-    fun `deletion is unavailable without membership or a recorded epoch`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.NOT_ENROLLED, enrollmentEpoch = null))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        val vm = viewModel()
-        assertFalse(vm.state.value.deleteAvailable)
-    }
-
-    @Test
-    fun `a confirmation opened under one session is rejected when confirmed under another`() = runTest(mainDispatcher) {
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        var deletions = 0
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = {
-                deletions++
-                deleteGate.await()
-            },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: confirmation open under A", vm.state.value.deleteConfirmationOpen)
-        session = 2L
-        setProjection(enrolledProjection().copy(enrollmentEpoch = "epoch-B"))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("B must not become the tap owner of A's confirmation", 0, deletions)
-        assertFalse("the stale confirmation is dismissed, not silently re-owned", vm.state.value.deleteConfirmationOpen)
-        session = 1L
-        setProjection(enrolledProjection())
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: confirmation open under A", vm.state.value.deleteConfirmationOpen)
-        session = 3L
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("a no-emission session move must also reject the confirmation", 0, deletions)
-        assertFalse(vm.state.value.deleteConfirmationOpen)
-    }
-
-    @Test
-    fun `a confirmation opened under the new session before the collector runs survives the retire`() = runTest(mainDispatcher) {
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        session = 2L
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(
-            "B's own confirmation must survive the queued retire",
-            vm.state.value.deleteConfirmationOpen,
-        )
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(
-            "B's deletion request must survive the queued retire",
-            vm.state.value.deletionRequested,
-        )
-    }
-
-    @Test
-    fun `a cross-operation action retires the old session's stale presentation before its own`() = runTest(mainDispatcher) {
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        setProjection(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.NOT_ENROLLED))
-        vm.enroll()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        enrollGate.result = VoiceSharingMutationResult.Failure
-        enrollGate.release.complete(Unit)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("PREMISE: A's failure is visible", SettingsOperationStatus.FAILED, vm.state.value.status)
-        session = 2L
-        vm.requestDelete()
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("B's screen must not carry A's failure", SettingsOperationStatus.NONE, vm.state.value.status)
-        assertEquals(FailedOperation.NONE, vm.state.value.failedOperation)
-        assertTrue("PREMISE: B's deletion is in flight", vm.state.value.deletionRequested)
-        session = 1L
-        setProjection(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.NOT_ENROLLED))
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = EnrollmentController(
-                enrollOperation = { _, _ -> enrollGate2.await() },
-                withdrawOperation = { _ -> withdrawGate2.await() },
-                deleteOperation = { deleteGate2.await() },
-                clearLocalPending = {},
-                ownerSession = { session },
-            ),
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        deleteGate2.release.complete(false)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: A's deletion failure is visible", vm.state.value.deletionFailed)
-
-        session = 2L
-        vm.enroll()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("B's enroll must not preserve A's deletion failure", vm.state.value.deletionFailed)
-        assertFalse(vm.state.value.deletionRequested)
-    }
-
     private val enrollGate2 = Gate()
     private val withdrawGate2 = Gate()
-    private val deleteGate2 = ReceiptGate()
 
     @Test
     fun `a retired stale tap does not clear a newer action's pending presentation`() = runTest(mainDispatcher) {
@@ -951,8 +658,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
         )
@@ -992,5 +698,177 @@ class VoiceSharingSettingsViewModelTest {
             "once the durable record no longer holds consent, the switch is off",
             vm.state.value.enrolled,
         )
+    }
+
+    /**
+     * ENTRY-POINT ADMISSION: the Off tap must close capture admission
+     * BEFORE the first async step. The choice read is held; the durable record must already
+     * refuse (and nothing must have been cancelled) before that read is released.
+     */
+    @Test
+    fun `the Off tap closes collection admission before the first async step`() = runTest {
+        val account = "user@example.com"
+        val persistence =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence()
+        val store =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(persistence)
+        assertTrue(
+            "PREMISE: enrolled with a real epoch and disclosure",
+            store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
+        )
+        // The production account-scoped writer (VoiceSharingAccountStartup.enrollmentController's
+        // recordLocalWithdrawal), pointed at the same durable store admission reads.
+        val writer: (String?) -> Boolean = { store.recordWithdrawn(account) }
+        // The FIRST async step of the tap: the choice read. Armed just before withdraw(), it is
+        // held, so everything after it cannot have run when the assertion below fires.
+        val choiceReadReleased = CompletableDeferred<Unit>()
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancelCalled = mutableListOf<Int>()
+        val vm = viewModel(
+            recordLocalWithdrawal = writer,
+            cancelInFlightUpload = { cancelCalled += 1 },
+            savedChoice = {
+                if (armed.get()) choiceReadReleased.await()
+                store.enrolledChoiceFor(account)
+            },
+        )
+        setProjection(enrolledProjection())
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
+
+        armed.set(true)
+        vm.withdraw()
+        // PINNED SYNCHRONOUSLY: the tap must close admission BEFORE withdraw() returns — before
+        // the dispatcher advances at all, so no async step (choice read, upload cancellation) has
+        // started, and no scheduler hop can slip a capture in.
+        assertEquals(
+            "the tap itself must close admission: the durable record refuses as soon as withdraw() returns",
+            null,
+            store.enrolledChoiceFor(account),
+        )
+        assertTrue("no upload cancellation may run before the stop is durable", cancelCalled.isEmpty())
+        // The launch body then runs up to its first suspension (the held choice read).
+        mainDispatcher.scheduler.runCurrent()
+        // Then the rest of the withdrawal runs to completion as usual.
+        choiceReadReleased.complete(Unit)
+        withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection())
+        withdrawGate.release.complete(Unit)
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
+
+    /**
+     * SIGNED-IN COLD START : the owner generation is still 0 on a normal
+     * signed-in start. Presence must come from the live ACCOUNT, not the generation, so the tap
+     * still admits and refuses immediately.
+     */
+    @Test
+    fun `a signed-in cold start with owner generation zero is still admitted at the tap`() = runTest {
+        val account = "user@example.com"
+        val persistence =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence()
+        val store =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(persistence)
+        assertTrue(
+            "PREMISE: enrolled with a real epoch and disclosure",
+            store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
+        )
+        val writer: (String?) -> Boolean = { tapped -> if (tapped == account) store.recordWithdrawn(account) else false }
+        val vm = viewModel(
+            ownerSession = { 0L },
+            recordLocalWithdrawal = writer,
+            savedChoice = { store.enrolledChoiceFor(account) },
+        )
+        setProjection(enrolledProjection())
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
+
+        vm.withdraw()
+        assertEquals(
+            "a signed-in cold start still closes admission synchronously",
+            null,
+            store.enrolledChoiceFor(account),
+        )
+        withdrawGate.release.complete(Unit)
+        withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.WITHDRAWN))
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
+
+    /**
+     * FAILED DURABLE WRITE: the request still goes out, AND collection already
+     * refuses while the actual request is held — production commit semantics (the preference's
+     * in-memory value stands even when the disk commit fails).
+     */
+    @Test
+    fun `a failed durable write still refuses collection while the request is held and still sends it`() = runTest {
+        val account = "user@example.com"
+        // Prefs-like persistence: the write ALWAYS updates the in-memory value; the DISK commit
+        // can fail. Production commit semantics (the store's own contract: "Prefs keep the new
+        // value in memory even on a failed commit").
+        val prefsLike = object : au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoicePersistence {
+            private val mem = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice>()
+
+            @Volatile var commitFails = false
+            override fun read(account: String) = mem[account]
+            override fun write(choice: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice): Boolean {
+                mem[choice.account] = choice
+                return !commitFails
+            }
+        }
+        val store =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(prefsLike)
+        assertTrue(
+            "PREMISE: enrolled with a real epoch and disclosure",
+            store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
+        )
+        prefsLike.commitFails = true // every DISK commit now fails; memory still moves
+        var requestsIssued = 0
+        val vm = viewModel(
+            recordLocalWithdrawal = { tapped -> if (tapped == account) store.recordWithdrawn(tapped) else false },
+            onWithdrawIssue = { requestsIssued += 1 },
+            savedChoice = { store.enrolledChoiceFor(account) },
+        )
+        setProjection(enrolledProjection())
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
+
+        vm.withdraw()
+        // The launch body runs up to the withdrawal request itself, which is HELD at the gate.
+        mainDispatcher.scheduler.runCurrent()
+        assertEquals(
+            "collection already refuses while the request is held: the in-memory stop stands",
+            null,
+            store.enrolledChoiceFor(account),
+        )
+        // Then the request is released and IS issued exactly once.
+        withdrawGate.release.complete(Unit)
+        withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.WITHDRAWN))
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("the withdrawal request was issued despite the failed commit", 1, requestsIssued)
+        assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
+
+    /**
+     * SIGNED-OUT TAP: with no account there is nothing on the server to withdraw.
+     * The tap sends NO request — not now, not later — even if an account signs in right after.
+     */
+    @Test
+    fun `a signed-out tap sends no request even when an account signs in afterwards`() = runTest {
+        var signedIn = false
+        var requestsIssued = 0
+        val vm = viewModel(
+            liveAccount = { if (signedIn) "user@example.com" else null },
+            onWithdrawIssue = { requestsIssued += 1 },
+        )
+        setProjection(null)
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("PREMISE: signed out, the switch is off", vm.state.value.enrolled)
+
+        vm.withdraw()
+        signedIn = true // an account signs in immediately after the tap
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("a signed-out tap must never issue a withdrawal request", 0, requestsIssued)
+        assertFalse("the switch stays off", vm.state.value.enrolled)
     }
 }

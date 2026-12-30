@@ -30,6 +30,15 @@ class AudioFeedbackRenderer(
      * acceptance. Null in tests that do not exercise the hold contract.
      */
     private val gracePeriodSignal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal? = null,
+    /**
+     * Where the heartbeat and the earcon coverage run.
+     *
+     * Main by default, because this renderer is driven from the service's lifecycle and the gate's
+     * state is read on Main. A test may inject a dispatcher it controls, which is the only way to
+     * observe a heartbeat deterministically -- real time plus a real dispatcher makes the assertion
+     * depend on scheduling rather than on the code.
+     */
+    private val scopeDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
     private val _hasEmittedAudio = MutableStateFlow(false)
     private val _lastEmittedAtMs = MutableStateFlow(SystemClock.elapsedRealtime())
@@ -76,19 +85,9 @@ class AudioFeedbackRenderer(
         _lastEmittedAtMs.value = SystemClock.elapsedRealtime()
     }
 
-    /**
-     * Where the heartbeat and the earcon coverage run.
-     *
-     * Main by default, because this renderer is driven from the service's lifecycle and the gate's
-     * state is read on Main. A test may substitute a dispatcher it controls, which is the only way to
-     * observe a heartbeat deterministically -- real time plus a real dispatcher makes the assertion
-     * depend on scheduling rather than on the code.
-     */
-    var scopeDispatcherForTest: kotlinx.coroutines.CoroutineDispatcher? = null
-
     /** The renderer's scope, created once so coverage is not orphaned by a later cancellation. */
     private val scope: CoroutineScope by lazy {
-        CoroutineScope(SupervisorJob() + (scopeDispatcherForTest ?: Dispatchers.Main.immediate))
+        CoroutineScope(SupervisorJob() + scopeDispatcher)
     }
     private var currentJob: Job? = null
 
@@ -177,7 +176,7 @@ class AudioFeedbackRenderer(
      * release (the renderer cannot or will not play this response). Reviewer 664f82d0: map insertion
      * alone is not acknowledgement.
      */
-    fun render(response: VoiceResponse, language: String = "en", requestId: String? = null): Boolean {
+    fun render(response: VoiceResponse, requestId: String? = null): Boolean {
         if (disposed) {
             // DROP boundary: the renderer can never play this. Observed, not silent.
             if (requestId != null) recordDrop(requestId, "disposed", "renderer_disposed")
@@ -190,7 +189,7 @@ class AudioFeedbackRenderer(
         // because the standing rule for this pipeline is that server-derived text does not
         // reach device logs.
         if (BuildConfig.DEBUG) {
-            Timber.d("[VoiceResponse] %s", describeForLog(response, language))
+            Timber.d("[VoiceResponse] %s", describeForLog(response))
         }
         // SUPERSESSION / cancellation drop: cancelling a still-active render is an observed drop
         // belonging to the PRIOR invocation, regardless of what replaces it (cloud, local, or a
@@ -275,7 +274,7 @@ class AudioFeedbackRenderer(
                     is VoiceResponse.Spoken -> {
                         // The awaited call returns only after playback drained — this IS the
                         // output terminal, not mere acceptance. No earcon component.
-                        val delivered = speakWithHeartbeat(response.text, language)
+                        val delivered = speakWithHeartbeat(response.text, response.language)
                         // ONE SHARED SPEECH-OUTCOME RULE (reviewer 4356625551 + follow-up): the
                         // synthesis-failure fallback lives in ONE helper so the Spoken and Combined
                         // branches cannot drift -- a Combined reply with a failed synthesis used to
@@ -298,7 +297,7 @@ class AudioFeedbackRenderer(
                         } else {
                             null
                         }
-                        val delivered = speakWithHeartbeat(response.spokenText, language)
+                        val delivered = speakWithHeartbeat(response.spokenText, response.language)
                         if (!thisCall.onSynthesisFailed(requestId, delivered, pendingEarcon = earconChild)) {
                             if (requestId != null) recordSubmitted(requestId, "spoken_submitted")
                             earconChild?.join()
@@ -955,17 +954,17 @@ class AudioFeedbackRenderer(
          * and a digest. The length and digest answer "is this the same response" without having
          * to compare prose by eye, and the digest is stable for a given text within a build.
          */
-        internal fun describeForLog(response: VoiceResponse, language: String): String = when (response) {
+        internal fun describeForLog(response: VoiceResponse): String = when (response) {
             is VoiceResponse.Silent -> "kind=silent nothing_spoken"
 
             is VoiceResponse.Earcon -> "kind=earcon earcon=${response.id} nothing_spoken"
 
-            is VoiceResponse.Spoken -> spokenForLog("spoken", response.text, language)
+            is VoiceResponse.Spoken -> spokenForLog("spoken", response.text, response.language)
 
             is VoiceResponse.Combined -> spokenForLog(
                 "combined earcon=${response.earcon}",
                 response.spokenText,
-                language,
+                response.language,
             )
         }
 

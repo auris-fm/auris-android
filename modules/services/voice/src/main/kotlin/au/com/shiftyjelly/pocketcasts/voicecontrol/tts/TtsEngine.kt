@@ -68,8 +68,13 @@ class FakeTtsEngine : TtsEngine {
     /** When false, [speak] models an engine that never synthesized the utterance. */
     var speakResult: Boolean = true
 
+    /** Set when [speak] has been entered and is now waiting at its gate (test visibility). */
+    @Volatile var speakEntered: Boolean = false
+        private set
+
     override suspend fun speak(text: String, language: String): Boolean {
         check(!released) { "Engine is released" }
+        speakEntered = true
         try {
             speakGate?.await()
             speakFailure?.let { throw it }

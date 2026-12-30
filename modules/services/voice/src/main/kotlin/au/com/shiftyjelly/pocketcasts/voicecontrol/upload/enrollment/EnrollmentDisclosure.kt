@@ -22,29 +22,36 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment
  * the invariant and the presence of both resources rather than trusting the comment.
  */
 object EnrollmentDisclosure {
-    const val VERSION: String = "voice-sharing-v1"
+    const val VERSION: String = "voice-sharing-v2"
 
     /** The facts this disclosure must communicate, in the spec's terms. */
     const val TITLE: String = "Help improve voice control"
     const val SETTING: String = "Share voice recordings"
     const val SUPPORTING: String =
-        "Send your voice recordings, recognized text and command results to help improve Auris."
+        "Automatically share short recordings of your commands to Auris, with the recognized " +
+            "text and what Auris did, to train Auris' voice recognition."
     const val DETAIL: String =
-        "Recordings may include background speech and speech that did not activate Auris. " +
-            "Your audio, the text Auris recognized, and the actions it took leave your device " +
-            "so the models can be improved. Recordings are kept for one year, then deleted. " +
-            "Withdrawing from this program stops new uploads but does not delete stored " +
-            "recordings; deleting them is a separate action."
+        "When Auris thinks it heard \u201CAuris\u201D through an external microphone, " +
+            "it may share up to 5 seconds of audio, up to 20 times a day. " +
+            "Mistakes can capture nearby voices or podcast audio. Before sharing, tell everyone " +
+            "the mic could pick up that Auris will record and upload clips to train speech " +
+            "recognition. Share only if everyone agrees. If anyone joins or you're unsure, keep " +
+            "sharing off. Recordings are kept for up to 365 days; turning sharing off deletes them."
 
     /** Facts the spec requires to be disclosed; used by the control to catch silent copy drift. */
     val REQUIRED_FACTS: List<String> = listOf(
-        "voice recordings",
+        "short recordings",
         "recognized text",
-        "command results",
-        "background speech",
-        "did not activate",
-        "one year",
-        "withdraw",
-        "deleting them is a separate action",
+        "what auris did",
+        "thinks it heard",
+        "external microphone",
+        "5 seconds",
+        "20 times a day",
+        "nearby voices or podcast audio",
+        "tell everyone",
+        "share only if everyone agrees",
+        "keep sharing off",
+        "365 days",
+        "turning sharing off deletes them",
     )
 }

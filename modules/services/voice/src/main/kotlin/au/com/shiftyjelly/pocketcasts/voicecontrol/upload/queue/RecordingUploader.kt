@@ -68,7 +68,7 @@ class RecordingUploader(
         synchronized(sendLock) { inFlight.getAndSet(null) }?.cancel()
     }
 
-    suspend fun send(recording: FolderQueue.Recording): Int? {
+    suspend fun send(recording: FolderQueue.Recording): UploadAnswer? {
         // Absent and expired are the same fact here: there is no usable credential. Asking for a
         // token goes through the normal acquisition path, which serves a fresh cached one or mints
         // a new one; only a real failure to obtain one returns null, and that is a retry, not a
@@ -77,7 +77,13 @@ class RecordingUploader(
         val metadata: ByteArray = recording.metadata.readBytes()
         val audioBytes: ByteArray = recording.audio.readBytes()
         if (metadata.size > PlainRecordLimits.MAX_METADATA_BYTES) return null
-        if (audioBytes.size > PlainRecordLimits.MAX_AUDIO_BYTES) return null
+        // A legacy clip over the five-second bound can never upload; handing it back as a plain
+        // null retries it on every pass until the 7-day expiry. It is deleted as a refusal instead,
+        // on the one logged path every refused recording uses.
+        if (audioBytes.size > PlainRecordLimits.MAX_AUDIO_BYTES) {
+            deleteRefused(recording)
+            return null
+        }
 
         val boundary = "auris-" + UUID.randomUUID().toString().replace("-", "")
         val body = buildBody(boundary, metadata, audioBytes)
@@ -108,7 +114,13 @@ class RecordingUploader(
             withContext(Dispatchers.IO) {
                 // The client carries the whole-call deadline; cancelling here closes the connection
                 // under a blocked write, which no coroutine timeout can do.
-                call.execute().use { it.code }
+                call.execute().use { response ->
+                    // The body is read only on a 403: the one status whose refusal can be about
+                    // the terms rather than the recording (docs/specs/accounts.md#accounts).
+                    val termsRefused = response.code == 403 &&
+                        response.body.string().contains("terms_outdated") == true
+                    UploadAnswer(response.code, termsRefused)
+                }
             }
         } catch (t: Throwable) {
             // No answer, or cancelled. The loop treats that as retryable, never as a refusal.
@@ -151,5 +163,8 @@ class RecordingUploader(
 /** The server's own bounds, so nothing here can send a request it would refuse on size alone. */
 internal object PlainRecordLimits {
     const val MAX_METADATA_BYTES = 65_536
-    const val MAX_AUDIO_BYTES = 1_920_044
+    const val MAX_AUDIO_BYTES = 160_044
 }
+
+/** One upload answer: the status code, and whether a `403` was about the terms. */
+data class UploadAnswer(val statusCode: Int?, val termsOutdated: Boolean = false)

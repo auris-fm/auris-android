@@ -11,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsPlaybackIncompleteException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,7 +61,6 @@ class VoiceControlServiceRenderTest {
 
     private fun cloudIntent(): VoiceIntent = VoiceIntent.CloudRoute(
         request = "summarize this episode",
-        tier = VoiceIntent.CloudTier.Premium,
     )
 
     @Test
@@ -210,15 +208,37 @@ class VoiceControlServiceRenderTest {
         verify(earconPlayer, org.mockito.Mockito.never()).play(EarconId.ERROR)
     }
 
-    /** Poll on real time: the service's scope dispatches off the test scheduler. */
-    private suspend fun awaitRealTime(
-        timeoutMs: Long = 5_000,
-        condition: () -> Boolean,
-    ) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return
-            Thread.sleep(20)
+    @Test
+    fun `the dispatcher seam renders a spoken response in the response's own language`() = runTest {
+        // The dispatcher's render lambda used to call the renderer with no language, so any line
+        // rendered through it — a cloud refusal in Chinese — reached TTS as "en". The response now
+        // carries its language, so this path speaks Chinese in a Chinese voice.
+        val earconPlayer = mock(EarconPlayer::class.java)
+        val tts = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.FakeTtsEngine()
+        val renderer = AudioFeedbackRenderer(earconPlayer, tts)
+        val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
+        signal.onWakeWordDetected()
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+            audioFeedbackRenderer = renderer
+            gracePeriodSignal = signal
+            intentDispatcher = VoiceIntentDispatcher()
+            voiceAsrEngine = dagger.Lazy { mock(au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine::class.java) }
+            voicePlaybackIntentExecutor = StubVoiceExecutor { _, _, _ -> VoiceResponse.Spoken("抱歉，我没能完成这个请求。", "zh") }
+        }
+        try {
+            service.handleIntentForTest(VoiceIntent.Playback.Pause)
+
+            // The dispatcher runs on the service's Main scope and the renderer renders on Main
+            // too, so Robolectric's looper has to be pumped while the scan runs off-thread.
+            awaitWedgeGuarded(
+                what = "the renderer to speak the response",
+                pump = { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() },
+                condition = { tts.lastSpokenLanguage != null },
+            )
+            assertEquals("抱歉，我没能完成这个请求。", tts.lastSpokenText)
+            assertEquals("zh", tts.lastSpokenLanguage)
+        } finally {
+            renderer.release()
         }
     }
 }

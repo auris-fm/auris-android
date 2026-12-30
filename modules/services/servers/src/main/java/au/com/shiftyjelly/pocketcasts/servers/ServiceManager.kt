@@ -8,13 +8,13 @@ import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.Share
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
+import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.di.NoCacheTokened
 import au.com.shiftyjelly.pocketcasts.servers.discover.PodcastSearch
 import au.com.shiftyjelly.pocketcasts.servers.refresh.RefreshPodcastBatcher
 import au.com.shiftyjelly.pocketcasts.utils.extensions.await
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.reactivex.Single
 import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
@@ -23,7 +23,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.rx2.rxSingle
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -41,8 +40,8 @@ open class ServiceManager @Inject constructor(
         private const val NO_INTERNET_CONNECTION_MSG = "Check your connection and try again."
     }
 
-    suspend fun searchForPodcasts(searchTerm: String): Result<PodcastSearch> {
-        return if (searchTerm.isBlank()) {
+    suspend fun searchForPodcasts(searchTerm: String): Result<PodcastSearch> = withContext(Dispatchers.IO) {
+        if (searchTerm.isBlank()) {
             Result.success(PodcastSearch(searchTerm = searchTerm))
         } else {
             postToMainServer("/podcasts/search", Parameters("q", searchTerm)).map { response ->
@@ -51,34 +50,34 @@ open class ServiceManager @Inject constructor(
         }
     }
 
-    fun searchForPodcastsRx(searchTerm: String): Single<PodcastSearch> {
-        return rxSingle { searchForPodcasts(searchTerm).getOrThrow() }
-    }
-
-    suspend fun exportFeedUrls(uuids: List<String>): Result<Map<String, String>?> {
+    suspend fun exportFeedUrls(uuids: List<String>): Result<Map<String, String>?> = withContext(Dispatchers.IO) {
         val uuidsJoined = TextUtils.join(LIST_SEPARATOR, uuids)
-        return postToMainServer("/import/export_feed_urls", Parameters("uuids", uuidsJoined)).map { response ->
+        postToMainServer("/import/export_feed_urls", Parameters("uuids", uuidsJoined)).map { response ->
             DataParser.parseExportFeedUrls(response.data)
         }
     }
 
-    suspend fun getSharedItemDetails(strippedUrl: String): Result<Share?> {
-        return postToMainServer(strippedUrl).map { response ->
+    suspend fun getSharedItemDetails(strippedUrl: String): Result<Share?> = withContext(Dispatchers.IO) {
+        postToMainServer(strippedUrl).map { response ->
             DataParser.parseShareItem(response.data)
         }
     }
 
-    suspend fun refreshPodcastsSync(podcasts: List<Podcast>): Result<RefreshResponse?> {
+    suspend fun refreshPodcastsSync(podcasts: List<Podcast>): Result<RefreshResponse?> = withContext(Dispatchers.IO) {
         val batchSize = settings.getRefreshPodcastsBatchSize().coerceIn(100L, Int.MAX_VALUE.toLong()).toInt()
         val batcher = RefreshPodcastBatcher(batchSize)
-        return batcher.refreshPodcasts(podcasts) { parameters ->
+        batcher.refreshPodcasts(podcasts) { parameters ->
             val response = postToMainServer("/user/update", parameters).getOrThrow()
             DataParser.parseRefreshPodcasts(response.data)
         }
     }
 
-    private suspend fun postToMainServer(path: String, parameters: Parameters? = null, attemptCount: Int = 1): Result<ServerResponse> {
-        return try {
+    private suspend fun postToMainServer(
+        path: String,
+        parameters: Parameters? = null,
+        attemptCount: Int = 1,
+    ): Result<ServerResponse> = withContext(Dispatchers.IO) {
+        try {
             val requestParams = parameters ?: Parameters()
             addDeviceParameters(requestParams)
             val request = Request.Builder()
@@ -86,8 +85,7 @@ open class ServiceManager @Inject constructor(
                 .post(requestParams.toFormBody())
                 .build()
 
-            val client = withContext(Dispatchers.Default) { httpClient.get() }
-            val response = client.newCall(request).await()
+            val response = httpClient.get().newCall(request).await()
             val serverResponse = DataParser.parseServerResponse(response.body.string())
 
             when {
@@ -124,8 +122,10 @@ open class ServiceManager @Inject constructor(
     private fun addDeviceParameters(parameters: Parameters) {
         parameters
             .add("v", Settings.PARSER_VERSION)
-            .add("av", settings.getVersion())
-            .add("ac", "" + settings.getVersionCode())
+            // Pocket Casts' servers read the version pair from these fields (same pin as the
+            // user agent), so they stay at the pair those servers have always seen.
+            .add("av", InterceptorModule.PC_PINNED_VERSION_NAME)
+            .add("ac", InterceptorModule.PC_PINNED_VERSION_CODE)
             .add("dt", "2")
             .add("c", Locale.getDefault().country)
             .add("l", Locale.getDefault().language)

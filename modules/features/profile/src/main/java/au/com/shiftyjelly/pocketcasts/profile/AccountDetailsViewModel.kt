@@ -14,8 +14,12 @@ import au.com.shiftyjelly.pocketcasts.payment.getOrNull
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.toDurationFromNow
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.EventHorizon
@@ -31,7 +35,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.reactive.asFlow
-import kotlinx.coroutines.rx2.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -43,8 +46,42 @@ class AccountDetailsViewModel @Inject constructor(
     private val settings: Settings,
     private val eventHorizon: EventHorizon,
     private val crashLogging: CrashLogging,
+    private val termsAcceptanceGate: TermsAcceptanceGate,
 ) : ViewModel() {
     internal val deleteAccountState = MutableStateFlow<DeleteAccountState>(DeleteAccountState.Empty)
+
+    /** True once the server refused an acceptance with `terms_outdated`: only an update fixes it. */
+    private val termsStale = MutableStateFlow(false)
+
+    /** The updated-terms notice, driven by the acceptance gate the whole app reads. */
+    internal val termsNotice = combine(termsAcceptanceGate.outdated, termsStale) { outdated, stale ->
+        when {
+            stale -> TermsNotice.Stale
+            outdated -> TermsNotice.Updated
+            else -> TermsNotice.Hidden
+        }
+    }
+
+    /** The notice's Agree: accept the current terms, or report that the app is stale. */
+    fun acceptUpdatedTerms() {
+        viewModelScope.launch {
+            when (termsAcceptanceGate.accept()) {
+                TermsAcceptanceOutcome.ACCEPTED -> Unit
+
+                TermsAcceptanceOutcome.STALE -> termsStale.value = true
+
+                // The service did not answer or the commit was dropped; the notice stays and the
+                // user can try again.
+                TermsAcceptanceOutcome.FAILED -> Unit
+            }
+        }
+    }
+
+    fun dismissTermsNotice() {
+        // Dismissing hides the notice for this visit; the hold itself is the gate's, and it
+        // stands until an acceptance lands. A stale notice comes back on the next screen.
+        termsStale.value = false
+    }
     internal val signInState = userManager.getSignInState()
     internal val marketingOptIn = settings.marketingOptIn.flow
 
@@ -97,11 +134,16 @@ class AccountDetailsViewModel @Inject constructor(
             return@map null
         }
 
+        val offer = if (FeatureFlag.isEnabled(Feature.INTRO_PLUS_OFFER_ENABLED)) {
+            SubscriptionOffer.IntroOffer
+        } else {
+            SubscriptionOffer.Trial
+        }
         subscriptionPlans
             .findOfferPlan(
                 tier = SubscriptionTier.Plus,
                 billingCycle = BillingCycle.Yearly,
-                offer = SubscriptionOffer.Trial,
+                offer = offer,
             )
             .getOrNull()
             ?.let { OnboardingSubscriptionPlan.create(plan = it).getOrNull() }
@@ -164,7 +206,7 @@ class AccountDetailsViewModel @Inject constructor(
     fun deleteAccount() {
         viewModelScope.launch {
             try {
-                val response = withContext(Dispatchers.IO) { syncManager.deleteAccountRxSingle().await() }
+                val response = withContext(Dispatchers.IO) { syncManager.deleteAccount() }
                 val success = response.success ?: false
                 deleteAccountState.value = if (success) {
                     DeleteAccountState.Success("OK")
@@ -202,4 +244,15 @@ sealed class DeleteAccountState {
     object Empty : DeleteAccountState()
     data class Success(val result: String) : DeleteAccountState()
     data class Failure(val message: String?) : DeleteAccountState()
+}
+
+/** States of the updated-terms notice on the account screen. */
+internal sealed interface TermsNotice {
+    data object Hidden : TermsNotice
+
+    /** The account owes an acceptance; Agree posts the version the notice showed. */
+    data object Updated : TermsNotice
+
+    /** The app's shown version is older than the server's; only an update fixes it. */
+    data object Stale : TermsNotice
 }

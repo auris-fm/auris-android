@@ -39,6 +39,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -83,10 +84,9 @@ class FingerprintCloudIdentityRaceTest {
         val audioFast = temp.newFile("fast.mp3").apply { writeBytes(ByteArray(4096)) }
         transcriptHost = MockWebServer().also { it.start() }
         transcriptHost.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                MockResponse().setResponseCode(200).setBody(
-                    okio.Buffer().write(FingerprintDecodeHarness.payload(ReferenceFingerprint.TRANSCRIPT_FORMAT)),
-                )
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setResponseCode(200).setBody(
+                okio.Buffer().write(FingerprintDecodeHarness.payload(ReferenceFingerprint.TRANSCRIPT_FORMAT)),
+            )
         }
 
         val currentEpisode = java.util.concurrent.atomic.AtomicReference("ep_slow")
@@ -187,6 +187,7 @@ class FingerprintCloudIdentityRaceTest {
         source: CloudReferenceSource,
     ): FingerprintTimingManager {
         val settings = mock(Settings::class.java)
+
         @Suppress("UNCHECKED_CAST")
         val off = mock(UserSetting::class.java) as UserSetting<Boolean>
         whenever(off.value).thenReturn(false)
@@ -198,15 +199,14 @@ class FingerprintCloudIdentityRaceTest {
             override suspend fun selectChapter(episodeUuid: String, chapterIndex: Int, select: Boolean) = Unit
             override suspend fun hasChapters(episodeUuid: String) = false
             override suspend fun hasGeneratedChapters(episodeUuid: String) = false
-            override fun observerChaptersForEpisode(episodeUuid: String) =
-                MutableStateFlow(au.com.shiftyjelly.pocketcasts.models.to.Chapters())
+            override fun observerChaptersForEpisode(episodeUuid: String) = MutableStateFlow(au.com.shiftyjelly.pocketcasts.models.to.Chapters())
         }
         val decodePolicy = mock(FingerprintDecodePolicy::class.java)
         whenever(decodePolicy.current()).thenReturn(FingerprintPolicy.PLATFORM)
 
         return FingerprintTimingManager(
             playbackManager = playbackManager,
-            referenceRetriever = FingerprintReferenceRetriever(OkHttpClient(), RuntimeEnvironment.getApplication()),
+            referenceRetriever = FingerprintReferenceRetriever(OkHttpClient(), RuntimeEnvironment.getApplication(), mock<EventHorizon>()),
             eventHorizon = mock(EventHorizon::class.java),
             context = RuntimeEnvironment.getApplication(),
             chapterManager = Lazy { chapterManager },
@@ -219,6 +219,9 @@ class FingerprintCloudIdentityRaceTest {
             cloudFetcher = source,
             cloudReferenceStore = emptyStore,
             decodePolicy = decodePolicy,
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            },
             scope = scope,
             audioStreamOpener = object : AudioStreamOpener {
                 override suspend fun open(

@@ -26,7 +26,7 @@ class LegacyQueueRemovalTest {
         assertFalse("nothing of the old root may remain", legacy.exists())
 
         // The new queue is unaffected and fully usable afterwards.
-        val queue = FolderQueue(File(filesDir, "voice-upload-queue"), 32, {})
+        val queue = FolderQueue(File(filesDir, "voice-upload-queue"))
         val published = queue.publish("capture-2", { it.writeBytes(byteArrayOf(4)) }, "{}".toByteArray(), 1_000L)
         assertNotNull("a recording published after the cleanup must still work", published)
         assertEquals(1, queue.count())

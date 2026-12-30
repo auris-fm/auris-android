@@ -32,6 +32,10 @@ class SealedCapture(
     val routerInvocationModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef?,
     val executionOutcome: ExecutionOutcome?,
     val allowanceMetadataCap: Int?,
+    /** The sample index WITHIN the retained audio where speech onset fell. Samples before it are
+     * the pre-speech prefix the pipeline retained and the spec now drops: publication trims to
+     * this point, so only the spoken command travels. */
+    val speechOnsetSample: Int = 0,
     val cause: String,
 ) {
     companion object {

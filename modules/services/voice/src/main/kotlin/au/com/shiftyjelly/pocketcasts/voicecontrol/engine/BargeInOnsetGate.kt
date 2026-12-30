@@ -180,7 +180,10 @@ class BargeInOnsetGate(
         if (position != null && instant != null) {
             val instantSamples = msToSamples(instant, sampleRateHz)
             val positionSamples = msToSamples(position, sampleRateHz)
-            return place(window, samples, maxOffset,
+            return place(
+                window,
+                samples,
+                maxOffset,
                 offsetAt = { delay -> instantSamples - delay - positionSamples },
                 delayAt = { offset -> instantSamples - positionSamples - offset },
                 delayLowMs = DEFAULT_DELAY_LOW_MS,
@@ -189,7 +192,10 @@ class BargeInOnsetGate(
             )
         }
         val latency = outputLatencyMsProvider()
-        return place(window, samples, maxOffset,
+        return place(
+            window,
+            samples,
+            maxOffset,
             offsetAt = { delay -> maxOffset - delay },
             delayAt = { offset -> maxOffset - offset },
             delayLowMs = delayLowMs(latency),
@@ -299,25 +305,35 @@ class BargeInOnsetGate(
     private companion object {
         /** A placeable window with no credible fit: the caller judges mic energy. */
         private const val NO_FIT = -1
+
         /** A window that cannot be placed at all: the caller breaks the run, judging nothing. */
         private const val UNPLACEABLE = -2
+
         /** 100 ms at 16 kHz — the correlator's minimum meaningful window. */
         const val WINDOW_SAMPLES = 1_600
+
         /** Poll cadence; a window is judged at most every [POLL_INTERVAL_MS]. */
         const val POLL_INTERVAL_MS = 20L
+
         /** Residual RMS bar, float domain (≈655 int16). See the class comment for its origin. */
         const val RESIDUAL_RMS_THRESHOLD = 0.02f
+
         /** Consecutive above-bar windows required before the onset fires. */
         const val REQUIRED_RUN_WINDOWS = 3
+
         /** Default acoustic-delay window (built-in speaker), shared with [PlaybackCrossCorrelator]. */
         const val DEFAULT_DELAY_LOW_MS = 50L
         const val DEFAULT_DELAY_HIGH_MS = 500L
+
         /** How far the anchored search reaches around the route's reported latency. PROVISIONAL. */
         const val LATENCY_WINDOW_MS = 250L
+
         /** Below this alignment quality the capture is not treated as the device's echo at all. */
         const val ALIGN_MIN_CORRELATION = 0.3f
+
         /** How far a tracked alignment may drift before the anchored range is searched again. */
         const val ALIGN_TRACK_SAMPLES = 800
+
         /** A segment stays eligible at most this long even if its end event is never observed. */
         const val MAX_SEGMENT_ELIGIBILITY_MS = 30_000L
     }

@@ -1,3 +1,4 @@
+#include <ctime>
 #include "NativeVadProcessor.h"
 #include "OboeAudioCapture.h"
 
@@ -9,6 +10,31 @@
 #define LOG_TAG "VoicePipeline"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
+
+namespace {
+// CLOCK_MONOTONIC ms — the ONE clock domain the onset stamp uses, both for the capture-clock
+// observation (Oboe getTimestamp is CLOCK_MONOTONIC) and for the fallback. The Kotlin sink
+// renders against SystemClock.uptimeMillis, the same domain, so the tail comparison never
+// mixes clocks: CLOCK_BOOTTIME differs from this by all suspend time since boot, and mixing
+// the two would make every stamp read "earlier" than the render on a device that has slept.
+int64_t monoTimeMs() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+// Retained for the other events' stamps (fault/end/cutoff/trailing), whose raisedAtMs no
+// consumer compares against a Kotlin clock. Boot-time ms: CLOCK_BOOTTIME on Android.
+int64_t bootTimeMs() {
+    timespec ts;
+#if defined(__ANDROID__)
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+} // namespace
 
 // Reusable Silero VAD inference, implemented in VadJni.cpp
 extern float sileroVadPredict(const int16_t* samples, int32_t count);
@@ -51,7 +77,7 @@ void NativeVadProcessor::stop() {
         std::lock_guard<std::mutex> lock(mEventMutex);
         mPendingEvents.clear();
         mCompletedSegments.clear();
-        mPendingEvents.push_back({-1, mUtteranceGeneration});
+        mPendingEvents.push_back({-1, mUtteranceGeneration, bootTimeMs()});
         mEventCv.notify_all();
     }
 
@@ -82,13 +108,15 @@ void NativeVadProcessor::stop() {
     LOGI("VAD processor thread stopped");
 }
 
-int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration) {
+
+int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration, int64_t* outRaisedAtMs) {
     std::unique_lock<std::mutex> lock(mEventMutex);
     if (mPendingEvents.empty()) {
         mEventCv.wait_for(lock, std::chrono::milliseconds(timeoutMs));
     }
     if (mPendingEvents.empty()) {
         if (outGeneration != nullptr) *outGeneration = -1;
+        if (outRaisedAtMs != nullptr) *outRaisedAtMs = -1;
         return 0; // timeout
     }
     // FIFO: the early-wake events made the single slot a lossy publisher — a cutoff or
@@ -97,6 +125,7 @@ int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration) 
     PendingEvent event = mPendingEvents.front();
     mPendingEvents.pop_front();
     if (outGeneration != nullptr) *outGeneration = event.generation;
+    if (outRaisedAtMs != nullptr) *outRaisedAtMs = event.raisedAtMs;
     // An end event delivers ITS OWN completed snapshot, not the most recent one: two queued end
     // events (a consumer that lagged a pause-resume-pause sequence) must each serve the segment
     // they belong to, so the getters cannot hand back B's audio when the consumer asked for A's.
@@ -361,6 +390,40 @@ void NativeVadProcessor::runLoop() {
         // exactly the condition the finalize path checks.
         mLastChunkEndPosition = mCapture->lastReadEndPosition();
 
+        // The CAPTURE TIME of this chunk's first sample, in CLOCK_MONOTONIC ms: the onset stamp
+        // the SpeechStarted event carries -- when the speech physically started, not when the
+        // detector decided (classification and raise are back to back in this same iteration,
+        // so the detection lag itself is about zero). Preferred source: the capture stream's own
+        // getTimestamp observation at this chunk's start position, converted on the shared
+        // monotonic clock. Fallback (observation unavailable, e.g. OpenSL ES): the read time
+        // minus the chunk's true age -- one frame PLUS the ring's unread backlog at read time,
+        // because a stalled loop queues several frames and "read minus one frame" would stamp
+        // late by that backlog (the leak direction). The runLoop is the drain thread, so
+        // captureClock() is called from where its contract requires.
+        const int64_t chunkReadAtMs = monoTimeMs();
+        int64_t onsetFrameMs;
+        // Sample accounting gates BOTH stamp paths: once the ring dropped frames the read
+        // cursor and the stream position have diverged, so the timestamp mapping (cursor
+        // position onto the stream's frame position) is as untrustworthy as the backlog
+        // arithmetic — and BOTH would stamp an invented time that can only err EARLY (an
+        // early stamp makes post-render speech look like the interrupted turn's tail and
+        // silently discard it). Stamp UNKNOWN instead: the engine maps 0 to a null onset and
+        // the sink submits the turn — a genuine follow-up is never lost to a broken estimate.
+        if (!mCapture->sampleAccountingContinuous()) {
+            onsetFrameMs = 0;
+        } else {
+            const OboeAudioCapture::CaptureClock captureClock = mCapture->captureClock();
+            if (captureClock.observable) {
+                onsetFrameMs = (captureClock.timestampNs
+                    + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
+                        * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
+            } else {
+                const int64_t backlogSamples =
+                    mCapture->unreadSamples() + static_cast<int64_t>(kVadFrameSize);
+                onsetFrameMs = chunkReadAtMs - backlogSamples * 1000 / kSampleRate;
+            }
+        }
+
 
         // 2. No cooldown gate and no forced duration endpoint. Internal framing retains and joins
         // audio until the natural endpoint, so no captured frames are discarded and no truncated
@@ -400,7 +463,7 @@ void NativeVadProcessor::runLoop() {
             // distinct value is what makes the fault visible at the boundary.
             mPendingEvents.clear();
             mCompletedSegments.clear();
-            mPendingEvents.push_back({kFaultEvent, mUtteranceGeneration}); // fault: surfaced, not an ordinary end
+            mPendingEvents.push_back({kFaultEvent, mUtteranceGeneration, bootTimeMs()}); // fault: surfaced, not an ordinary end
             mFaultLatched = true; // preserve the terminal cause through loop exit
             // The processor is STOPPED by the fault: clear mActive BEFORE unlocking so a later
             // start() cannot report already-running against an exiting worker.
@@ -468,7 +531,11 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({1, startedGeneration}); // speech started
+                    // The onset stamp is the CAPTURE TIME of the frame that triggered the onset
+                    // (derived above), not the raise time: a segment physically starting just
+                    // before the failure's render must not submit because the detector noticed
+                    // it just after.
+                    mPendingEvents.push_back({1, startedGeneration, onsetFrameMs}); // speech started
                     mEventCv.notify_one();
                 }
             }
@@ -509,7 +576,7 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({4, cutoffGeneration}); // early-wake cutoff reached
+                    mPendingEvents.push_back({4, cutoffGeneration, bootTimeMs()}); // early-wake cutoff reached
                     mEventCv.notify_one();
                 }
             }
@@ -535,7 +602,7 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({3, silenceGeneration}); // trailing silence began
+                    mPendingEvents.push_back({3, silenceGeneration, bootTimeMs()}); // trailing silence began
                     mEventCv.notify_one();
                 }
             }
@@ -621,7 +688,7 @@ void NativeVadProcessor::runLoop() {
                     mContextHead = 0;
                     std::lock_guard<std::mutex> lock(mEventMutex);
                     mCompletedSegments.push_back(std::move(completed));
-                    mPendingEvents.push_back({2, endedGeneration}); // speech ended
+                    mPendingEvents.push_back({2, endedGeneration, bootTimeMs()}); // speech ended
                     mEventCv.notify_one();
                 }
             }
@@ -644,7 +711,7 @@ void NativeVadProcessor::runLoop() {
         if (!mFaultLatched) {
             mPendingEvents.clear();
             mCompletedSegments.clear();
-            mPendingEvents.push_back({-1, mUtteranceGeneration});
+            mPendingEvents.push_back({-1, mUtteranceGeneration, bootTimeMs()});
         }
         // FINAL ACT, after the terminal cause is settled: publish worker completion for the test
         // boundary (and any future observer). Set UNDER the event lock so an observer that sees

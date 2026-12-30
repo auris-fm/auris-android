@@ -1,7 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintConstants
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -41,10 +42,9 @@ interface CloudReferenceSource {
  */
 @Singleton
 class CloudFingerprintReferenceFetcher(
-    // THE Auris provider DIRECTLY, as the Voice Sharing callers inject it: the routing provider's
-    // legacy branch would still send the TOFU user_<uuid> when no cutover is configured, and this
-    // route's verifier cannot accept that. No config flag may swap this bearer.
-    private val tokenProvider: AurisTokenProvider,
+    // THE account session DIRECTLY, as the Voice Sharing callers inject it: this route's verifier
+    // accepts only an account session. No config flag may swap this bearer.
+    private val tokenProvider: AurisAccountSessionTokenProvider,
     // Constructor-injected; Hilt builds the production instance through the @Inject constructor
     // below with exactly these values. The fingerprint endpoint sends NOTHING until the
     // fingerprint is ready -- on a first play that is ~95 s of decode plus generation -- so OkHttp's
@@ -53,17 +53,36 @@ class CloudFingerprintReferenceFetcher(
     // cloud-ingestion.md governs and the only limit on waiting.
     private val client: OkHttpClient,
     private val fetchBudgetMs: Long,
+    /**
+     * Called on a 403 terms_outdated answer (docs/specs/accounts.md#accounts): the fetch fails as
+     * any other, but the refusal is a fact the app must act on — start the hold and raise the
+     * updated-terms notice.
+     */
+    private val onTermsOutdated: (() -> Unit)? = null,
 ) : CloudReferenceSource {
     // Dagger cannot use Kotlin default values, so production wiring carries the defaults HERE:
     // the graph needs no OkHttpClient or Long binding.
     @Inject
-    constructor(tokenProvider: AurisTokenProvider) : this(
+    constructor(
+        tokenProvider: AurisAccountSessionTokenProvider,
+        termsOutdatedSignalling: TermsOutdatedSignalling,
+    ) : this(
         tokenProvider = tokenProvider,
         client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .build(),
         fetchBudgetMs = FingerprintConstants.CLOUD_REFERENCE_FETCH_TIMEOUT_MS,
+        onTermsOutdated = termsOutdatedSignalling::onTermsOutdated,
+    )
+
+    /** Convenience for tests and controls that bypass the terms rule. */
+    constructor(
+        tokenProvider: AurisAccountSessionTokenProvider,
+        ignore: Unit = Unit,
+    ) : this(
+        tokenProvider = tokenProvider,
+        termsOutdatedSignalling = TermsOutdatedSignalling { },
     )
 
     /**
@@ -79,8 +98,11 @@ class CloudFingerprintReferenceFetcher(
         /** A 304 against [cachedEtag]: keep the stored payload; [etag] is the validated one. */
         data class NotModified(val etag: String) : Fetch
 
-        /** Anything else: no token, network failure, non-success status, undecodable body. */
-        data object Unavailable : Fetch
+        /** Anything else: no token, network failure, non-success status, undecodable body.
+         *  [reason] is the one token the manager's decision line reports, so a resolve sums up
+         *  in ONE line: `no-token`, `no-replacement-token`, `http-<code>`, `timeout` (or
+         *  `io`), `decode`, `bad-base-url`, `unauthorized`. */
+        data class Unavailable(val reason: String) : Fetch
     }
 
     override suspend fun fetchReference(
@@ -94,10 +116,10 @@ class CloudFingerprintReferenceFetcher(
         // FAIL CLOSED: no usable token means no request at all.
         val token = tokenProvider.currentToken() ?: run {
             Timber.d("CloudFingerprintReferenceFetcher: skipped fetch — no verified token for $episodeUuid")
-            return Fetch.Unavailable
+            return Fetch.Unavailable("no-token")
         }
         val first = withContext(Dispatchers.IO) { fetchReferenceOnce(baseUrl, episodeUuid, podcastUuid, token, cachedEtag) }
-        if (first !is Attempt.Unauthorized) return first.toFetch()
+        if (first !is Attempt.Unauthorized) return first.toFetch(episodeUuid)
         // The route says this token is bad, not merely old: force a replacement and repeat the
         // request ONCE -- the turn route's posture, with the revalidation etag preserved.
         // A second refusal gives up rather than looping.
@@ -105,27 +127,32 @@ class CloudFingerprintReferenceFetcher(
         tokenProvider.refreshToken()
         val replacement = tokenProvider.currentToken() ?: run {
             Timber.d("CloudFingerprintReferenceFetcher: skipped retry — no replacement token for $episodeUuid")
-            return Fetch.Unavailable
+            return Fetch.Unavailable("no-replacement-token")
         }
         val second = withContext(Dispatchers.IO) { fetchReferenceOnce(baseUrl, episodeUuid, podcastUuid, replacement, cachedEtag) }
-        return second.toFetch()
+        return second.toFetch(episodeUuid)
     }
 
     /** One request's outcome; a 401 is distinguishable so the caller can retry once. */
     private sealed interface Attempt {
-        /** payload null = any non-304 non-401 outcome without a usable reference. */
-        data class Done(val payload: ByteArray?, val etag: String?) : Attempt
+        /** payload null = any non-304 non-401 outcome without a usable reference;
+         *  [reason] says which outcome that was. */
+        data class Done(val payload: ByteArray?, val etag: String?, val reason: String? = null) : Attempt
         data class NotModified(val etag: String) : Attempt
         data object Unauthorized : Attempt
     }
 
-    private fun Attempt.toFetch(): Fetch {
+    private fun Attempt.toFetch(episodeUuid: String): Fetch {
         if (this is Attempt.Done && payload != null) return Fetch.Fresh(payload, etag)
         if (this is Attempt.NotModified) return Fetch.NotModified(etag)
-        return Fetch.Unavailable
+        return when (this) {
+            is Attempt.Done -> Fetch.Unavailable(reason ?: "decode")
+            is Attempt.NotModified -> Fetch.Unavailable("missing-etag")
+            is Attempt.Unauthorized -> Fetch.Unavailable("unauthorized")
+        }
     }
 
-    private fun deadAttempt(): Attempt = Attempt.Done(null, null)
+    private fun deadAttempt(reason: String): Attempt = Attempt.Done(null, null, reason)
 
     private fun fetchReferenceOnce(
         baseUrl: String,
@@ -143,7 +170,7 @@ class CloudFingerprintReferenceFetcher(
             ?.build()
             ?: run {
                 Timber.w("CloudFingerprintReferenceFetcher: skipped fetch — unparseable base URL for $episodeUuid")
-                return deadAttempt()
+                return deadAttempt("bad-base-url")
             }
         val request = Request.Builder()
             .url(url)
@@ -163,12 +190,20 @@ class CloudFingerprintReferenceFetcher(
                         Attempt.Unauthorized
                     }
 
+                    response.code == 403 -> {
+                        if (TERMS_OUTDATED in response.peekBody(64L * 1024L).string()) {
+                            onTermsOutdated?.invoke()
+                        }
+                        Timber.w("CloudFingerprintReferenceFetcher: status 403 for $episodeUuid")
+                        deadAttempt("http-403")
+                    }
+
                     response.code == 304 -> {
                         val etag = response.header("ETag") ?: cachedEtag
                         if (etag == null) {
                             // A 304 without any etag to validate against cannot be trusted.
                             Timber.w("CloudFingerprintReferenceFetcher: 304 without ETag, unusable for $episodeUuid")
-                            deadAttempt()
+                            deadAttempt("missing-etag")
                         } else {
                             Timber.d("CloudFingerprintReferenceFetcher: 304 not modified for $episodeUuid")
                             Attempt.NotModified(etag)
@@ -179,7 +214,7 @@ class CloudFingerprintReferenceFetcher(
                         // Definitive statuses (e.g. 404 = no reference) are not
                         // timeouts — log them as what they are.
                         Timber.w("CloudFingerprintReferenceFetcher: status ${response.code} for $episodeUuid")
-                        deadAttempt()
+                        deadAttempt("http-${response.code}")
                     }
 
                     else -> {
@@ -191,7 +226,7 @@ class CloudFingerprintReferenceFetcher(
                         // from the phone alone): one line per fetch outcome.
                         if (!usable) {
                             Timber.w("CloudFingerprintReferenceFetcher: 200 but undecodable reference (${payload.size} bytes) for $episodeUuid")
-                            deadAttempt()
+                            deadAttempt("decode")
                         } else {
                             Timber.d("CloudFingerprintReferenceFetcher: fetched ${payload.size} bytes for $episodeUuid")
                             Attempt.Done(payload, response.header("ETag"))
@@ -199,9 +234,14 @@ class CloudFingerprintReferenceFetcher(
                     }
                 }
             }
+        } catch (e: java.io.InterruptedIOException) {
+            // The budget is an OkHttp CALL timeout, which fires as InterruptedIOException("timeout")
+            // -- SocketTimeoutException (the 10 s connect timeout) is a subclass of it.
+            Timber.w(e, "CloudFingerprintReferenceFetcher: fetch timed out for $episodeUuid")
+            deadAttempt("timeout")
         } catch (e: IOException) {
             Timber.w(e, "CloudFingerprintReferenceFetcher: fetch failed or timed out for $episodeUuid")
-            deadAttempt()
+            deadAttempt("io")
         }
     }
 
@@ -223,5 +263,10 @@ class CloudFingerprintReferenceFetcher(
             )
         }
         return matcher
+    }
+
+    private companion object {
+        /** The server's answer body is a short JSON error object; the needle is its code. */
+        private const val TERMS_OUTDATED = "terms_outdated"
     }
 }

@@ -169,7 +169,7 @@ class TtsSinkValidationTest {
             var feedback: Throwable? = null
             renderer.onPlaybackFailure = { error -> feedback = error }
 
-            renderer.render(VoiceResponse.Spoken("this reply must not finish playing"))
+            renderer.render(VoiceResponse.Spoken("this reply must not finish playing", "en"))
             // Let the render job run to completion.
             var waited = 0L
             while (feedback == null && waited < 20_000) {
@@ -207,7 +207,7 @@ class TtsSinkValidationTest {
             VoiceControlServiceWiring.attachPlaybackFailureHandling(renderer)
 
             val speakBefore = engine.speakInvocations()
-            renderer.render(VoiceResponse.Spoken("this reply must not finish playing"))
+            renderer.render(VoiceResponse.Spoken("this reply must not finish playing", "en"))
 
             // Wait for the failure feedback to be raised.
             var waited = 0L

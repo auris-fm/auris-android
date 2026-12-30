@@ -763,7 +763,10 @@ class PlaybackBufferRecorder @Inject constructor(
             // predecessors whenever the rendered block was not the newest.
             var renderedIndex = -1
             for (i in blocks.size - 1 downTo 0) {
-                if (blocks.elementAt(i) === rendered) { renderedIndex = i; break }
+                if (blocks.elementAt(i) === rendered) {
+                    renderedIndex = i
+                    break
+                }
             }
             var startAbs = rendered.startAbsoluteSample
             for (i in renderedIndex - 1 downTo 0) {

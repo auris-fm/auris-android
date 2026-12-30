@@ -41,7 +41,20 @@ cd "$WORK"
 mkdir -p repo && cd repo
 mkdir -p app .buildkite/commands .buildkite/scripts
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
+# The variant guards run against a real AAB, which these fixtures do not build:
+# carry stubs that record the call, so the step proves it invokes them and their own
+# control tests prove what they check.
+cat > .buildkite/scripts/debuglog-release-guard.sh <<'GUARDSTUB'
+#!/bin/bash
+echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
+GUARDSTUB
+cat > .buildkite/scripts/release-variant-check.sh <<'CHECKSTUB'
+#!/bin/bash
+echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
+CHECKSTUB
+chmod +x .buildkite/scripts/debuglog-release-guard.sh .buildkite/scripts/release-variant-check.sh
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
 #!/bin/bash
@@ -52,6 +65,9 @@ chmod +x .buildkite/scripts/native-deps.sh
 # Buildkite runs these as EXECUTABLES: `bash script` would drop the `-eu` shebang flags.
 chmod +x .buildkite/commands/auris-release-aab.sh
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper before building; carry it so the
+# step survives the source line. (Same reason as auris-require-interpreter.sh.)
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" .
 mkdir -p pin-bin
 cat > pin-bin/ruby <<'STUB'
@@ -81,6 +97,11 @@ cat > gradlew <<'STUB'
 # Produce a NON-empty "bundle": the handoff must copy real bytes, not a stub.
 printf 'fixture-aab-bytes' > app/build/outputs/bundle/release/app-release.aab
 printf 'produced' > built-version-code.txt
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 STUB
 chmod +x gradlew
@@ -123,6 +144,7 @@ export ANDROID_UPLOAD_KEYSTORE_B64="$(openssl base64 -A < "$WORK/good.keystore")
 export BUILDKITE_BUILD_PATH="$HANDOFF_ROOT"
 export BUILDKITE_BUILD_ID="$BUILD_ID"
 export BUILDKITE_BUILD_NUMBER=9452
+export AURIS_RELEASE_AGENT_RAM_GB=8
 
 # The signature verifier stub must not reject the fixture AAB; the step calls
 # it with a pinned cert it can't match, so stub at the invoked path (done above)
@@ -135,6 +157,14 @@ printf 'stale' > "$OLD_DIR/app-release.aab"
 touch -t 202011220000 "$OLD_DIR/app-release.aab" "$OLD_DIR"
 ./.buildkite/commands/auris-release-aab.sh > "$WORK/release.log" 2>&1
 check "release step succeeds" 0 "$?"
+
+# The variant guards must actually be invoked by the step: stubs above recorded the calls.
+if grep -q "guard called" .buildkite/scripts/variant-guards-called.log \
+  && grep -q "variant-check called" .buildkite/scripts/variant-guards-called.log; then
+  PASS=$((PASS+1)); echo "ok: the release step runs both variant guards"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: a variant guard was never invoked by the release step"
+fi
 
 # 1. Producer side: the per-build copy exists and holds the built bytes.
 HANDOFF_DIR="$HANDOFF_ROOT/aab-handoff-$BUILD_ID"

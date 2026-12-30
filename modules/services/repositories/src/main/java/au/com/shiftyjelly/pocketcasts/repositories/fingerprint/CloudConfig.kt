@@ -15,8 +15,9 @@ import javax.inject.Singleton
  *
  * An empty effective URL disables cloud alignment — the client degrades to
  * the transcript-sync mapping and `client_position_ms`. The same empty URL or
- * the `direct_upstream` kill switch restores direct Pocket Casts upstream hosts
- * for Retrofit (see [GatewayUrlProvider]).
+ * the `direct_upstream` kill switch turns these Auris cloud calls off entirely;
+ * they no longer affect any Pocket Casts host, which is always called directly
+ * (see [GatewayUrlProvider]).
  */
 interface CloudConfig {
     fun baseUrl(): String

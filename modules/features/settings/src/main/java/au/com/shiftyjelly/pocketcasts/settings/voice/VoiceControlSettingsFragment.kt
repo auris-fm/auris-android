@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -173,10 +175,40 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 .collectAsStateWithLifecycle(0)
 
             var permissionGranted by remember { mutableStateOf(context.isRecordAudioGranted()) }
+            // The decline record is PERSISTED (settings.voiceControlMicDeclinedOnce):
+            // it survives a rebuilt screen and is shared with the intro's step 3.
+            // Read at TAP time via .value — a collectAsState initial would read
+            // "never declined" on the first frame after a rebuild. Only a decline
+            // whose result flipped the rationale to true sets it; a grant (result
+            // or already-granted at tap time) clears it, so a later revoke asks
+            // with the dialog again.
+            val permissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                permissionGranted = granted
+                when (
+                    MicRequestDecision.onPermissionResult(
+                        granted = granted,
+                        rationaleNow = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+                    )
+                ) {
+                    MicRequestDecision.RecordDecline -> settings.voiceControlMicDeclinedOnce.set(true, updateModifiedAt = false)
+                    MicRequestDecision.ClearDecline -> settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
+                    MicRequestDecision.NothingToRecord -> Unit
+                }
+            }
             DisposableEffect(this) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         permissionGranted = context.isRecordAudioGranted()
+                        // A grant made in system settings (our own settings-page
+                        // route) lands while voice is already on — the user may
+                        // never tap the toggle. Returning from system settings
+                        // resumes the screen here, so this is where a grant is
+                        // noticed and a stale decline record is cleared.
+                        if (permissionGranted) {
+                            settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
+                        }
                     }
                 }
                 lifecycle.addObserver(observer)
@@ -193,27 +225,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
             // observed — a server projection OR the durable choice itself (ONE LOCAL TRUTH: the
             // switch must render from the durable record even before any projection has landed).
             val sharing = if (sharingState.settingAvailable && (sharingState.projectionObserved || sharingState.durableChoiceKnown)) sharingState else null
-            // The destructive confirmation is OWNED BY THE VIEWMODEL and bound to the session that
-            // opened it (reviewer 20b681f0): confirming after an account switch is rejected, never
-            // silently re-owned by the new account.
-            if (sharingState.deleteConfirmationOpen) {
-                AlertDialog(
-                    onDismissRequest = { voiceSharingSettings.dismissDelete() },
-                    title = { Text(stringResource(LR.string.voice_sharing_delete_confirm_title)) },
-                    text = { Text(stringResource(LR.string.voice_sharing_delete_confirm_body)) },
-                    confirmButton = {
-                        TextButton(onClick = { voiceSharingSettings.confirmDelete() }) {
-                            Text(stringResource(LR.string.voice_sharing_delete_action))
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { voiceSharingSettings.dismissDelete() }) {
-                            Text(stringResource(LR.string.voice_sharing_delete_dismiss))
-                        }
-                    },
-                )
-            }
-
             VoiceControlSettingsPage(
                 enabled = !enabled,
                 recognitionRows = recognitionRows,
@@ -226,6 +237,30 @@ class VoiceControlSettingsFragment : BaseFragment() {
                     capturing = capturing,
                 ),
                 onEnabledChange = { checked ->
+                    // Onboarding: the system microphone prompt lives HERE (Settings-on-enable)
+                    // and in the intro's step 3 — never in a listening start (part B).
+                    val grantedNow = context.isRecordAudioGranted()
+                    if (grantedNow) settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
+                    when (
+                        MicRequestDecision.onToggle(
+                            checked = checked,
+                            granted = grantedNow,
+                            rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+                            declinedOnce = settings.voiceControlMicDeclinedOnce.value,
+                        )
+                    ) {
+                        MicRequestDecision.SystemDialog -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+
+                        MicRequestDecision.AppSettingsPage -> startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .apply {
+                                    data = android.net.Uri.fromParts("package", context.packageName, null)
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                        )
+
+                        MicRequestDecision.None -> Unit
+                    }
                     settings.voiceControlUserDisabled.set(!checked, updateModifiedAt = false)
                 },
                 sharing = sharing,
@@ -234,7 +269,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
                     // (before any request) and enrolls release the stop only inside the fence.
                     if (checked) voiceSharingSettings.enroll() else voiceSharingSettings.withdraw()
                 },
-                onDeleteSharedData = { voiceSharingSettings.requestDelete() },
                 onBackPress = { activity?.onBackPressedDispatcher?.onBackPressed() },
                 bottomInset = bottomInset.value.pxToDp(LocalContext.current).dp,
             )
@@ -251,7 +285,6 @@ private fun VoiceControlSettingsPage(
     sharing: VoiceSharingSettingsUiState?,
     onEnabledChange: (Boolean) -> Unit,
     onSharingChange: (Boolean) -> Unit,
-    onDeleteSharedData: () -> Unit,
     onBackPress: () -> Unit,
     bottomInset: Dp,
 ) {
@@ -263,8 +296,6 @@ private fun VoiceControlSettingsPage(
         LR.string.voice_sharing_enroll_failed to stringResource(LR.string.voice_sharing_enroll_failed),
         LR.string.voice_sharing_withdraw_failed to stringResource(LR.string.voice_sharing_withdraw_failed),
         LR.string.voice_sharing_local_stop_failed to stringResource(LR.string.voice_sharing_local_stop_failed),
-        LR.string.voice_sharing_delete_pending to stringResource(LR.string.voice_sharing_delete_pending),
-        LR.string.voice_sharing_delete_failed to stringResource(LR.string.voice_sharing_delete_failed),
     )
     val copyResolver: (Int) -> String = { rowStrings[it].orEmpty() }
     Column(modifier = Modifier.padding(bottom = bottomInset)) {
@@ -337,19 +368,6 @@ private fun VoiceControlSettingsPage(
                         indent = false,
                     )
                 }
-                // Deletion completes synchronously on 204.
-                if (sharing.deleteAvailable) {
-                    item {
-                        val deleteSecondary = VoiceSharingSettingsRowCopy.deleteSecondary(sharing, copyResolver)
-                        SettingRow(
-                            primaryText = stringResource(LR.string.voice_sharing_delete_action),
-                            secondaryText = deleteSecondary,
-                            toggle = SettingRowToggle.None,
-                            modifier = Modifier.rowModifier(onDeleteSharedData),
-                            indent = false,
-                        )
-                    }
-                }
             }
         }
     }
@@ -372,7 +390,6 @@ private fun VoiceControlSettingsPagePreview(
             sharing = null,
             onEnabledChange = {},
             onSharingChange = {},
-            onDeleteSharedData = {},
             onBackPress = {},
             bottomInset = 0.dp,
         )

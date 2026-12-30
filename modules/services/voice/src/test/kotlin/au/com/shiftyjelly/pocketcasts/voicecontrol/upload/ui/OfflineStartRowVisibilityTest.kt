@@ -57,8 +57,7 @@ class OfflineStartRowVisibilityTest {
         projection = MutableStateFlow(null), // OFFLINE: no projection ever arrives
         enrollmentController = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             clearLocalPending = {},
             ownerSession = { 1L },
         ),

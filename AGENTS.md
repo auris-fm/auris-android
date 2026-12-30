@@ -287,9 +287,10 @@ adb shell run-as <applicationId> cat /data/data/<applicationId>/shared_prefs/aur
 - `direct_upstream` — the local kill switch (`GatewayUrlProvider.isDirectUpstreamForced()`;
   the cloud path is active when cutover is on, i.e. this is `false`).
 
-Staging's gateway serves the app's ordinary API paths as well as the cloud route. The
-`auris-edge-turn` Cloudflare Worker serves **only** the cloud routes and 404s everything else,
-so pointing an app's base URL at the Worker breaks sign-in before a turn can run.
+No gateway serves the app's ordinary API paths: Pocket Casts hosts are always called
+directly (see `GatewayUrlProvider`). The `auris-edge-turn` Cloudflare Worker serves
+**only** the cloud routes and 404s everything else, so pointing an app's Pocket Casts
+base URL at a gateway or the Worker breaks sync before a turn can run.
 
 ## Where the contract lives
 

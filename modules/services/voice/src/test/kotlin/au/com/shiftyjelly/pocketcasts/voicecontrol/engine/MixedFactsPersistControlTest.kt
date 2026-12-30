@@ -160,7 +160,7 @@ class MixedFactsPersistControlTest {
             whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
             whenever(voiceAudioProcessor.startProcessing()).thenReturn(
                 flowOf(
-                    VoiceSegmenterResult.SpeechStarted,
+                    VoiceSegmenterResult.SpeechStarted(0L),
                     VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                     VoiceSegmenterResult.SpeechEnded(listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000))),
                 ),
@@ -190,7 +190,7 @@ class MixedFactsPersistControlTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = { _, _, _ -> },
+                onIntent = { _, _, _ -> false },
             )
             testScope.advanceUntilIdle()
             println("MF-DEBUG snapshot=${retention.retainedSnapshot().size} admittedHook=$admittedSeen")

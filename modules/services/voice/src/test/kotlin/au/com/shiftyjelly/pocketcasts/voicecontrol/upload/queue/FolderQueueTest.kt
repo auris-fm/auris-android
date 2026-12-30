@@ -14,7 +14,7 @@ class FolderQueueTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private fun queue(max: Int = 32, logs: MutableList<String> = mutableListOf()) = FolderQueue(tmp.newFolder("q"), max, { logs.add(it) })
+    private fun queue(logs: MutableList<String> = mutableListOf()) = FolderQueue(tmp.newFolder("q"), { logs.add(it) })
 
     private fun publish(q: FolderQueue, id: String, now: Long = 1_000L) = q.publish(id, { file -> file.writeBytes(byteArrayOf(1, 2, 3)) }, """{"capture_id":"$id"}""".toByteArray(), now)
 
@@ -58,18 +58,17 @@ class FolderQueueTest {
     }
 
     @Test
-    fun `a full queue drops the new recording and says so`() {
+    fun `the queue has no separate cap - the daily limit and expiry bound it`() {
+        // the wake-only sharing rules removed the 32-recording cap: the daily keep limit and the 7-day expiry are
+        // the queue's only bounds, so the 161st folder is admitted like any other.
         val logs = mutableListOf<String>()
-        val q = queue(max = 2, logs = logs)
-        assertNotNull(publish(q, "a"))
-        assertNotNull(publish(q, "b"))
-        assertNull("the third must be dropped, not admitted", publish(q, "c"))
-        assertEquals(2, q.count())
-        assertEquals(1, q.droppedCount)
-        assertTrue(
-            "a drop must be logged: a silent drop is indistinguishable from a working queue",
-            logs.any { it.contains("dropped") },
-        )
+        val q = queue(logs = logs)
+        for (i in 0 until 160) {
+            assertNotNull("recording $i must be admitted", publish(q, "cap-$i"))
+        }
+        assertNotNull(publish(q, "cap-160"))
+        assertEquals(161, q.count())
+        assertEquals(0, q.droppedCount)
     }
 
     @Test

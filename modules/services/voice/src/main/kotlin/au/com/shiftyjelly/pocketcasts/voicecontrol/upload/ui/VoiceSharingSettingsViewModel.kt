@@ -24,10 +24,6 @@ data class VoiceSharingSettingsUiState(
     val pendingOperation: PendingOperation = PendingOperation.NONE,
     val projectionObserved: Boolean,
     val durableChoiceKnown: Boolean = false,
-    val deletionRequested: Boolean = false,
-    val deleteAvailable: Boolean = false,
-    val deleteConfirmationOpen: Boolean = false,
-    val deletionFailed: Boolean = false,
     val disclosureVersion: String,
     val disclosureTitle: String,
     val disclosureSupporting: String,
@@ -57,11 +53,6 @@ class VoiceSharingSettingsViewModel(
     private var pendingOperation = PendingOperation.NONE
     private var presentedSession: Long = ownerSession()
     private var actionGeneration = 0L
-    private var deletionRequested = false
-    private var deletionFailed = false
-    private var deletionGeneration = 0L
-    private var deleteConfirmationOpen = false
-    private var confirmationSession = 0L
     private var presentationStatus = SettingsOperationStatus.NONE
 
     /**
@@ -105,10 +96,6 @@ class VoiceSharingSettingsViewModel(
         lastFailedOperation = FailedOperation.NONE
         pendingOperation = PendingOperation.NONE
         presentationStatus = SettingsOperationStatus.NONE
-        deletionRequested = false
-        deletionFailed = false
-        deleteConfirmationOpen = false
-        confirmationSession = 0L
     }
 
     fun enroll() {
@@ -129,56 +116,6 @@ class VoiceSharingSettingsViewModel(
         }
     }
 
-    fun requestDelete() {
-        retireForeignSessionPresentation()
-        deleteConfirmationOpen = true
-        confirmationSession = ownerSession()
-        mutableState.value = render()
-    }
-
-    fun dismissDelete() {
-        deleteConfirmationOpen = false
-        confirmationSession = 0L
-        mutableState.value = render()
-    }
-    fun confirmDelete() {
-        if (!deleteConfirmationOpen) return
-        if (ownerSession() != confirmationSession) {
-            dismissDelete()
-            return
-        }
-        deleteConfirmationOpen = false
-        confirmationSession = 0L
-        startDeletion()
-    }
-    private fun startDeletion() {
-        retireForeignSessionPresentation()
-        deletionFailed = false
-        deletionRequested = true
-        val generation = ++deletionGeneration
-        val tappedSession = ownerSession()
-        mutableState.value = render()
-        scope.launch {
-            if (ownerSession() != tappedSession) return@launch
-            val outcome = enrollmentController.deleteSharedData()
-            if (generation != deletionGeneration || ownerSession() != tappedSession) return@launch
-            when (outcome) {
-                is EnrollmentOutcome.DataDeleted -> {
-                    deletionRequested = false
-                    deletionFailed = false
-                }
-
-                is EnrollmentOutcome.Failed, is EnrollmentOutcome.Refused -> {
-                    deletionRequested = false
-                    deletionFailed = true
-                }
-
-                else -> {}
-            }
-
-            mutableState.value = render()
-        }
-    }
     fun withdraw() {
         retireForeignSessionPresentation()
         lastFailedOperation = FailedOperation.NONE
@@ -186,6 +123,20 @@ class VoiceSharingSettingsViewModel(
         presentationStatus = SettingsOperationStatus.NONE
         val generation = ++actionGeneration
         val tappedSession = ownerSession()
+        // THE TAP ITSELF CLOSES ADMISSION: synchronously, before this method
+        // returns, the controller supersedes older enrollment effects and writes the durable
+        // WITHDRAWN record for the tapped account — under the account and intent fencing. A
+        // signed-out tap gets NO network path at all: there is nothing on the server to withdraw,
+        // so the local stop is the whole action and no request is ever issued for it, even if an
+        // account signs in afterwards. The admission is carried into the request, which reuses the
+        // same attempt.
+        val admission = enrollmentController.admitWithdrawal()
+        if (admission == null) {
+            presentationStatus = SettingsOperationStatus.NONE
+            pendingOperation = PendingOperation.NONE
+            mutableState.value = renderFrom(isEnrolled())
+            return
+        }
         scope.launch {
             acceptChoiceRead(readChoiceFenced())
             if (generation != actionGeneration) return@launch
@@ -201,7 +152,7 @@ class VoiceSharingSettingsViewModel(
             }
 
             mutableState.value = renderFrom(isEnrolled())
-            val outcome = withContext(ioDispatcher) { enrollmentController.withdraw() }
+            val outcome = withContext(ioDispatcher) { enrollmentController.withdraw(admission) }
             if (ownerSession() != tappedSession) {
                 acceptChoiceRead(readChoiceFenced())
                 retireTapPresentation(generation, isEnrolled())
@@ -251,9 +202,7 @@ class VoiceSharingSettingsViewModel(
                 mutableState.value = renderFrom(isEnrolled())
             }
 
-            is EnrollmentOutcome.DataDeleted,
-            EnrollmentOutcome.Superseded,
-            -> {
+            EnrollmentOutcome.Superseded -> {
                 if (generation != actionGeneration) return
             }
         }
@@ -274,13 +223,6 @@ class VoiceSharingSettingsViewModel(
                 pendingOperation = PendingOperation.NONE
                 presentationStatus = SettingsOperationStatus.FAILED
                 mutableState.value = render(SettingsOperationStatus.FAILED)
-            }
-
-            is EnrollmentOutcome.DataDeleted -> {
-                if (generation != actionGeneration) return
-                pendingOperation = PendingOperation.NONE
-                presentationStatus = SettingsOperationStatus.NONE
-                mutableState.value = render(SettingsOperationStatus.NONE)
             }
 
             is EnrollmentOutcome.Refused -> {
@@ -326,10 +268,6 @@ class VoiceSharingSettingsViewModel(
             pending = pendingOperation != PendingOperation.NONE,
             projectionObserved = projection.value != null,
             durableChoiceKnown = lastKnownChoice != null,
-            deletionRequested = deletionRequested,
-            deletionFailed = deletionFailed,
-            deleteAvailable = isDeleteAvailable(),
-            deleteConfirmationOpen = deleteConfirmationOpen,
             status = status,
             failedOperation = lastFailedOperation,
             pendingOperation = pendingOperation,
@@ -346,9 +284,5 @@ class VoiceSharingSettingsViewModel(
         // reads. The projection only reports whether a server answer was ever observed. Fail closed:
         // no durable record, no consent.
         return lastRenderedChoice?.state == au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState.ENROLLED
-    }
-    private fun isDeleteAvailable(): Boolean {
-        val p = currentProjection() ?: return false
-        return p.voiceSharingEnrolled || p.enrollmentEpoch != null
     }
 }

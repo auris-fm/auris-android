@@ -89,6 +89,7 @@ dependencies {
     implementation(projects.modules.services.coroutines)
     implementation(projects.modules.services.localization)
     implementation(projects.modules.services.preferences)
+    implementation(projects.modules.services.images)
     implementation(projects.modules.services.repositories)
     implementation(projects.modules.services.servers)
     implementation(projects.modules.services.utils)
@@ -114,6 +115,7 @@ dependencies {
     testImplementation(libs.okHttp.mockwebserver)
     testImplementation(libs.turbine)
     testImplementation(projects.modules.services.sharedtest)
+    testImplementation(libs.coil)
 }
 
 // Ensure Gradle tracks native source file changes for build-cache invalidation.

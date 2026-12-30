@@ -29,7 +29,7 @@ class EchoReferenceObservationTest {
         val observations = mutableListOf<EchoReferenceObservation>()
 
         flow {
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = nowMs))
             recorder.write(source, admission = admission)
             assertTrue("the recorder must first contain real signal", recorder.reference().samples.any { it != 0f })
             delay(25)
@@ -120,10 +120,10 @@ class EchoReferenceObservationTest {
         val speech = segment(source.copyOfRange(1_000, 3_000))
 
         flow {
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = 0L))
             emit(speech)
             reference = PlaybackReference(FloatArray(8_000), 16_000, null)
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = 1_000L))
             delay(25)
             emit(speech)
         }.collectEchoObservations({ reference }, observations::add)

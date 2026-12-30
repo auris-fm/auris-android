@@ -160,8 +160,6 @@ object InertLfmInferenceReplacements {
 
         override fun classify(promptTokenIds: IntArray, poolStart: Int, poolEnd: Int): String? = null
 
-        override fun generate(prefill: String, nPredict: Int): String? = null
-
         override fun tokenize(text: String, addBos: Boolean): IntArray? = null
 
         override fun reset() = Unit
@@ -211,8 +209,7 @@ object TestRouteMonitorScopeModule {
     @Provides
     @Singleton
     @au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteMonitorScope
-    fun provideTestRouteMonitorScope(): kotlinx.coroutines.CoroutineScope =
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    fun provideTestRouteMonitorScope(): kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 }
 
 /** Types with no existing provider on this module's classpath. */

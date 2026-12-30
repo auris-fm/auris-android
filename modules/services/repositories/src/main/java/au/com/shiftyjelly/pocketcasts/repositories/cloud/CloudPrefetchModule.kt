@@ -1,6 +1,11 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
+import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -19,20 +24,25 @@ internal abstract class CloudPrefetchModule {
 
     @Binds
     abstract fun bindAurisScopedTokenProviding(
-        impl: AurisTokenProvider,
+        impl: AurisAccountSessionTokenProvider,
     ): AurisScopedTokenProviding
 
     @Binds
     abstract fun bindPrefetchFlag(impl: CloudPrefetchSettings): CloudPrefetchFlag
 
     @Binds
-    abstract fun bindAurisAccountCredentialProviding(
-        impl: AurisSessionCredentialProvider,
-    ): AurisAccountCredentialProviding
+    abstract fun bindTermsSessionFeeding(
+        impl: TermsAcceptanceGate,
+    ): TermsSessionFeeding
+
+    @Binds
+    abstract fun bindTermsOutdatedReading(
+        impl: TermsAcceptanceGate,
+    ): TermsOutdatedReading
 
     companion object {
         /**
-         * THE Auris token provider as a SINGLE shared instance.
+         * The account session, as cloud code depends on it.
          *
          * Sharing matters and is not a convenience: the refresh chain is instance state, so two
          * instances would each rotate the refresh token and revoke the other's chain
@@ -40,47 +50,51 @@ internal abstract class CloudPrefetchModule {
          * the Voice Sharing account/upload path (@spec `5d5b0d7a`) -- inject THIS type
          * rather than the routing interface, so no cutover flag can silently swap the bearer they
          * present for a `user_<uuid>` the Auris-only routes cannot verify.
+         * ONE instance, because renewal rotates the refresh token: two providers each rotating
+         * would revoke the other's chain (`refresh_reused`).
          */
         @Provides
         @Singleton
-        fun provideAurisTokenProvider(
-            cloudConfig: CloudConfig,
-            credentialProvider: AurisAccountCredentialProviding,
-        ): AurisTokenProvider = AurisTokenProvider(
-            clientProvider = {
-                cloudConfig.baseUrl().takeIf { it.isNotBlank() }?.let(::AurisAuthClient)
-            },
-            credentialProvider = credentialProvider,
-        )
+        fun provideAccountTokenProviding(
+            syncAccountManager: SyncAccountManager,
+            sessionRefresher: au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher,
+        ): AurisAccountTokenProviding = SyncAccountTokenProviding(syncAccountManager, sessionRefresher)
 
         /**
-         * The credential every cloud call presents.
+         * The bearer every cloud call presents: the account session's own token.
          *
-         * Config-gated *per call*: with no configured cutover the static
-         * identity token is used exactly as before, and the moment an Auris
-         * environment is configured the Auris-issued token takes over — no
-         * restart, and no legacy bearer reaching the edge.
+         * No exchange and no static `user_<uuid>` fallback — the Auris routes verify the account
+         * session, and anything else they cannot verify. Callers that must never present an
+         * invented identity (voice sharing) inject this type directly.
+         */
+        @Provides
+        @Singleton
+        fun provideAurisAccountSessionTokenProvider(
+            tokens: AurisAccountTokenProviding,
+            termsAcceptanceGate: TermsAcceptanceGate,
+        ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens, termsAcceptanceGate)
+
+        /**
+         * The credential every cloud call presents: the account session, with no legacy
+         * branch. A blank cloud config means NO bearer — callers fail closed — never the
+         * trust-on-first-use `user_<uuid>` the Auris routes cannot verify.
          */
         @Provides
         @Singleton
         fun provideCloudTokenProviding(
-            cloudConfig: CloudConfig,
-            staticIdentity: CloudStaticIdentityTokenProvider,
-            aurisTokenProvider: AurisTokenProvider,
-        ): CloudTokenProviding = RoutingCloudTokenProviding(
-            isAurisActive = { cloudConfig.baseUrl().isNotBlank() },
-            auris = aurisTokenProvider,
-            legacy = staticIdentity,
-        )
+            accountSession: AurisAccountSessionTokenProvider,
+        ): CloudTokenProviding = accountSession
 
         @Provides
         @Singleton
         fun providePrefetchHinter(
             cloudConfig: CloudConfig,
             tokenProvider: CloudTokenProviding,
+            termsOutdatedSignalling: TermsOutdatedSignalling,
         ): CloudPrefetchHinter = CloudPrefetchClient(
             baseUrlProvider = { cloudConfig.baseUrl() },
             tokenProvider = tokenProvider,
+            onTermsOutdated = termsOutdatedSignalling::onTermsOutdated,
         )
     }
 }

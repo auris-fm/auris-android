@@ -25,6 +25,7 @@ import au.com.shiftyjelly.pocketcasts.utils.extensions.isGooglePlayServicesAvail
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.LoginIdentityType
+import com.automattic.eventhorizon.OnboardingFlowType
 import com.automattic.eventhorizon.SetupAccountButtonTappedEvent
 import com.automattic.eventhorizon.SetupAccountButtonType
 import com.automattic.eventhorizon.SsoStartedEvent
@@ -52,8 +53,18 @@ class GoogleSignInButtonViewModel @Inject constructor(
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
 
     companion object {
-        fun showContinueWithGoogleButton(context: Context) = Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID.isNotEmpty() &&
+        fun showContinueWithGoogleButton(context: Context) = isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID) &&
             GoogleApiAvailability.getInstance().isGooglePlayServicesAvailableSuccess(context)
+
+        /**
+         * Whether a Google client ID is configured at all.
+         *
+         * Without one there is nothing to request an ID token for, and the service has no audience
+         * it would accept, so the button must not appear (docs/specs/accounts.md#apps). Split out
+         * from [showContinueWithGoogleButton] so the rule can be tested: the shipped value is a
+         * compile-time constant and cannot be varied in a test.
+         */
+        internal fun isGoogleSignInConfigured(clientId: String?): Boolean = !clientId.isNullOrBlank()
     }
 
     /**
@@ -102,6 +113,7 @@ class GoogleSignInButtonViewModel @Inject constructor(
 
                     signInWithGoogleToken(
                         idToken = googleIdTokenCredential.idToken,
+                        flow = flow,
                         onSuccess = onSuccess,
                         onError = onError,
                     )
@@ -137,13 +149,19 @@ class GoogleSignInButtonViewModel @Inject constructor(
     /**
      * Handle the response from the legacy Google Sign-In intent.
      */
-    fun onGoogleLegacySignInResult(result: ActivityResult, onSuccess: (GoogleSignInState, Subscription?) -> Unit, onError: () -> Unit) {
+    fun onGoogleLegacySignInResult(
+        result: ActivityResult,
+        flow: OnboardingFlow?,
+        onSuccess: (GoogleSignInState, Subscription?) -> Unit,
+        onError: () -> Unit,
+    ) {
         viewModelScope.launch {
             try {
                 val credential = Identity.getSignInClient(context).getSignInCredentialFromIntent(result.data)
                 val idToken = credential.googleIdToken ?: throw Exception("Unable to sign in because no token was returned.")
                 signInWithGoogleToken(
                     idToken = idToken,
+                    flow = flow,
                     onSuccess = onSuccess,
                     onError = onError,
                 )
@@ -160,17 +178,28 @@ class GoogleSignInButtonViewModel @Inject constructor(
 
     private suspend fun signInWithGoogleToken(
         idToken: String,
+        flow: OnboardingFlow?,
         onSuccess: (GoogleSignInState, Subscription?) -> Unit,
         onError: suspend () -> Unit,
-    ) = when (val authResult = syncManager.loginWithGoogle(idToken = idToken, signInSource = SignInSource.UserInitiated.Onboarding)) {
-        is LoginResult.Success -> {
-            podcastManager.refreshPodcastsAfterSignIn()
-            val subscription = subscriptionManager.fetchFreshSubscription()
-            onSuccess(GoogleSignInState(isNewAccount = authResult.result.isNewAccount), subscription)
-        }
+    ) {
+        // The account service, not the Pocket Casts endpoint: this ID token was minted for the
+        // Auris client ID, which is the audience the service checks.
+        val authResult = syncManager.aurisSignInWithGoogle(
+            idToken = idToken,
+            signInSource = SignInSource.UserInitiated.Onboarding,
+            flow = flow?.analyticsValue ?: OnboardingFlowType.Unknown,
+        )
 
-        is LoginResult.Failed -> {
-            onError()
+        when (authResult) {
+            is LoginResult.Success -> {
+                podcastManager.refreshPodcastsAfterSignIn()
+                val subscription = subscriptionManager.fetchFreshSubscription()
+                onSuccess(GoogleSignInState(isNewAccount = authResult.result.isNewAccount), subscription)
+            }
+
+            is LoginResult.Failed -> {
+                onError()
+            }
         }
     }
 }

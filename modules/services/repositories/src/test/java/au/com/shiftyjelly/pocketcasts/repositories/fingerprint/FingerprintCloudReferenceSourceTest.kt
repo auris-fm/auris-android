@@ -30,6 +30,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import uniffi.fingerprint_uniffi.CheckpointMatcher
 
@@ -71,20 +72,14 @@ class FingerprintCloudReferenceSourceTest {
             cloudFetcher = CloudFingerprintReferenceFetcher(alwaysMintToken()),
             cloudReferenceStore = store,
             decodePolicy = mock(FingerprintDecodePolicy::class.java),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            },
             scope = scope,
         )
     }
 
-    private fun alwaysMintToken() = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-        clientProvider = {
-            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(
-                cloud.url("/").toString().trimEnd('/'),
-            )
-        },
-        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-            override fun credential(): String = "session"
-        },
-    )
+    private fun alwaysMintToken() = FakeAurisSession("session").asTokenProvider()
 
     /** Three one-second checkpoints the client accumulates into usable values. */
     private fun compactV3(asString: String = ReferenceFingerprint.AURIS_FORMAT): String {

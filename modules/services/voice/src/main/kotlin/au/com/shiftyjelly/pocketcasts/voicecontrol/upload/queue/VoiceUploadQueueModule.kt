@@ -2,8 +2,9 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 
 import android.content.Context
 import androidx.work.WorkManager
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.servers.di.Raw
 import au.com.shiftyjelly.pocketcasts.servers.di.SyncServiceRetrofit
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -92,9 +93,10 @@ object VoiceUploadQueueModule {
     fun provideUploaderLoop(
         queue: FolderQueue,
         @SyncServiceRetrofit retrofit: dagger.Lazy<retrofit2.Retrofit>,
-        aurisToken: AurisTokenProvider,
+        aurisToken: AurisAccountSessionTokenProvider,
         accountStartup: VoiceSharingAccountStartup,
         savedSharingChoice: SavedSharingChoiceStore,
+        termsAcceptanceGate: TermsAcceptanceGate,
         @Raw rawClient: OkHttpClient,
     ): UploaderLoop {
         // Resolved against the same gateway origin the account routes use, so the endpoint is never
@@ -120,6 +122,9 @@ object VoiceUploadQueueModule {
                 val account = accountStartup.currentAccountName()
                 savedSharingChoice.enrolledChoiceFor(account) != null
             },
+            // Until the updated-terms notice is accepted the queue holds rather than sends;
+            // it also holds rather than deletes, so accepting later loses nothing.
+            termsAccepted = { !termsAcceptanceGate.outdated.value },
         )
 
         val uploader = buildUploader(
@@ -139,6 +144,8 @@ object VoiceUploadQueueModule {
                 runCatching { aurisToken.refreshToken() }
             },
             gate = gate,
+            // The server said terms_outdated before any session did: start the hold now.
+            onTermsOutdated = { termsAcceptanceGate.markOutdated() },
             // Logged through the same buffer that records the queue root's removal, which is
             // known to reach the device log. Timber is planted only in debug builds, so a
             // diagnostic that has to survive a release build cannot depend on it.

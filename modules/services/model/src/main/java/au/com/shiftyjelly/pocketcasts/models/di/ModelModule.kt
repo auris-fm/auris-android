@@ -19,7 +19,6 @@ import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextHistoryDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserCategoryVisitsDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserNotificationsDao
-import au.com.shiftyjelly.pocketcasts.models.entity.AnonymousBumpStat
 import com.squareup.moshi.Moshi
 import dagger.Module
 import dagger.Provides
@@ -35,7 +34,6 @@ object ModelModule {
     @RoomConverters
     fun provideRoomConverters(moshi: Moshi): List<Any> {
         return listOf(
-            AnonymousBumpStat.CustomEventPropsTypeConverter(moshi),
             AlternateEnclosureSourcesConverter(moshi),
         )
     }

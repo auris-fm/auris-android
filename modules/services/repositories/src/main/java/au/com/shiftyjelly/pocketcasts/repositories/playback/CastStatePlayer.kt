@@ -10,7 +10,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
- * A [SimpleBasePlayer] that mirrors the playback state of a [CastPlayer] (Pocket Casts'
+ * A [SimpleBasePlayer] that mirrors the playback state of a [CastPlayer] (Auris'
  * own cast implementation) into Media3's player model.
  *
  * This player is installed into the Media3 session during cast playback so that
@@ -18,8 +18,7 @@ import com.google.common.util.concurrent.ListenableFuture
  * play/pause/buffering state. Metadata is handled separately by
  * [PocketCastsForwardingPlayer.updateMetadata].
  *
- * Transport commands (play, pause, seek, stop) are delegated to [PlaybackManager]
- * via the provided callbacks.
+ * Transport commands (play, pause, seek, stop) are forwarded to the provided callbacks.
  */
 @OptIn(UnstableApi::class)
 internal class CastStatePlayer(

@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,7 +28,7 @@ class PreSendGateTest {
         account: String = "a@example.test",
         publishedAt: Long = now,
     ): Pair<FolderQueue, String> {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         val id = java.util.UUID.randomUUID().toString()
         val metadata = """
             {"schema_version":1,"capture_id":"$id","enrollment_epoch":"$epoch","account":"$account"}
@@ -46,10 +47,12 @@ class PreSendGateTest {
         account: String? = "a@example.test",
         epoch: String? = "epoch-1",
         sharing: Boolean = true,
+        termsAccepted: Boolean = true,
     ) = AccountPreSendGate(
         currentAccount = { account },
         currentEpoch = { epoch },
         sharingEnabled = { sharing },
+        termsAccepted = { termsAccepted },
         now = { now },
     )
 
@@ -64,12 +67,37 @@ class PreSendGateTest {
      * queue now, not at the next sign-in.
      */
     @Test
+    fun `a recording over the audio bound is refused for deletion, not retried`() = runTest {
+        val dir = tmp.newFolder("legacy")
+        val metadata = File(dir, "metadata.json").apply { writeText("{}") }
+        val audio = File(dir, "audio.wav").apply { writeBytes(ByteArray(PlainRecordLimits.MAX_AUDIO_BYTES + 1)) }
+        val legacy = FolderQueue.Recording(
+            captureId = "legacy",
+            folder = dir,
+            metadata = metadata,
+            audio = audio,
+            publishedAtMs = now,
+        )
+
+        var deleted = 0
+        val uploader = RecordingUploader(
+            endpoint = "http://localhost:1",
+            client = okhttp3.OkHttpClient(),
+            authorization = { "token" },
+            deleteRefused = { deleted++ },
+        )
+
+        assertNull("an over-bound recording is not sent", uploader.send(legacy))
+        assertEquals("it is handed to the deletion path on the first pass", 1, deleted)
+    }
+
+    @Test
     fun `sharing switched off stops a queued recording and it is deleted unsent`() = runTest {
         val (q, _) = queueWith()
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(sharing = false), now = { now })
 
         loop.runOnce()
@@ -85,7 +113,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(epoch = "epoch-new"), now = { now })
 
         loop.runOnce()
@@ -101,7 +129,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(account = null), now = { now })
 
         loop.runOnce()
@@ -117,7 +145,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(account = "current@example.test"), now = { now })
 
         loop.runOnce()
@@ -133,7 +161,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(), now = { now })
 
         loop.runOnce()
@@ -155,7 +183,7 @@ class PreSendGateTest {
 
         UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = PreSendGate.OPEN, now = { now }).runOnce()
 
         assertEquals("an expired recording must not be sent", 0, sent)
@@ -172,7 +200,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(), now = { now })
 
         // The audio is gone, so the folder is incomplete and never surfaces as a recording at all.
@@ -186,6 +214,25 @@ class PreSendGateTest {
      * The gate is re-read on every pass, not cached: a recording that was sendable stays sendable,
      * and one that stops being sendable is dropped by the same loop.
      */
+    @Test
+    fun `an account that still owes a terms acceptance holds the recording`() {
+        val (q, _) = queueWith()
+        assertEquals(
+            GateVerdict.Hold("the account has not accepted the current terms"),
+            gate(termsAccepted = false).verdictFor(q.recordings().single()),
+        )
+    }
+
+    @Test
+    fun `sharing off still refuses while the terms hold would only wait`() {
+        val (q, _) = queueWith()
+        assertEquals(
+            "off is off: a held recording must not survive a withdrawn sharing choice",
+            GateVerdict.Refuse("recording sharing is off"),
+            gate(sharing = false, termsAccepted = false).verdictFor(q.recordings().single()),
+        )
+    }
+
     @Test
     fun `the verdict is re-read each pass`() {
         val (q, _) = queueWith()

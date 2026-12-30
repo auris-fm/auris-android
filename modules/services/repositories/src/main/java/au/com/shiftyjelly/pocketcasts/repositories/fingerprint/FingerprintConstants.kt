@@ -56,7 +56,7 @@ object FingerprintConstants {
     const val TAP_CATCH_UP_SECONDS = 12.0
 
     /** Persistent cache schema version. Bump when on-disk shape changes. */
-    const val MAPPING_CACHE_SCHEMA_VERSION = 4
+    const val MAPPING_CACHE_SCHEMA_VERSION = 5
 
     /** Timeout for MediaCodec dequeue operations, in microseconds. */
     const val CODEC_TIMEOUT_US = 10_000L
@@ -79,8 +79,20 @@ object FingerprintConstants {
     /** Timeout for the reference fetch of an on-demand resolve; short because reference files are small. */
     const val ON_DEMAND_FETCH_TIMEOUT_MS = 3_000L
 
-    /** Budget for the cloud reference fingerprint download (cloud-ingestion.md). */
-    const val CLOUD_REFERENCE_FETCH_TIMEOUT_MS = 10_000L
+    /** Budget for the cloud reference fingerprint download (cloud-ingestion.md: clients give up at 150 s). */
+    const val CLOUD_REFERENCE_FETCH_TIMEOUT_MS = 150_000L
+
+    /** Minimum matcher score for a local window to match an Auris reference. */
+    const val REFERENCE_ACCEPTANCE_SCORE = 0.65f
+
+    /** How far from the best match a candidate must lie to count as competition rather than a neighbour. */
+    const val REFERENCE_LEAD_DISTANCE_SECONDS = 2.0f
+
+    /** Minimum score lead over the best distant candidate. */
+    const val REFERENCE_LEAD_GAP = 0.05f
+
+    /** Candidates asked of the matcher: at most five lie within the lead distance, so the sixth is farther. */
+    const val REFERENCE_CANDIDATES = 6
 
     /** Budget for the decode of an on-demand resolve; opening a remote source alone can take seconds. */
     const val ON_DEMAND_DECODE_TIMEOUT_MS = 8_000L

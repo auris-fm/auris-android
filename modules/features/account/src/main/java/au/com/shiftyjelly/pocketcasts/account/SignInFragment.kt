@@ -1,117 +1,110 @@
 package au.com.shiftyjelly.pocketcasts.account
 
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import androidx.core.view.isVisible
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.fragment.app.viewModels
 import androidx.navigation.fragment.findNavController
-import au.com.shiftyjelly.pocketcasts.account.databinding.FragmentSignInBinding
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInError
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInViewModel
-import au.com.shiftyjelly.pocketcasts.ui.extensions.getThemeColor
-import au.com.shiftyjelly.pocketcasts.ui.extensions.getTintedDrawable
-import au.com.shiftyjelly.pocketcasts.utils.extensions.dpToPx
-import au.com.shiftyjelly.pocketcasts.views.extensions.addOnTextChanged
-import au.com.shiftyjelly.pocketcasts.views.extensions.showKeyboard
+import au.com.shiftyjelly.pocketcasts.compose.AppTheme
+import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
+import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import dagger.hilt.android.AndroidEntryPoint
-import au.com.shiftyjelly.pocketcasts.images.R as IR
-import au.com.shiftyjelly.pocketcasts.ui.R as UR
 
 @AndroidEntryPoint
 class SignInFragment : BaseFragment() {
 
     private val viewModel: SignInViewModel by viewModels()
-    private var binding: FragmentSignInBinding? = null
+    private var form by mutableStateOf(SignInForm())
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        binding = FragmentSignInBinding.inflate(inflater, container, false)
-        return binding?.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        binding = null
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = contentWithoutConsumedInsets {
+        AppTheme(theme.activeTheme) {
+            val isCar = Util.isCarUiMode(requireContext())
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val form = form
+            var email by rememberSaveable { mutableStateOf("") }
+            var code by rememberSaveable { mutableStateOf("") }
+            val step by viewModel.step.observeAsState()
+            LaunchedEffect(Unit) {
+                if (email.isNotEmpty()) viewModel.updateEmail(email)
+                if (code.isNotEmpty()) viewModel.updateCode(code)
+            }
+            SignInPage(
+                state = SignInPageState(
+                    isCar = isCar,
+                    isLandscape = isLandscape,
+                    email = email,
+                    code = code,
+                    isCodeStep = step == SignInViewModel.Step.Code,
+                    isEmailValid = !form.isEmailInvalid,
+                    isFormValid = isSignInFormValid(step, form, email, code),
+                    isLoading = form.isLoading,
+                    isProgressVisible = form.isProgressVisible,
+                    errorText = form.errorText,
+                ),
+                onEmailChange = {
+                    email = it
+                    viewModel.updateEmail(it)
+                },
+                onCodeChange = {
+                    code = it
+                    viewModel.updateCode(it)
+                },
+                onSignInClick = {
+                    if (step == SignInViewModel.Step.Code) signIn() else requestCode()
+                },
+                onChangeEmailClick = {
+                    code = ""
+                    viewModel.backToEmail()
+                },
+                onResendClick = {
+                    // A resend mints a new code and invalidates the one already typed.
+                    code = ""
+                    requestCode()
+                },
+            )
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        val binding = binding ?: return
-        val progress = binding.progress
-        val txtEmail = binding.txtEmail
-        val txtPwd = binding.txtPwd
-        val txtError = binding.txtError
-        val btnSignIn = binding.btnSignIn
-        val btnReset = binding.btnReset
-
-        progress.isVisible = false
+        form = SignInForm()
 
         viewModel.clearValues()
 
-        txtEmail.setText(viewModel.email.value)
-        txtEmail.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                txtPwd.requestFocus()
-                return@setOnEditorActionListener true
-            }
-            false
-        }
-
-        txtPwd.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                signIn(viewModel)
-                return@setOnEditorActionListener true
-            }
-            false
-        }
-
-        txtEmail.showKeyboard()
-        txtEmail.addOnTextChanged {
-            viewModel.updateEmail(it)
-        }
-
-        txtPwd.addOnTextChanged {
-            viewModel.updatePassword(it)
-        }
-
         viewModel.signInState.observe(viewLifecycleOwner) {
+            form = applySignInState(form, it)
+
             when (it) {
-                is SignInState.Empty -> {
-                    updateForm(invalidEmail = false, invalidPwd = false, loading = false)
-                }
-
                 is SignInState.Failure -> {
-                    progress.isVisible = false
-
-                    val invalidEmail = it.errors.contains(SignInError.INVALID_EMAIL)
-                    val invalidPwd = it.errors.contains(SignInError.INVALID_PASSWORD)
                     val serverFail = it.errors.contains(SignInError.SERVER)
 
-                    updateForm(invalidEmail, invalidPwd, loading = false)
-
                     if (serverFail) {
-                        val error = it.message ?: "Check your email and password"
-                        txtError.text = error
-                        txtError.isVisible = true
+                        val error = it.message ?: "Check your connection and try again"
+                        form = form.copy(errorText = error)
                         viewModel.clearServerError()
                     }
                 }
 
-                is SignInState.Loading -> {
-                    txtError.text = ""
-                    progress.isVisible = true
+                is SignInState.Empty -> Unit
 
-                    updateForm(invalidEmail = false, invalidPwd = false, loading = true)
-                }
+                is SignInState.Loading -> Unit
 
                 is SignInState.Success -> {
-                    progress.isVisible = false
                     if (findNavController().graph.startDestinationId == R.id.promoCodeFragment) {
                         findNavController().popBackStack(R.id.promoCodeFragment, false)
                     } else {
@@ -120,52 +113,84 @@ class SignInFragment : BaseFragment() {
                 }
             }
         }
-
-        btnSignIn.setOnClickListener {
-            signIn(viewModel)
-        }
-
-        btnReset.setOnClickListener {
-            findNavController().navigate(R.id.action_signInFragment_to_resetPasswordFragment)
-        }
     }
 
-    private fun signIn(viewModel: SignInViewModel) {
-        val binding = binding ?: return
-        binding.progress.isVisible = true
-        UiUtil.hideKeyboard(binding.txtPwd)
+    private fun signIn() {
+        val view = view ?: return
+        form = form.copy(isProgressVisible = true)
+        UiUtil.hideKeyboard(view)
         viewModel.signIn()
+    }
+
+    private fun requestCode() {
+        val view = view ?: return
+        form = form.copy(isProgressVisible = true)
+        UiUtil.hideKeyboard(view)
+        viewModel.requestCode()
     }
 
     override fun onPause() {
         super.onPause()
 
-        val binding = binding ?: return
-        UiUtil.hideKeyboard(binding.root)
+        val view = view ?: return
+        UiUtil.hideKeyboard(view)
     }
 
-    private fun updateForm(invalidEmail: Boolean, invalidPwd: Boolean, loading: Boolean) {
-        val binding = binding ?: return
-
-        val view = binding.root
-        val context = view.context
-
-        val emailColor = context.getThemeColor(UR.attr.primary_interactive_01)
-        val emailDrawable = context.getTintedDrawable(IR.drawable.ic_mail, emailColor)
-        val passwordDrawable = context.getTintedDrawable(IR.drawable.ic_password, emailColor)
-
-        val tickColor = context.getThemeColor(UR.attr.support_02)
-        val tickDrawable = if (!invalidEmail) context.getTintedDrawable(IR.drawable.ic_tick_circle, tickColor) else null
-        val max = 32.dpToPx(context)
-        emailDrawable?.setBounds(0, 0, max, max)
-        passwordDrawable?.setBounds(0, 0, max, max)
-        tickDrawable?.setBounds(0, 0, max, max)
-
-        binding.txtEmail.setCompoundDrawables(emailDrawable, null, tickDrawable, null)
-        binding.txtPwd.setCompoundDrawablesRelative(passwordDrawable, null, null, null)
-
-        val bothMatch = !invalidEmail && !invalidPwd
-        binding.btnSignIn.isEnabled = bothMatch && !loading
-        binding.btnSignIn.alpha = if (bothMatch) 1.0f else 0.2f
+    private fun updateForm(invalidEmail: Boolean, invalidCode: Boolean, loading: Boolean) {
+        form = form.copy(isEmailInvalid = invalidEmail, isCodeInvalid = invalidCode, isLoading = loading)
     }
 }
+
+/**
+ * The sign-in form's fields for each sign-in state, so a state the screen re-visits (Empty after
+ * a sent code) leaves no spinner behind: every terminal state clears the progress indicator.
+ */
+internal fun applySignInState(form: SignInForm, state: SignInState): SignInForm = when (state) {
+    is SignInState.Empty -> form.copy(
+        isEmailInvalid = false,
+        isCodeInvalid = false,
+        isLoading = false,
+        isProgressVisible = false,
+    )
+
+    is SignInState.Failure -> form.copy(
+        isEmailInvalid = state.errors.contains(SignInError.INVALID_EMAIL),
+        isCodeInvalid = state.errors.contains(SignInError.INVALID_CODE),
+        isLoading = false,
+        isProgressVisible = false,
+    )
+
+    is SignInState.Loading -> form.copy(
+        errorText = form.errorText?.let { "" },
+        isEmailInvalid = false,
+        isCodeInvalid = false,
+        isLoading = true,
+        isProgressVisible = true,
+    )
+
+    is SignInState.Success -> form.copy(isProgressVisible = false)
+}
+
+/**
+ * Whether the sign-in form can be submitted: on the code step a full code that is not known to
+ * be wrong; on the email step an email that the user typed and that is not known to be wrong.
+ * An empty field is never valid — the form starts out with no errors, so "not invalid" alone
+ * would let Done start a request with nothing in it.
+ */
+internal fun isSignInFormValid(
+    step: SignInViewModel.Step?,
+    form: SignInForm,
+    email: String,
+    code: String,
+): Boolean = when (step) {
+    SignInViewModel.Step.Code -> !form.isCodeInvalid && code.length == SignInViewModel.CODE_LENGTH
+    else -> !form.isEmailInvalid && email.isNotBlank()
+}
+
+internal data class SignInForm(
+    val isEmailInvalid: Boolean = false,
+    val isCodeInvalid: Boolean = false,
+    val isLoading: Boolean = false,
+    val isProgressVisible: Boolean = false,
+    val errorText: String? = null,
+)

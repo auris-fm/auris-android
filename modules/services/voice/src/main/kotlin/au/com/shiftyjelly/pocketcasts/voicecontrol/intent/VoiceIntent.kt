@@ -95,14 +95,12 @@ sealed interface VoiceIntent {
         data object SubscriptionCount : StatsQuery
         data object UnplayedTotal : StatsQuery
         data object DownloadStats : StatsQuery
-        data object QueueTotal : StatsQuery
         data class NewEpisodes(val timeframe: String? = null) : StatsQuery
         data object TimeSinceLastListen : StatsQuery
     }
 
     data class CloudRoute(
         val request: String,
-        val tier: CloudTier,
         /**
          * The playback snapshot captured when the UTTERANCE STARTED, or null when nothing captured one.
          *
@@ -130,6 +128,15 @@ sealed interface VoiceIntent {
          * that has since been superseded or closed rather than adopting the current one.
          */
         val preparedTurn: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn? = null,
+        /**
+         * PER-SPEECH IDENTITY (one failure per interrupt): the monotonic onset time of the
+         * speech this utterance was captured in, stamped where the VAD fired and frozen by
+         * the engine before recognition, carried to the cloud sink. The settlement gate
+         * compares it against the sink's render time of the failure: speech that started
+         * at or before the render is the late tail and is discarded; speech started after
+         * submits. Null when unknown: the turn is not identifiable as a tail, so it submits.
+         */
+        val speechStartedAtMs: Long? = null,
         /**
          * The LOGICAL request this dispatch belongs to, when it is a retry of one.
          *
@@ -160,8 +167,6 @@ sealed interface VoiceIntent {
     ) : VoiceIntent
 
     enum class CloudRouteOrigin { ModelCall, RoutingFailure }
-
-    enum class CloudTier { Free, Premium, Unknown }
 }
 
 /**

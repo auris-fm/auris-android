@@ -1,0 +1,32 @@
+# Weekly dependency-vulnerability report: counts every OPEN Dependabot alert by severity and
+# fails ONLY when a critical alert is not in .github/dependabot-critical-baseline.txt.
+# Deliberately weekly and report-shaped, never a PR gate: like govulncheck on the server, it
+# fails on news (a new advisory), not on the pull request under review. A critical enters the
+# baseline file only through a merged commit, so every "new critical" red run means a human
+# decides the previous run was answered.
+#
+# Dependabot alerts cover the Gradle dependencies (reported by submit-gradle-dependencies.yml)
+# and the Ruby tooling in Gemfile.lock. Reading them needs `vulnerability-alerts: read` on the
+# workflow token; nothing else uses that permission.
+name: "Dependency vulnerability report"
+
+on:
+  schedule:
+    # Mondays 06:20 UTC, after the Security audit's Monday run, off the hour.
+    - cron: "20 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  vulnerability-alerts: read
+
+jobs:
+  dependency-vuln-report:
+    name: "Dependabot alerts: report, fail on new criticals"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Report open Dependabot alerts (fails on new criticals)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/dependency-vuln-report.sh

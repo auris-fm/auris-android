@@ -19,12 +19,27 @@
     <uses-permission
         android:name="com.google.android.gms.permission.AD_ID"
         tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_AD_ID"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION"
+        tools:node="remove" />
 
     <uses-feature android:name="android.hardware.type.watch" />
+
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
+
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
 
     <application
         android:name=".wear.PocketCastsWearApplication"
         android:allowBackup="true"
+        android:appCategory="audio"
         android:icon="${appIcon}"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -63,17 +78,6 @@
             <intent-filter>
                 <action android:name="au.com.shiftyjelly.pocketcasts.MAIN" />
                 <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="www.pocketcasts.com" />
-                <data android:host="pocketcasts.com" />
             </intent-filter>
         </activity>
 

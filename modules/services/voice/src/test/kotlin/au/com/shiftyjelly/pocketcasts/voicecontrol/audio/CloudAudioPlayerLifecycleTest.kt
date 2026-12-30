@@ -25,13 +25,14 @@ class CloudAudioPlayerLifecycleTest {
     fun `a same codec second turn records new answer audio and starts a fresh playback clock`() = runTest {
         var nowMs = 0L
         val recorder = PlaybackBufferRecorder(FingerprintPcmTap()).apply { monotonicNowMs = { nowMs } }
-        val player = player(recorder)
+        var headFn: ((android.media.AudioTrack) -> Long?)? = null
+        val player = player(recorder, playbackHeadReader = { headFn?.invoke(it) })
+        headFn = { player.trackFramesForTest() }
         try {
             player.setCodec("pcm@16k")
             player.submitFrame(pcm(8_000))
             player.play()
             assertTrue("the instrument must observe the first turn", recorder.snapshot().any { it > 0f })
-            player.readPlaybackHeadFrames = { player.trackFramesForTest() }
             assertEquals(CloudAudioPlayer.Completion.Consumed, player.drainAndAwaitCompletion())
 
             nowMs = 5_000L // The first turn's legitimate acoustic tail has expired.
@@ -93,7 +94,7 @@ class CloudAudioPlayerLifecycleTest {
     @Test
     fun `permanent release stops the live playback and withdraws its route`() {
         val observer = RoutedOutputObserver()
-        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), routedOutputObserver = observer)
+        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), routedOutputObserver = observer, writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD)
         player.writeToSink = { _, _, _, count -> count }
         player.submitFrame(pcm(8_000))
         player.play()
@@ -165,9 +166,14 @@ class CloudAudioPlayerLifecycleTest {
         }
     }
 
-    private fun player(recorder: PlaybackBufferRecorder) = CloudAudioPlayer(
+    private fun player(
+        recorder: PlaybackBufferRecorder,
+        playbackHeadReader: ((android.media.AudioTrack) -> Long?)? = null,
+    ) = CloudAudioPlayer(
         RuntimeEnvironment.getApplication(),
         playbackBufferRecorder = recorder,
+        writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+        playbackHeadReader = playbackHeadReader,
     ).apply {
         writeToSink = { _, _, _, count -> count }
     }

@@ -7,11 +7,11 @@ import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -51,7 +51,7 @@ class CloudRouteGraceLifecycleTest {
                 emit(CloudRouteEvent.Done(0, 0))
             }
         }
-        val owner = async { sink.routeToCloud("question", VoiceIntent.CloudTier.Premium, PlaybackContext(), false, origin, true, admitted = testWireId) }
+        val owner = async { sink.routeToCloud("question", PlaybackContext(), false, origin, true, admitted = testWireId) }
         try {
             entered.await()
             advanceTimeBy(350L)
@@ -80,10 +80,9 @@ class CloudRouteGraceLifecycleTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         signal.onWakeWordDetected()
         val origin = signal.currentGeneration
-        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication())
-        player.writeToSink = { _, _, _, count -> count }
         var head = 0L
-        player.readPlaybackHeadFrames = { head }
+        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD, playbackHeadReader = { head })
+        player.writeToSink = { _, _, _, count -> count }
         val terminal = CompletableDeferred<Unit>()
         val sink = sink(signal, origin, player) {
             flow {
@@ -93,7 +92,7 @@ class CloudRouteGraceLifecycleTest {
                 emit(CloudRouteEvent.Done(0, 0))
             }
         }
-        val owner = async { sink.routeToCloud("question", VoiceIntent.CloudTier.Premium, PlaybackContext(), false, origin, true, admitted = testWireId) }
+        val owner = async { sink.routeToCloud("question", PlaybackContext(), false, origin, true, admitted = testWireId) }
         try {
             terminal.await()
             runCurrent()
@@ -103,7 +102,7 @@ class CloudRouteGraceLifecycleTest {
             val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
             }
-            au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, backgroundScope, signal)
+            au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, backgroundScope)
             runCurrent()
             visibility.value = false
             runCurrent()
@@ -139,6 +138,7 @@ class CloudRouteGraceLifecycleTest {
         val config = mock<au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig>()
         org.mockito.kotlin.whenever(config.baseUrl()).thenReturn("https://cloud.example.com")
         val monitor = mock<PlaybackContextMonitor>()
+        org.mockito.kotlin.whenever(monitor.userSeeks).thenReturn(kotlinx.coroutines.flow.emptyFlow())
         org.mockito.kotlin.whenever(monitor.isHostAudioActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(false))
         // Exercise the actual injected constructor and CloudTurnRoute. A missing token prevents any
         // network call; the hold must nevertheless cover the real, suspended token-provider boundary.
@@ -164,7 +164,7 @@ class CloudRouteGraceLifecycleTest {
             audioPlayer = null,
             gracePeriodSignal = signal,
         )
-        val owner = async { sink.routeToCloud("question", VoiceIntent.CloudTier.Premium, PlaybackContext(), false, origin, true, admitted = testWireId) }
+        val owner = async { sink.routeToCloud("question", PlaybackContext(), false, origin, true, admitted = testWireId) }
         try {
             entered.await()
             advanceTimeBy(350L)
@@ -190,9 +190,8 @@ class CloudRouteGraceLifecycleTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         signal.onWakeWordDetected()
         val origin = signal.currentGeneration
-        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication())
+        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD, playbackHeadReader = { 0L })
         player.writeToSink = { _, _, _, count -> count }
-        player.readPlaybackHeadFrames = { 0L }
         val playing = CompletableDeferred<Unit>()
         val sink = sink(signal, origin, player) {
             flow {
@@ -202,7 +201,7 @@ class CloudRouteGraceLifecycleTest {
                 kotlinx.coroutines.awaitCancellation()
             }
         }
-        val owner = async { sink.routeToCloud("question", VoiceIntent.CloudTier.Premium, PlaybackContext(), false, origin, true, admitted = testWireId) }
+        val owner = async { sink.routeToCloud("question", PlaybackContext(), false, origin, true, admitted = testWireId) }
         try {
             playing.await()
             advanceTimeBy(350L)
@@ -238,7 +237,7 @@ class CloudRouteGraceLifecycleTest {
                 emit(CloudRouteEvent.Done(0, 0))
             }
         }
-        val owner = async { sink.routeToCloud("question", VoiceIntent.CloudTier.Premium, PlaybackContext(), false, origin, true, admitted = testWireId) }
+        val owner = async { sink.routeToCloud("question", PlaybackContext(), false, origin, true, admitted = testWireId) }
         try {
             entered.await()
             signal.onAudioRouteChanged()
@@ -281,11 +280,11 @@ class CloudRouteGraceLifecycleTest {
                 }
             }
         }
-        val first = async { sink.routeToCloud("first", VoiceIntent.CloudTier.Premium, PlaybackContext(), false, origin, true, admitted = testWireId) }
+        val first = async { sink.routeToCloud("first", PlaybackContext(), false, origin, true, admitted = testWireId) }
         var second: kotlinx.coroutines.Deferred<CloudTurnResult>? = null
         try {
             firstEntered.await()
-            second = async { sink.routeToCloud("second", VoiceIntent.CloudTier.Premium, PlaybackContext(), true, origin, false, admitted = testWireId) }
+            second = async { sink.routeToCloud("second", PlaybackContext(), true, origin, false, admitted = testWireId) }
             secondEntered.await()
             first.join()
             assertTrue(first.isCancelled)
@@ -311,6 +310,27 @@ class CloudRouteGraceLifecycleTest {
         player: CloudAudioPlayer? = null,
         route: (CloudRouteTurn) -> Flow<CloudRouteEvent>,
     ) = CloudRouteSink(
+        transportFactory = { _, _, _ ->
+            object : au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport {
+                override fun exchange(frame: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame): Flow<CloudRouteEvent> = flow {
+                    val auth = frame as? au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.Authenticate
+                    val turn = auth?.let {
+                        CloudRouteTurn(
+                            request = it.request,
+                            sourceLanguage = it.sourceLanguage,
+                            context = it.context,
+                            requestId = it.requestId,
+                            capabilities = it.capabilities,
+                            routeHint = it.routeHint,
+                            conversationId = it.conversationId,
+                            conversationMode = it.conversationMode,
+                            capturedOrigin = 0L,
+                        )
+                    }!!
+                    emitAll(route(turn))
+                }
+            }
+        },
         resolveBaseUrl = { "https://cloud.example.com" },
         tokenProvider = object : CloudTokenProviding {
             override suspend fun currentToken(): String = "test-token"
@@ -323,8 +343,10 @@ class CloudRouteGraceLifecycleTest {
         conversationAdmission = CloudConversationAdmission().apply { beginOrigin(origin) },
         cloudPlaybackContextState = CloudPlaybackContextState(),
         analytics = mock(),
-        routeInvoker = route,
         isHostPlaying = { false },
+        currentPlaybackPositionMs = { null },
+        elapsedNowMs = { 0L },
+        onsetClockNowMs = { 0L },
         audioPlayer = player,
         gracePeriodSignal = signal,
     )

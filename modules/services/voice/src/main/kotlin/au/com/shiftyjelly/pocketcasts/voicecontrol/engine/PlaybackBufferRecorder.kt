@@ -47,7 +47,8 @@ import kotlinx.coroutines.flow.onEach
  *
  *  - episode playback, via the existing [FingerprintPcmTap] sink-submission tap (see [start]);
  *  - cloud answer audio, written at its `AudioTrack` submission point (`CloudAudioPlayer`);
- *  - local feedback (earcon/TTS), pending a later increment because neither exposes PCM today.
+ *  - local feedback (earcon/TTS), written from each renderer's accepted-submission path
+ *    (`EarconPlayer`, `AndroidPlatformTtsEngine`).
  *
  * Timestamps stay aligned because every source feeds the same single writer; the correlation only
  * needs a bounded alignment window, so a submission reference is sufficient — it does not need to
@@ -153,7 +154,7 @@ class PlaybackBufferRecorder @Inject constructor(
      * Guards [buffer], [writePos], [filled] and [lastPositionMs].
      *
      * The class doc's "single writer" is true of the SUBMISSION ORDER, not of the thread: the tap
-     * collector runs on Main, [CloudAudioPlayer] writes from the sink's IO coroutine, the route
+     * collector runs on Main, [CloudAudioPlayer] writes from its own writer thread, the route
      * observer retires on Main, and [snapshot] is read from the ASR coroutine. [write] advances one
      * field at a time, so a reader sees a consistent cursor; [retire] is a MULTI-FIELD transition
      * (fill + copy + writePos + filled), so a reader interleaving it can size the window from one
@@ -756,8 +757,19 @@ class PlaybackBufferRecorder @Inject constructor(
             // write breaks the chain -- its samples have no placement and including them would mix
             // unplaced audio into a window that claims a start instant -- so the window begins at
             // the first block of the chain instead.
+            // Walk back from the SELECTED block, not from the newest write: blocks newer than the
+            // rendered one are QUEUED, and starting the walk among them can never join the rendered
+            // block's chain -- the old starting point broke off before reaching the rendered block's
+            // predecessors whenever the rendered block was not the newest.
+            var renderedIndex = -1
+            for (i in blocks.size - 1 downTo 0) {
+                if (blocks.elementAt(i) === rendered) {
+                    renderedIndex = i
+                    break
+                }
+            }
             var startAbs = rendered.startAbsoluteSample
-            for (i in blocks.size - 2 downTo 0) {
+            for (i in renderedIndex - 1 downTo 0) {
                 val prior = blocks.elementAt(i)
                 if (prior.endAbsoluteSample == startAbs) startAbs = prior.startAbsoluteSample else break
             }
@@ -770,18 +782,25 @@ class PlaybackBufferRecorder @Inject constructor(
             val endMs = obsTimeMs - (obsFrame - rendered.endTrackFrame) * 1_000L / trackRateHz
             val startMs = endMs - includedSamples * 1_000L / SAMPLE_RATE
             return PlaybackReference(
-                tailSamples(includedSamples),
+                // The window ENDS at the rendered block's end, which can lag the write head by any
+                // number of queued blocks: copy the retained absolute interval that ends there, not
+                // the newest written samples, or queued audio would stand for rendered progress.
+                retainedSamples(windowStart, includedSamples),
                 SAMPLE_RATE,
                 startMs,
             )
         }
     }
 
-    /** The newest [count] retained samples, in order. Caller holds [lock]. */
-    private fun tailSamples(count: Int): FloatArray {
+    /**
+     * The retained absolute interval of [count] samples STARTING at [fromAbs], in order, wrapping
+     * as needed. Caller holds [lock].
+     */
+    private fun retainedSamples(fromAbs: Long, count: Int): FloatArray {
         val result = FloatArray(count)
+        val offset = (totalWritten - fromAbs).toInt()
         for (i in 0 until count) {
-            val from = ((writePos - count + i) % buffer.size + buffer.size) % buffer.size
+            val from = ((writePos - offset + i) % buffer.size + buffer.size) % buffer.size
             result[i] = buffer[from]
         }
         return result

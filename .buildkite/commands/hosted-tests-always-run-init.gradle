@@ -1,0 +1,16 @@
+// CI-ONLY (passed by hosted-gradle.sh with --init-script): make every test task actually run.
+//
+// A retried job reuses the previous run's checkout, so a test task's outputs are up to date, and
+// with the build cache on, Gradle can also restore them from the cache. Both are fine for a
+// developer iterating locally and wrong here: the JUnit XML these steps judge is then the previous
+// run's work, restored without a single test executing. The no-tests guard reads the XML, so a
+// restored report is indistinguishable from a real one.
+//
+// Declaring the outputs never up to date and never cacheable forces execution, which is what the
+// evidence a CI step certifies has to mean. Laptops never load this script.
+allprojects {
+    tasks.withType(Test).configureEach {
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
+}

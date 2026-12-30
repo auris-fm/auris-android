@@ -1,0 +1,34 @@
+// CI-ONLY (passed by hosted-gradle.sh with --init-script): redirect Maven Central to Google's
+// mirror. The shared Buildkite hosted egress IPs draw 429 Too Many Requests from
+// repo.maven.apache.org under load (nativeruntime-dist-compat killed hosted builds #19-#21);
+// the mirror serves the same artifacts and is exempt from that limit. Repository URLs are
+// rewritten in place, so declaration order and everything else stay as the build defines them.
+// Laptops never load this script.
+// Proof for the queue's memory budget: `--info` does not print the daemon's JVM arguments, so
+// the log had no line showing the -Xmx4g override was live. Print the running JVM's own
+// arguments once per build, at configuration start.
+def jvmInputArgs = java.lang.management.ManagementFactory.runtimeMXBean.inputArguments
+println "--- build JVM input arguments: ${jvmInputArgs.join(' ')}"
+
+def CENTRAL = 'https://repo.maven.apache.org/maven2/'
+def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def redirect = { repos ->
+  repos.each { repo ->
+    if (repo instanceof MavenArtifactRepository) {
+      def u = repo.url?.toString()
+      if (u?.startsWith(CENTRAL)) { repo.url = MIRROR }
+    }
+  }
+}
+
+allprojects { project ->
+  redirect(project.buildscript.repositories)
+  redirect(project.repositories)
+}
+
+settingsEvaluated { settings ->
+  redirect(settings.pluginManagement.repositories)
+  redirect(settings.dependencyResolutionManagement.repositories)
+  redirect(settings.buildscript.repositories)
+}

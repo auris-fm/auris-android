@@ -36,7 +36,7 @@ class GraceCloudTurnHoldTest {
     }
 
     @Test
-    fun `only a live matching origin can acquire a hold`() = runTest {
+    fun `only a live or in-flight-admitted matching origin can acquire a hold`() = runTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         assertNull(signal.holdCloudTurn())
         signal.onWakeWordDetected()
@@ -44,7 +44,31 @@ class GraceCloudTurnHoldTest {
         advanceTimeBy(100L)
         runCurrent()
         assertFalse(signal.isActive.value)
-        assertNull(signal.holdCloudTurn(signal.currentGeneration))
+        // #28 round 2: an EXPIRED window no longer holds — a deadline that fires with nothing in
+        // flight simply closes it ("ends with nothing"). The deferral instead keeps the window
+        // OPEN while an utterance is in recognition, and the hold is admitted because the window
+        // is still live, not because of an expired-window exception.
+        assertNull(
+            "an expired window refuses a hold",
+            signal.holdCloudTurn(signal.currentGeneration),
+        )
+
+        // The in-flight case: a deferred window is still open, so its hold is admitted.
+        val live = GracePeriodSignal(timeoutMs = 100L)
+        live.onWakeWordDetected()
+        live.noteUtteranceInRecognition()
+        advanceTimeBy(150L)
+        runCurrent()
+        assertTrue("the deadline deferred: the window is still open", live.isActive.value)
+        val hold = live.holdCloudTurn(live.currentGeneration)
+        assertTrue("a deferred (still-open) window admits the dispatch's hold", hold != null)
+        live.finishCloudTurn(hold!!)
+        // The utterance settles (recognition over, hold released): the window re-arms and the
+        // next deadline closes it. Without the settle the deferral would re-arm forever.
+        live.noteUtteranceSettled()
+        advanceTimeBy(100L)
+        runCurrent()
+        assertFalse("the re-armed deadline closes the settled window", live.isActive.value)
     }
 
     @Test

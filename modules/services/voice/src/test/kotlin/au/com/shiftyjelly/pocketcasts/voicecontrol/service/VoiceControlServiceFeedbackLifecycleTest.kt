@@ -24,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
@@ -65,7 +66,7 @@ class VoiceControlServiceFeedbackLifecycleTest {
         }
     }
 
-    private suspend fun service(renderer: AudioFeedbackRenderer, reply: String): VoiceControlService = spy(VoiceControlService()).apply {
+    private suspend fun service(renderer: AudioFeedbackRenderer, reply: String): VoiceControlService = spy(VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }).apply {
         audioFeedbackRenderer = renderer
         playbackBufferRecorder = mock<PlaybackBufferRecorder>()
         routeAcquisition = mock<RouteAcquisition>()
@@ -73,9 +74,7 @@ class VoiceControlServiceFeedbackLifecycleTest {
         gracePeriodSignal = GracePeriodSignal()
         notificationManager = mock<VoiceControlNotificationManager>()
         voiceControlServiceController = mock<VoiceControlServiceController>()
-        voicePlaybackIntentExecutor = mock<VoicePlaybackIntentExecutor>().also { executor ->
-            whenever(executor.execute(any(), any())).thenReturn(VoiceResponse.Combined(EarconId.SUCCESS, reply))
-        }
+        voicePlaybackIntentExecutor = StubVoiceExecutor { _, _, _ -> VoiceResponse.Combined(EarconId.SUCCESS, reply, "en") }
         // OS transport is outside this boundary test; the actual service teardown runs unchanged.
         doNothing().whenever(this).stopForeground(Service.STOP_FOREGROUND_REMOVE)
         doNothing().whenever(this).stopSelf()

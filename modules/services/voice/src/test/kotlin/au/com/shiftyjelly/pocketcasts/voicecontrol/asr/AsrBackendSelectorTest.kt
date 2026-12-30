@@ -19,18 +19,33 @@ class AsrBackendSelectorTest {
         override fun get(): T = value
     }
 
-    private fun buildSelector(locale: Locale = locale("en")): AsrBackendSelector = AsrBackendSelector(
+    private fun buildSelector(
+        locale: Locale = locale("en"),
+        languageOverride: String = "",
+    ): AsrBackendSelector = AsrBackendSelector(
         senseVoiceBackend = lazyOf(senseVoiceBackend),
         canaryFlashBackend = lazyOf(canaryFlashBackend),
-        currentLocale = { locale },
+        voiceLanguage = VoiceLanguage(currentLocale = { locale }, languageOverride = { languageOverride }),
     )
+
+    @Test
+    fun `the intro offer's language override wins over the OS locale`() {
+        // Italian phone, Japanese chosen in the offer: the Japanese-capable backend.
+        assertSame(senseVoiceBackend, buildSelector(locale = locale("it"), languageOverride = "ja").select())
+        // Italian phone, no override: unsupported, no backend.
+        assertNull(buildSelector(locale = locale("it")).select())
+        // Override must be a supported language to take effect.
+        assertNull(buildSelector(locale = locale("it"), languageOverride = "pt").select())
+    }
 
     private fun locale(tag: String): Locale = Locale.forLanguageTag(tag)
 
     @Before
     fun setUp() {
         senseVoiceBackend = SenseVoiceBackend()
-        canaryFlashBackend = CanaryFlashBackend(currentLocale = { Locale.getDefault() })
+        canaryFlashBackend = CanaryFlashBackend(
+            voiceLanguage = VoiceLanguage(currentLocale = { Locale.getDefault() }, languageOverride = { "" }),
+        )
         selector = buildSelector()
     }
 
@@ -62,7 +77,7 @@ class AsrBackendSelectorTest {
     }
 
     @Test
-    fun `unsupported locale returns null without selecting Whisper`() {
+    fun `unsupported locale returns null`() {
         for (lang in listOf("ar", "ru", "pt")) {
             selector = buildSelector(locale(lang))
             assertNull("Locale $lang should surface unsupported", selector.select())
@@ -70,14 +85,14 @@ class AsrBackendSelectorTest {
     }
 
     @Test
-    fun `product matrix never selects WhisperCppBackend`() {
+    fun `product matrix selects only product backends`() {
         for (lang in listOf("en", "zh", "de", "ar", "ru")) {
             selector = buildSelector(locale(lang))
             val backend = selector.select()
             if (backend != null) {
                 assertTrue(
-                    "Locale $lang must not select Whisper",
-                    backend !is WhisperCppBackend,
+                    "Locale $lang selected a non-product backend",
+                    backend is SenseVoiceBackend || backend is CanaryFlashBackend,
                 )
             }
         }
@@ -96,7 +111,7 @@ class AsrBackendSelectorTest {
     }
 
     @Test
-    fun `manual override to whisper-cpp is rejected`() {
+    fun `manual override to an unknown backend is rejected`() {
         selector.manualOverride = "whisper-cpp"
         assertThrows("Unknown backend override", IllegalStateException::class.java) {
             selector.select()

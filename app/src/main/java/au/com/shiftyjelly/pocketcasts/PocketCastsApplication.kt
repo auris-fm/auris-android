@@ -4,12 +4,14 @@ import android.app.Application
 import android.os.Environment
 import android.os.StrictMode
 import androidx.hilt.work.HiltWorkerFactory
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.work.Configuration
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.crashlogging.InitializeRemoteLogging
 import au.com.shiftyjelly.pocketcasts.discover.worker.CuratedPodcastsSyncWorker
+import au.com.shiftyjelly.pocketcasts.endofyear.playback2026.Playback2026
 import au.com.shiftyjelly.pocketcasts.engage.EngageSdkBridge
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextDao
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
@@ -17,7 +19,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewExceptionHandler
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudPrefetchObserver
+import au.com.shiftyjelly.pocketcasts.repositories.di.ProcessLifecycle
 import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadStatusObserver
+import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSync
 import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
 import au.com.shiftyjelly.pocketcasts.repositories.file.StorageOptions
@@ -37,9 +41,9 @@ import au.com.shiftyjelly.pocketcasts.repositories.stats.PlaybackStatsSyncWorker
 import au.com.shiftyjelly.pocketcasts.repositories.support.DatabaseExportHelper
 import au.com.shiftyjelly.pocketcasts.repositories.user.StatsManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
+import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.shared.AppLifecycleObserver
 import au.com.shiftyjelly.pocketcasts.shared.DownloadStatisticsReporter
-import au.com.shiftyjelly.pocketcasts.ui.helper.AppIcon
 import au.com.shiftyjelly.pocketcasts.utils.ChainedExceptionHandler
 import au.com.shiftyjelly.pocketcasts.utils.TimberDebugTree
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
@@ -55,6 +59,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.google.firebase.FirebaseApp
 import com.squareup.moshi.Moshi
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import java.io.File
 import java.util.concurrent.Executors
@@ -106,13 +111,22 @@ class PocketCastsApplication :
 
     @Inject lateinit var userEpisodeManager: UserEpisodeManager
 
-    @Inject lateinit var appIcon: AppIcon
+    @Inject lateinit var modelDownloadLauncher: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadLauncher
+
+    @Inject lateinit var guidedTryStartup: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStartup
+
+    @Inject @ProcessLifecycle
+    lateinit var processLifecycleOwner: LifecycleOwner
 
     @Inject lateinit var coilImageLoader: ImageLoader
 
     @Inject lateinit var userManager: UserManager
 
     @Inject lateinit var defaultPlaylistsInitializer: DefaultPlaylistsInitializer
+
+    @Inject lateinit var voiceSharingAccountStartup: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingAccountStartup
+
+    @Inject lateinit var voiceCollectionStartup: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionStartup
 
     @Inject lateinit var analyticsController: AnalyticsController
 
@@ -133,8 +147,6 @@ class PocketCastsApplication :
 
     @Inject lateinit var engageSdkBridge: EngageSdkBridge
 
-    @Inject lateinit var experimentProvider: ExperimentProvider
-
     @Inject lateinit var endOfYearSync: EndOfYearSync
 
     @Inject lateinit var notificationManager: NotificationManager
@@ -154,6 +166,8 @@ class PocketCastsApplication :
     @Inject lateinit var liveConditionMonitor: LiveConditionMonitor
 
     @Inject lateinit var voiceControlGate: VoiceControlGate
+
+    @Inject lateinit var whatsNewManager: Lazy<WhatsNewManager>
 
     override fun onCreate() {
         if (BuildConfig.DEBUG) {
@@ -183,6 +197,21 @@ class PocketCastsApplication :
         setupAnalytics()
 
         setupApp()
+        // First-launch model download (Onboarding): starts before any UI, independent of
+        // the microphone permission and of the voice service.
+        modelDownloadLauncher.onAppStarted()
+        // Guided first try (Onboarding): watch for the models finishing in the
+        // background to offer the try by notification.
+        guidedTryStartup.start()
+        processLifecycleOwner.lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    // A user-initiated download job can only be scheduled while visible; the
+                    // first visible moment schedules (or retries a refused schedule).
+                    modelDownloadLauncher.onAppForegrounded()
+                }
+            },
+        )
         cleanupDatabaseExportFileIfExists()
     }
 
@@ -190,7 +219,6 @@ class PocketCastsApplication :
         analyticsController.clearAllData()
         analyticsController.refreshMetadata()
         downloadStatisticsReporter.setup()
-        experimentProvider.initialize()
     }
 
     private fun setupCrashLogging() {
@@ -212,6 +240,8 @@ class PocketCastsApplication :
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
+            // Since WorkManager 2.10 CoroutineWorkers default to the executor below, where downloads starve them
+            .setWorkerCoroutineContext(Dispatchers.IO)
             .setExecutor(Executors.newFixedThreadPool(3))
             .setJobSchedulerJobIdRange(1000, 20000)
             .build()
@@ -233,12 +263,32 @@ class PocketCastsApplication :
         voiceControlServiceController.startMonitoring(voiceControlGate)
     }
 
+    private fun refreshWhatsNewWhenForegrounded() {
+        processLifecycleOwner.lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    applicationScope.launch {
+                        try {
+                            whatsNewManager.get().refreshIfNeeded()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, e, "Failed to refresh the What's New catalog")
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     private fun setupApp() {
         LogBuffer.i("Application", "App started. ${settings.getVersion()} (${settings.getVersionCode()})")
 
         applicationScope.launch {
             try {
                 defaultPlaylistsInitializer.initialize()
+                voiceSharingAccountStartup.initializeOnAppStart()
+                voiceCollectionStartup.initializeOnAppStart()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -247,7 +297,7 @@ class PocketCastsApplication :
         }
 
         runBlocking {
-            appIcon.enableSelectedAlias(appIcon.activeAppIcon)
+            refreshWhatsNewWhenForegrounded()
 
             notificationHelper.setupNotificationChannels()
             notificationManager.setupOnboardingNotifications()
@@ -315,6 +365,10 @@ class PocketCastsApplication :
                     Timber.e(e, "Unable to create opml folder.")
                 }
 
+                if (settings.getMigratedVersionCode() == 0) {
+                    applicationScope.launch { whatsNewManager.get().startFeed() }
+                }
+
                 VersionMigrationsWorker.performMigrations(
                     context = this@PocketCastsApplication,
                     settings = settings,
@@ -345,7 +399,8 @@ class PocketCastsApplication :
         keepPlayerWidgetsUpdated()
 
         if (FeatureFlag.isEnabled(Feature.SYNC_EOY_DATA_ON_STARTUP)) {
-            applicationScope.launch { endOfYearSync.sync() }
+            val year = if (FeatureFlag.isEnabled(Feature.PLAYBACK_2026)) Playback2026.YEAR else EndOfYearManager.YEAR_TO_SYNC
+            applicationScope.launch { endOfYearSync.sync(year) }
         }
 
         PlaybackStatsSyncWorker.scheduleOneTimeWork(this)

@@ -3,14 +3,11 @@ package au.com.shiftyjelly.pocketcasts.preferences.gateway
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 
 /**
- * Resolves Pocket Casts-compatible API base URLs for gateway cutover.
+ * Resolves the base URLs the app talks to.
  *
- * When [isCutoverActive], [serverApiUrl] points at the gateway (plain host swap;
- * upstream-shaped paths). Other Pocket Casts hosts stay on direct upstream until
- * the gateway can multi-host proxy — collapsing static/refresh/search onto
- * api.pocketcasts.com yields 401s that never happen on the real hosts. Kill
- * switch / empty gateway URL restores direct API upstream too. Auris cloud
- * routes still use [configuredGatewayUrl] via CloudConfig.
+ * No Pocket Casts host is routed through the gateway. [configuredGatewayUrl] and
+ * [isCutoverActive] remain because Auris cloud routes (`/api/v1/...`) resolve through
+ * them via CloudConfig.
  */
 interface GatewayUrlProvider {
     /** Gateway URL from SharedPreferences override or build default (may be blank). */

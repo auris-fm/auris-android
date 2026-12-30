@@ -161,15 +161,16 @@ object ToolSchema {
             "description": "Basic playback controls: pause, resume, skip forward or backward, seek to a position, play next episode.",
             "parameters": {
               "action": {"type": "string", "enum": ["pause", "resume", "seek_relative", "seek_to", "next_episode"]},
-              "delta_seconds": {"type": "integer", "description": "Signed seek delta. Use with seek_relative; positive=forward, negative=backward. Omit when the utterance has no explicit duration — SlotRepair fills a signed ±30s default from forward/back wording."},
-              "position_seconds": {"type": "integer", "description": "Non-negative absolute episode position in seconds from the beginning. Use with seek_to; 0 means the beginning."}
+              "delta_seconds": {"type": "integer", "description": "Signed seek delta. Use with seek_relative; positive=forward, negative=backward. Omit when the utterance states no amount — a stated direction is carried as the `direction` param and never re-derived into a default delta (SlotExtractor)."},
+              "direction": {"type": "string", "enum": ["forward", "backward"], "description": "Seek direction for seek_relative when the request states a direction but no amount; the app's default interval in that direction then applies. When delta_seconds is present and non-zero its sign carries the direction."},
+              "position_seconds": {"type": "integer", "description": "Signed absolute episode position in seconds; negative values are offsets back from the episode end."}
             }
           },
           {
             "name": "effects",
             "description": "Playback effects: speed, trim silence, volume boost.",
             "parameters": {
-              "action": {"type": "string", "enum": ["set_speed", "adjust_speed", "set_trim_mode", "set_volume_boost", "query_effects"]},
+              "action": {"type": "string", "enum": ["set_speed", "adjust_speed", "set_trim_mode", "set_volume_boost", "query"]},
               "speed": {"type": "number", "description": "Playback speed (0.5-5.0)."},
               "delta": {"type": "number", "description": "Speed delta. Positive = faster, negative = slower."},
               "mode": {"type": "string", "enum": ["off", "low", "medium", "high"], "description": "Trim silence mode."},
@@ -232,7 +233,7 @@ object ToolSchema {
             "name": "stats_query",
             "description": "Query listening statistics.",
             "parameters": {
-              "action": {"type": "string", "enum": ["listening_time", "top_podcasts", "episodes_finished", "listening_streak", "subscription_count", "unplayed_total", "download_stats", "queue_total", "new_episodes", "time_since_last_listen"]},
+              "action": {"type": "string", "enum": ["listening_time", "top_podcasts", "episodes_finished", "listening_streak", "subscription_count", "unplayed_total", "download_stats", "new_episodes", "time_since_last_listen"]},
               "period": {"type": "string", "description": "Time period."},
               "timeframe": {"type": "string", "description": "Time window."}
             }
@@ -242,8 +243,7 @@ object ToolSchema {
             "description": "Route cross-podcast, cross-episode, web-backed, or cloud-enhanced assistant requests to the cloud assistant. Use when the request is broader than current episode local playback, metadata, queue, chapter, bookmark, or transcript tools. Preserve the full user request; do not locally decompose it into local actions.",
             "parameters": {
               "action": {"type": "string", "enum": ["route"]},
-              "request": {"type": "string", "description": "The complete user utterance or resolved multi-turn request to send to cloud."},
-              "tier": {"type": "string", "enum": ["free", "premium", "unknown"], "description": "Lowest cloud tier that appears to cover the request. Use unknown when tier cannot be determined locally."}
+              "request": {"type": "string", "description": "The complete user utterance or resolved multi-turn request to send to cloud."}
             }
           },
           {

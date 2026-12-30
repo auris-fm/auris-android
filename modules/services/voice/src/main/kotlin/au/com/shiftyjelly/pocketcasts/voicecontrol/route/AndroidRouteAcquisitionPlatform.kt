@@ -56,13 +56,10 @@ class AndroidRouteAcquisitionPlatform(
         audioManager.clearCommunicationDevice()
     }
 
-    override fun audioMode(): Int = audioManager.mode
-
-    override fun setAudioMode(mode: Int) {
-        audioManager.mode = mode
-    }
-
     override fun deviceType(deviceId: Int): Int? = allDevices().firstOrNull { it.id == deviceId }?.type
+
+    override fun hasUsbOutput(): Boolean = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+        .any { it.type.isUsbHeadsetOutput() }
 
     override fun openInputStream(): Int {
         val deviceId = microphoneCapture.openStreamForAcquisition()
@@ -72,14 +69,16 @@ class AndroidRouteAcquisitionPlatform(
 
     override fun startInputStream(): Boolean = microphoneCapture.startAcquiredStream()
 
-    override fun closeInputStream() {
-        microphoneCapture.closeAcquiredStream()
+    override fun openStreamGeneration(): Long? = microphoneCapture.openStreamGeneration
+
+    override fun closeInputStream(generation: Long?) {
+        microphoneCapture.closeAcquiredStream(generation)
     }
 
     private fun communicationDevice(deviceId: Int): AudioDeviceInfo? = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id == deviceId }
         ?: allDevices().firstOrNull { it.id == deviceId }
 
-    private fun allDevices(): Array<AudioDeviceInfo> = audioManager.getDevices(AudioManager.GET_DEVICES_ALL)
+    private fun allDevices(): Array<AudioDeviceInfo> = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS or AudioManager.GET_DEVICES_OUTPUTS)
 }
 
 /** A minimal device projection so candidate selection can be unit tested without Android. */

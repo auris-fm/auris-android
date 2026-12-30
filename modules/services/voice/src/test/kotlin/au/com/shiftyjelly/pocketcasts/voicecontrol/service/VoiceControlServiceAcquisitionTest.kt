@@ -84,17 +84,17 @@ class VoiceControlServiceAcquisitionTest {
 
         override fun clearCommunicationDevice() = Unit
 
-        override fun audioMode() = AudioManager.MODE_NORMAL
-
-        override fun setAudioMode(mode: Int) = Unit
-
         override fun deviceType(deviceId: Int): Int? = null
+
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream() = -1
 
         override fun startInputStream() = false
 
-        override fun closeInputStream() = Unit
+        override fun openStreamGeneration(): Long? = null
+
+        override fun closeInputStream(generation: Long?) = Unit
     }
 
     @Test
@@ -111,7 +111,7 @@ class VoiceControlServiceAcquisitionTest {
         )
 
         val platform = RecordingPlatform()
-        val service = VoiceControlService().apply {
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             gate = VoiceControlGate(rules = emptyList(), scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
             audioRouteMonitor = monitor
             routeAcquisition = RouteAcquisition(platform, timeoutMs = 500, pollIntervalMs = 10)
@@ -133,7 +133,7 @@ class VoiceControlServiceAcquisitionTest {
         setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
         val monitor = AndroidAudioRouteMonitor(context, GracePeriodSignal())
         val platform = RecordingPlatform()
-        val service = VoiceControlService().apply {
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             gate = VoiceControlGate(rules = emptyList(), scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
             audioRouteMonitor = monitor
             routeAcquisition = RouteAcquisition(platform, timeoutMs = 500, pollIntervalMs = 10)

@@ -22,6 +22,13 @@ android {
         minSdk = 35
     }
     namespace = "au.com.shiftyjelly.pocketcasts.voicecontrol"
+    testOptions {
+        unitTests {
+            // Needed ONLY by RealServiceLifecycleControlTest, which builds the production Service and
+            // therefore needs the real manifest and resources.
+            isIncludeAndroidResources = true
+        }
+    }
     buildFeatures {
         buildConfig = true
         prefab = true
@@ -36,6 +43,15 @@ android {
                     "-DANDROID_STL=c++_shared",
                     "-DANDROID_LD_FLAGS=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384",
                 )
+                // Pre-populated native dependency trees, when the caller prepared them. Without
+                // these, CMake clones llama.cpp and oboe once per ABI at configure time; with them
+                // every ABI shares one tree per pin and clones nothing. Set by the release step
+                // through .buildkite/scripts/native-deps.sh; absent for a plain local build, which
+                // then fetches as before.
+                System.getenv("AURIS_NATIVE_CMAKE_ARGS")
+                    ?.split(" ")
+                    ?.filter { it.isNotBlank() }
+                    ?.let { arguments += it }
             }
         }
         ndk {
@@ -61,13 +77,21 @@ dependencies {
     implementation(libs.coroutines.rx2)
     // onnxruntime .so provided by sherpa-onnx JNI libs in jniLibs/; headers are bundled in src/main/cpp/
     implementation(libs.timber)
+    // Platform deferred-transfer scheduling for the upload drain (spec: reuse existing scheduler).
+    implementation(libs.work.runtime)
+    implementation(libs.hilt.work)
     implementation(libs.mlkit.translate)
 
+    implementation(libs.moshi)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.config)
     implementation(projects.modules.services.analytics)
     implementation(projects.modules.services.coroutines)
     implementation(projects.modules.services.localization)
     implementation(projects.modules.services.preferences)
+    implementation(projects.modules.services.images)
     implementation(projects.modules.services.repositories)
+    implementation(projects.modules.services.servers)
     implementation(projects.modules.services.utils)
 
     implementation(platform(libs.compose.bom))
@@ -82,8 +106,16 @@ dependencies {
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.robolectric)
+    testImplementation(libs.dagger.hilt.android.testing)
+    kspTest(libs.dagger.hilt.compiler)
+    testImplementation(libs.work.test)
+    // Plain-JVM org.json implementation so unit tests exercise real JSON parsing (the
+    // android.jar org.json classes throw 'not mocked' without Robolectric).
+    testImplementation("org.json:json:20240303")
+    testImplementation(libs.okHttp.mockwebserver)
     testImplementation(libs.turbine)
     testImplementation(projects.modules.services.sharedtest)
+    testImplementation(libs.coil)
 }
 
 // Ensure Gradle tracks native source file changes for build-cache invalidation.

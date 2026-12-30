@@ -10,7 +10,16 @@ import kotlinx.coroutines.withContext
 /**
  * Manages audio focus with local media player.
  */
-abstract class LocalPlayer(override val onPlayerEvent: (Player, PlayerEvent) -> Unit) : Player {
+abstract class LocalPlayer(
+    override val onPlayerEvent: (Player, PlayerEvent) -> Unit,
+    /**
+     * The volume the player (re)starts at. playIfAllowed resets the player's volume on every
+     * start; the constant NORMAL is only right when no duck cause is held, so the owner injects
+     * the source — the arbiter's current effective volume — instead of playIfAllowed writing a
+     * constant and being corrected afterwards.
+     */
+    private val startVolume: () -> Float = { LocalPlayer.VOLUME_NORMAL },
+) : Player {
 
     companion object {
         // The volume we set the media player to seekToTimeMswhen we lose audio focus, but are allowed to reduce the volume instead of stopping playback.
@@ -110,7 +119,7 @@ abstract class LocalPlayer(override val onPlayerEvent: (Player, PlayerEvent) -> 
     }
 
     private suspend fun playIfAllowed() {
-        setVolume(VOLUME_NORMAL)
+        setVolume(startVolume())
 
         // already playing?
         if (isPlaying()) {

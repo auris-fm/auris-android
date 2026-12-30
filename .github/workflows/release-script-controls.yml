@@ -1,0 +1,186 @@
+name: "Release script controls"
+
+# The trigger and keystore-decode controls must gate PRs too: a PR that breaks
+# them should fail before merge, not only on the next main push.
+#
+# On a pull request the workflow only runs when a file it guards has changed.
+
+on:
+  pull_request:
+    paths:
+      # The hosted pipeline itself is guarded by these controls; a YAML-only edit must run them.
+      - ".buildkite/**"
+      # The controls live beside the workflows they guard, so a change to either
+      # has to run this job.
+      - ".github/scripts/**"
+      # The pre-commit hook is guarded by a control beside the others, and it lives outside
+      # both guarded directories, so a change to it has to run this job.
+      - "scripts/git-hooks/**"
+      - ".github/workflows/**"
+      # The lane's secret delivery (dependencies.gradle.kts) and the file the
+      # caps step appends at runtime (gradle.properties) both carry
+      # release-lane behavior the controls assert.
+      - "dependencies.gradle.kts"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+      # Any Gradle script can carry release-lane behavior the controls assert
+      # (the Sentry warning guard lives in app/automotive/wear), so a
+      # Gradle-script-only change has to run them too.
+      - "**/build.gradle.kts"
+      # The seed control derives its coordinate from these two pins, so a bump has to run it.
+      - "gradle/libs.versions.toml"
+      - "modules/services/voice/src/test/resources/robolectric.properties"
+      # The Play-API control reads its pin from the lock, so a gem bump must run
+      # it: otherwise a renamed or removed API is first discovered after merge.
+      - "Gemfile"
+      - "Gemfile.lock"
+      # The native control reads the pins and the cmake wiring from these two files.
+      - "modules/services/voice/src/main/cpp/CMakeLists.txt"
+      - "modules/services/voice/build.gradle.kts"
+
+jobs:
+  controls:
+    name: "Trigger + keystore controls"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The path filter above decided which controls this run needs; everything here
+      # just runs them.
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Trigger control
+        run: bash .buildkite/scripts/trigger-release.test.sh
+
+      - name: Test SDK list derivation control
+        run: bash .buildkite/scripts/derive-test-sdk-list.test.sh
+
+      - name: Keystore-decode control
+        run: bash .buildkite/scripts/keystore-decode.test.sh
+
+      # A staging build must be signed with the staging key, and asking for one
+      # without the key must fail instead of producing an APK Android refuses to
+      # install over the staging app (an uninstall there wipes the user's data).
+      - name: Staging signing control
+        run: bash .buildkite/scripts/staging-signing.test.sh
+
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Robolectric cache control
+        run: bash .github/scripts/robolectric-cache.test.sh
+
+      # The guard is wired into the hosted test steps, so a pipeline change
+      # that drops it must be caught here.
+      - name: Tests-ran guard control
+        run: bash .buildkite/scripts/assert-tests-ran.test.sh
+
+      # BK 577: the seed wrote to ROBOLECTRIC_M2_DIR and Robolectric read $HOME/.m2, so it saw
+      # an empty repository and fell back to a download that failed. This runs the link logic
+      # out of the real seed script.
+      - name: Robolectric home-link control
+        run: bash .buildkite/scripts/robolectric-home-link.test.sh
+
+      - name: Lint gate control
+        run: bash .github/scripts/lint-gate.test.sh
+
+      - name: R2 publish control
+        run: bash .buildkite/scripts/r2-publish.test.sh
+
+      - name: Play APK verification control
+        run: bash .buildkite/scripts/verify-play-apk.test.sh
+
+      - name: Release gate wiring control
+        run: ruby .buildkite/scripts/release-gates.test.rb
+
+      - name: Release interpreter control
+        run: bash .buildkite/scripts/release-interpreter.test.sh
+
+      - name: Gem install visibility control
+        run: bash .buildkite/scripts/bundle-install-visibility.test.sh
+
+      - name: AAB handoff control
+        run: bash .buildkite/scripts/aab-handoff.test.sh
+
+      - name: Claude model configuration control
+        run: bash .github/scripts/claude-model-config.test.sh
+
+      - name: Claude review summary control
+        run: bash .github/scripts/claude-review-summary.test.sh
+
+      - name: Native dependency control
+        run: bash .buildkite/scripts/native-deps.test.sh
+
+      - name: Sentry upload proof gate control
+        run: bash .buildkite/scripts/sentry-upload-proof.test.sh
+
+      - name: Release JVM caps control
+        run: bash .buildkite/scripts/release-jvm-caps.test.sh
+
+      - name: Release signing path control
+        run: bash .buildkite/scripts/release-signing-path.test.sh
+
+      - name: Staging variant artifact control
+        run: bash .buildkite/scripts/release-variant-check.test.sh
+
+      - name: Release source-set compile control
+        run: bash .buildkite/commands/hosted-release-compiles.test.sh
+
+      - name: Debug log release guard control
+        run: bash .buildkite/scripts/debuglog-release-guard.test.sh
+
+      - name: Sentry contract control
+        run: bash .buildkite/scripts/release-sentry-contract.test.sh
+
+      - name: Dependency vulnerability report control
+        run: bash .github/scripts/dependency-vuln-report.test.sh
+
+      # No Gradle step here on purpose: the seed control exercises the cold-runner path itself, with
+      # an empty Gradle home, so it proves the script fetches what it needs rather than assuming a
+      # prior build supplied it.
+      - name: Robolectric seed control
+        run: bash .github/scripts/robolectric-seed.test.sh
+
+      # Runs no Gradle and needs no checkout beyond the hook itself: the control supplies a
+      # fake ./gradlew and asserts what the hook asks for and what it does with the answer.
+      - name: Pre-commit hook control
+        run: bash .github/scripts/git-hooks.test.sh
+
+      # The checker itself is guarded like any other control script: it must still accept a
+      # purely formatting change and still reject a behaviour edit. It is NOT run over the PR's
+      # own diff -- most guarded PRs contain real Kotlin changes, and demanding those be
+      # formatting-only would fail every one of them. Reformatting PRs run it locally against
+      # their base before committing; this proves the tool they used still works.
+      - name: Spotless formatting-equivalence checker controls
+        run: bash .github/scripts/spotless-formatting-equivalence.test.sh
+
+  play-api-surface:
+    name: "Play API surface (real gem)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Checks the fetcher's Play API names against the real gem classes, so a
+      # renamed method or changed property fails here rather than at the first
+      # upload. Install JUST that gem at the locked version -- a full
+      # `bundle install` pulls fastlane and takes minutes, and this control needs
+      # one gem, not the release toolchain.
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
+        with:
+          ruby-version: "3.4"
+      # Install the version Gemfile.lock pins, read from the lock itself: a
+      # hardcoded literal here would drift on a lockfile bump and certify a gem
+      # nobody ships. The control also asserts loaded == pinned.
+      - name: "Install the locked Play API gem"
+        run: |
+          PIN="$(sed -n 's/^    google-apis-androidpublisher_v3 (\([0-9.]*\))/\1/p' Gemfile.lock | head -1)"
+          [ -n "$PIN" ] || { echo "FAIL: no google-apis-androidpublisher_v3 pin in Gemfile.lock" >&2; exit 1; }
+          echo "Installing pinned version $PIN"
+          gem install google-apis-androidpublisher_v3 -v "$PIN" --no-document
+      - run: ruby .buildkite/scripts/fetch-play-apk-api.test.rb
+      # Same gem, so the retry control rides this job: it drives the fetcher's
+      # retry flow with fakes but needs the REAL gem for the error classes.
+      - run: ruby .buildkite/scripts/fetch-play-apk-retry.test.rb

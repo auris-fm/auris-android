@@ -93,4 +93,20 @@ class CloudRouteEventsTest {
         val event = CloudRouteEvents.decode("")
         assertEquals(null, event)
     }
+
+    @Test
+    fun `typeOf maps known discriminators verbatim`() {
+        assertEquals("action", CloudRouteEvents.typeOf("""{"type":"action","tool":"playback"}"""))
+        assertEquals("done", CloudRouteEvents.typeOf("""{"type":"done","outcome":"completed"}"""))
+    }
+
+    @Test
+    fun `typeOf collapses an unknown discriminator to the fixed marker`() {
+        // A failed decode may still name the frame's kind, but the persisted log
+        // must never carry arbitrary frame text: a hostile or unknown type value
+        // collapses to the marker, byte for byte.
+        val hostile = """{"type":"seek\u0000to\u00e9villain"}"""
+        assertEquals("unrecognized", CloudRouteEvents.typeOf(hostile))
+        assertEquals("unrecognized", CloudRouteEvents.typeOf("""{"tool":"playback"}"""))
+    }
 }

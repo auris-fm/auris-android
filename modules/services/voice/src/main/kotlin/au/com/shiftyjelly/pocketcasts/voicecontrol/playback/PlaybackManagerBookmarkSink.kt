@@ -51,16 +51,16 @@ class PlaybackManagerBookmarkSink @Inject constructor(
 
     override fun queryList(): VoiceResponse.Spoken {
         // TODO: list bookmarks for current episode
-        return VoiceResponse.Spoken("No bookmarks")
+        return VoiceResponse.Spoken("No bookmarks", "en")
     }
 
     override fun queryCount(): VoiceResponse.Spoken {
         // TODO: count bookmarks for current episode
-        return VoiceResponse.Spoken("0 bookmarks")
+        return VoiceResponse.Spoken("0 bookmarks", "en")
     }
 
     override fun queryNearby(): VoiceResponse.Spoken {
         // TODO: find nearest bookmark to current position
-        return VoiceResponse.Spoken("No nearby bookmarks")
+        return VoiceResponse.Spoken("No nearby bookmarks", "en")
     }
 }

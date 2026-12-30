@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintPcmTap
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -39,6 +40,47 @@ class AndroidPlatformTtsEngineTest {
         )
     }
 
+    /**
+     * Exceptions that escaped a test's own [CoroutineScope] (via its [CoroutineExceptionHandler]).
+     * A failure inside a bare `launch` used to surface as an uncaught exception in whichever test
+     * ran NEXT in the same JVM (`UncaughtExceptionsBeforeTest`); with the handler +
+     * [after], the failure is attributed to the test that caused it.
+     */
+    private val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+
+    /** Every scope [testScope] handed out; @After settles them before checking [uncaught]. */
+    private val scopes = java.util.concurrent.CopyOnWriteArrayList<CoroutineScope>()
+
+    @org.junit.After
+    fun reportUncaught() {
+        // A launch that fails AFTER the test method returned would land in [uncaught] after the
+        // check below had already run -- silently lost. Cancel each scope and join its children
+        // first, so any late failure is recorded before the check.
+        scopes.forEach { scope ->
+            scope.cancel()
+            runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.join() }
+                }
+            }
+        }
+        scopes.clear()
+        if (uncaught.isNotEmpty()) {
+            val first = uncaught.first()
+            uncaught.clear()
+            throw AssertionError("a coroutine launched by this test failed uncaught: $first", first)
+        }
+    }
+
+    /**
+     * A test-owned scope on [Dispatchers.Default] whose uncaught failures are recorded on
+     * [uncaught] and rethrown by [reportUncaught] — the test's own failure, not the next test's.
+     */
+    private fun testScope(): CoroutineScope = CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.Default +
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> uncaught.add(e) },
+    ).also { scopes.add(it) }
+
     @Test
     fun `release disposes resources without crash`() {
         engine.release()
@@ -51,6 +93,55 @@ class AndroidPlatformTtsEngineTest {
         // counted a reply as delivered while the user heard nothing. speak must REPORT that no
         // synthesis happened.
         assertFalse(engine.speak("hello", "en"))
+    }
+
+    @Test
+    fun `an unavailable utterance voice falls back to English, never the device locale`() {
+        // The resolver contract gives a localized line an English fallback, never the device UI
+        // locale. The engine's not-available fallback must match: a zh utterance whose voice is
+        // missing on an zh-CN device must still request the English voice.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        fake.languageResult = android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED
+
+        val originalLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.CHINA)
+        try {
+            val scope = testScope()
+            var speakFailure: Throwable? = null
+            val job = scope.launch {
+                try {
+                    wired.speak("你好", "zh")
+                } catch (t: Throwable) {
+                    speakFailure = t
+                }
+            }
+            val queued = (0 until 50).any {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+                fake.synthesizeCount > 0
+            }
+            assertTrue("precondition: the synthesis must actually be queued", queued)
+            fake.listener?.onDone(fake.lastUtteranceId)
+            runBlocking { job.join() }
+            scope.cancel()
+            // Playback completeness is not this test's subject (every hand-driven onDone here ends
+            // as an incomplete playback); only an unexpected throw would hide the language calls.
+            if (speakFailure != null && speakFailure !is TtsPlaybackIncompleteException) {
+                throw AssertionError("speak threw unexpectedly", speakFailure)
+            }
+            val requested = fake.languageCalls
+            assertTrue(
+                "the engine must end on the English voice after the fallback (calls=$requested)",
+                requested.last().toLanguageTag() == "en",
+            )
+            assertFalse(
+                "the device locale must never be the fallback voice",
+                requested.last().language == "zh",
+            )
+        } finally {
+            java.util.Locale.setDefault(originalLocale)
+        }
     }
 
     @Test
@@ -68,7 +159,7 @@ class AndroidPlatformTtsEngineTest {
         fake.onInitialized?.invoke(true)
         wired.synthesisWaitMs = 200
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         val start = android.os.SystemClock.elapsedRealtime()
         // The result is brought BACK to the test thread and checked HERE (reviewer, 04:43 round):
         // asserting inside the coroutine would let a failed assertion be swallowed by the Job,
@@ -121,7 +212,7 @@ class AndroidPlatformTtsEngineTest {
         fake.corruptNext = true
         fake.onInitialized?.invoke(true)
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var failure: Throwable? = null
         val job = scope.launch {
             try {
@@ -161,7 +252,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var failure: Throwable? = null
         val job = scope.launch {
             try {
@@ -211,7 +302,7 @@ class AndroidPlatformTtsEngineTest {
         // platform engine, and runTest's virtual scheduler never runs Main, so the test would block
         // on work that cannot progress. A real scope on the default dispatcher lets the call reach
         // its suspension, which is the state this test is about.
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         val job = scope.launch { wired.speak("hello", "en") }
         // speak() touches the platform engine through withContext(Dispatchers.Main), which posts to
         // Robolectric's main looper; those runnables must be idled or the call never advances to its
@@ -243,7 +334,7 @@ class AndroidPlatformTtsEngineTest {
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         repeat(2) { attempt ->
             var failure: Throwable? = null
             val job = scope.launch {
@@ -282,6 +373,92 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `a synthesis completing during the platform call does not stop the engine`() {
+        // The flake this task filed, made deterministic: "a completed synthesis is not disturbed"
+        // saw 1 stop call although onDone completed the utterance. The engine's in-flight check
+        // after synthesizeToFile tests !continuation.isActive -- which is ALSO true when the
+        // continuation has already RESUMED, not only when it was cancelled. A completion delivered
+        // while the setup block is still executing (the platform binder thread can outpace it with
+        // a fast fake; production synthesis takes seconds, so only tests hit it) then walks into
+        // the stop branch with the generation still its own.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        fake.completeDuringCall = true
+
+        val scope = testScope()
+        var failure: Throwable? = null
+        val job = scope.launch {
+            try {
+                wired.speak("hello", "en")
+            } catch (t: Throwable) {
+                failure = t
+            }
+        }
+        // The engine steps onto Dispatchers.Main (setLanguage), so the Robolectric looper has to
+        // run for the utterance to make progress; idling also lets the in-call completion land
+        // while the engine's synthesis setup block is still executing.
+        awaitWedgeGuarded(
+            what = "the utterance to finish",
+            pollMs = 10,
+            pump = { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() },
+            condition = { !job.isActive },
+        )
+        runBlocking { job.join() }
+        // The completion must still be a completion: playback fails truthfully as everywhere else.
+        assertTrue(
+            "the onDone-completed utterance must still fail truthfully in playback " +
+                "(failure=${failure?.javaClass?.simpleName})",
+            failure is TtsPlaybackIncompleteException,
+        )
+        assertEquals("a completed synthesis must not stop the engine", 0, fake.stopCalls)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a cancellation during the platform call still stops the synthesis it queued`() {
+        // The handler's stop can land while synthesizeToFile is STILL PARKED: the stop precedes the
+        // enqueue, so the synthesis registers in the platform queue after being "stopped" and stays
+        // there, delaying the next reply's synthesis. The post-call stop, gated on the cancellation
+        // flag (not on continuation liveness), re-stops after the call returns.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        wired.synthesisWaitMs = 200
+        // The call parks until the FIRST stop() releases it. The deadline's cancellation handler
+        // therefore stops while the call is still parked -- before the enqueue completes -- by
+        // construction, with no wall-clock race between a sleep and the deadline.
+        fake.parkUntil = java.util.concurrent.CountDownLatch(1)
+
+        val scope = testScope()
+        val spoke = scope.launch { wired.speak("hello", "en") }
+        // speak() touches the platform engine through withContext(Dispatchers.Main): idle the looper
+        // until the call reaches its parked synthesizeToFile; the deadline then fires and the
+        // handler's stop un-parks it.
+        val queued = (0 until 100).any {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            fake.synthesizeQueued
+        }
+        assertTrue("precondition: the synthesis must reach the parked platform call", queued)
+        runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { spoke.join() }
+        }
+        assertEquals(
+            "a cancelled utterance whose synthesis enqueued late must leave the engine stopped",
+            2,
+            fake.stopCalls,
+        )
+        // Two stops alone could both precede the enqueue. What makes this the late-enqueue case is
+        // that a stop happened AFTER the platform call returned: the post-call stop did real work.
+        // Compared by stop COUNT at return, not wall-clock: the handler's stop and the return can
+        // share a millisecond, so a timestamp comparison would pass without a post-return stop.
+        assertTrue(
+            "a stop must land after the platform call returned (stops=${fake.stopCalls}, atReturn=${fake.stopsAtReturn})",
+            fake.stopCalls > fake.stopsAtReturn,
+        )
+        scope.cancel()
+    }
+
+    @Test
     fun `a cancellation whose cleanup runs after a successor starts does not stop the successor`() {
         // The distinguishing case two completed utterances cannot reach. The cancellation handlers
         // stop the SHARED engine, and they run asynchronously: if the first utterance's handler runs
@@ -292,7 +469,7 @@ class AndroidPlatformTtsEngineTest {
         // queued BEFORE the cancelled utterance is allowed to finish cancelling.
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
 
         // Utterance 1 reaches its synthesis suspension.
         val first = scope.launch { wired.speak("first", "en") }
@@ -362,7 +539,7 @@ class AndroidPlatformTtsEngineTest {
         // completes B while B's own synthesis is still outstanding.
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
 
         // B (and A, had it completed) now ends in TtsPlaybackIncompleteException under Robolectric,
         // which cannot audibly drain a track (reviewer 486205ae): the launches catch so the typed
@@ -419,7 +596,7 @@ class AndroidPlatformTtsEngineTest {
         // be read as B's synthesis failure.
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
 
         val first = scope.launch {
             try {
@@ -460,6 +637,32 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `a failing launch in the test scope is reported to this test, not the next`() {
+        // Mechanism, pinned: a speak() launched in the test's own scope whose playback ends
+        // in TtsPlaybackIncompleteException used to escape as an uncaught exception that blames the
+        // NEXT test in the fork (UncaughtExceptionsBeforeTest). Through testScope() the failure is
+        // recorded and rethrown by @After on THIS test: the assertion is that the handler saw it.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        val scope = testScope()
+        val job = scope.launch { wired.speak("no audio", "en") }
+        // speak() suspends in synthesis; complete it so it proceeds into playback, which throws
+        // TtsPlaybackIncompleteException (no audio clip) inside the launch.
+        assertTrue(awaitSynthesize(fake, 1))
+        fake.listener?.onDone(fake.lastUtteranceId)
+        // The handler records the failure before the failed child completes, so once the job has
+        // joined, [uncaught] is settled -- no timing, no polling.
+        runBlocking { job.join() }
+        val recorded = uncaught.firstOrNull()
+        uncaught.clear()
+        scope.cancel()
+        assertTrue(
+            "the test's own scope must have recorded the failed launch (got $recorded)",
+            recorded is TtsPlaybackIncompleteException,
+        )
+    }
+
+    @Test
     fun `a refused synthesis is one-shot and a late completion cannot double-resume it`() {
         // An immediate synthesis refusal resumes the continuation with false; a LATE platform
         // callback for the same (or a stale) utterance id must not resume it a second time. A
@@ -468,7 +671,7 @@ class AndroidPlatformTtsEngineTest {
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
         fake.refuseNext = true
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
 
         val job = scope.launch { wired.speak("refused", "en") }
         var refused = false
@@ -505,7 +708,7 @@ class AndroidPlatformTtsEngineTest {
         // always be attributed to its own utterance. Control for the id scheme itself.
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         val ids = mutableListOf<String>()
         repeat(3) {
             var job: kotlinx.coroutines.Job? = null
@@ -565,6 +768,11 @@ class AndroidPlatformTtsEngineTest {
         var stopCalls = 0
             private set
 
+        /** Result the next setLanguage reports (the platform's not-available codes). */
+        @Volatile
+        var languageResult: Int = android.speech.tts.TextToSpeech.LANG_AVAILABLE
+        val languageCalls = java.util.Collections.synchronizedList(mutableListOf<java.util.Locale>())
+
         @Volatile
         var synthesizeQueued = false
             private set
@@ -573,6 +781,16 @@ class AndroidPlatformTtsEngineTest {
         @Volatile
         var refuseNext = false
         var emitRealWav = false
+
+        /** When set, synthesizeToFile delivers onDone BEFORE returning: the synthesis completes
+         * while the engine's own setup block is still executing. */
+        @Volatile
+        var completeDuringCall = false
+
+        /** When non-null, synthesizeToFile parks until it is counted down, then completes the
+         * enqueue: the engine's cancellation fires while the platform call is still parked. */
+        @Volatile
+        var parkUntil: java.util.concurrent.CountDownLatch? = null
 
         /** When set, the synthesis writes GARBAGE bytes instead of a WAV: decode must fail. */
         @Volatile
@@ -590,7 +808,10 @@ class AndroidPlatformTtsEngineTest {
             return android.speech.tts.TextToSpeech.SUCCESS
         }
 
-        override fun setLanguage(locale: java.util.Locale): Int = android.speech.tts.TextToSpeech.LANG_AVAILABLE
+        override fun setLanguage(locale: java.util.Locale): Int {
+            languageCalls += locale
+            return languageResult
+        }
 
         override fun synthesizeToFile(
             text: CharSequence?,
@@ -622,13 +843,29 @@ class AndroidPlatformTtsEngineTest {
                     writeMinimalWav(it, samples = 512, sampleRateHz = 22050, sampleValue = level)
                 }
             }
-            onSynthesize(utteranceId ?: "")
+            // Marks ENTERING the platform call (before any park): the cancellation-during-call test
+            // needs to know the call is parked while the deadline fires, not that it has returned.
             synthesizeQueued = true
+            parkUntil?.await()
+            onSynthesize(utteranceId ?: "")
+            stopsAtReturn = stopCalls
+            // Deterministic: the completion is delivered BEFORE the call returns, so it races the
+            // engine's own setup block exactly the way a fast platform can.
+            if (completeDuringCall) listener?.onDone(utteranceId)
             return android.speech.tts.TextToSpeech.SUCCESS
         }
 
+        /** Stop count at the moment the last synthesizeToFile call RETURNED (after any park):
+         * lets a test assert a stop happened AFTER the return by ORDER, not wall-clock -- the
+         * handler's stop and the return can share a millisecond. */
+        @Volatile
+        var stopsAtReturn = 0
+
         override fun stop(): Int {
             stopCalls += 1
+            // The first stop un-parks a parked call: the handler's stop is then BY CONSTRUCTION
+            // before the enqueue completes, so the late-enqueue case is forced by order, not timing.
+            parkUntil?.countDown()
             return android.speech.tts.TextToSpeech.SUCCESS
         }
     }
@@ -652,7 +889,7 @@ class AndroidPlatformTtsEngineTest {
         // Refuse after accepting nothing, which is the ERROR_DEAD_OBJECT shape.
         wired.writeToSink = { _, _, _, _ -> -1 }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var failure: Throwable? = null
         val job = scope.launch {
             try {
@@ -700,7 +937,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         val job = scope.launch {
             try {
                 wired.speak("a long reply", "en")
@@ -765,7 +1002,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var oldFailure: Throwable? = null
         val oldJob = scope.launch {
             try {
@@ -847,7 +1084,7 @@ class AndroidPlatformTtsEngineTest {
             }
         }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var failure: Throwable? = null
         val job = scope.launch {
             try {
@@ -895,7 +1132,19 @@ class AndroidPlatformTtsEngineTest {
 
     @Test
     fun `reviewer old render exit preserves actual successor output`() {
-        val (wired, fake, _) = engineWithFakeSynthesizer()
+        // DETERMINISTIC synthesis completion (hardening): the shared fake's listener/id fields are
+        // overwritten by each new speak(), so firing onDone(lastUtteranceId) after a count poll can
+        // complete the WRONG utterance under load -- the old one then hits its synthesis timeout,
+        // and its cancellation cleanup stops the engine while it still owns the generation,
+        // silencing the successor (stopCalls=1). Completing each utterance from its OWN
+        // onSynthesize callback captures the id at queueing time, before any successor overwrites it.
+        lateinit var fakeRef: FakeSynthesizer
+        val (wired, fake, _) = engineWithFakeSynthesizer(onSynthesize = { id ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                fakeRef.listener?.onDone(id)
+            }
+        })
+        fakeRef = fake
         fake.onInitialized?.invoke(true)
         fake.emitRealWav = true
         wired.drainWaitMs = 0
@@ -917,7 +1166,7 @@ class AndroidPlatformTtsEngineTest {
                 count
             }
         }
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         fun start(text: String, targetCount: Int): kotlinx.coroutines.Job {
             val job = scope.launch {
                 try {
@@ -932,7 +1181,12 @@ class AndroidPlatformTtsEngineTest {
                     fake.synthesizeCount >= targetCount
                 },
             )
-            fake.listener?.onDone(fake.lastUtteranceId)
+            // Completion arrives via the per-utterance callback; pump the looper so it lands.
+            (0 until 250).any {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+                fake.synthesizeCount >= targetCount
+            }
             return job
         }
         val old = start("old", 1)
@@ -963,6 +1217,118 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `an old utterance timing out after its successor started must not stop the successor`() {
+        // THE REAL TIMEOUT PATH, forced end to end: the OLD utterance parks inside the platform's
+        // synthesizeToFile past its synthesis deadline; its successor starts, claims the engine,
+        // completes, and is PLAYING when the old timeout lands. The old cancellation handler is
+        // generation-guarded and must skip; and when the old body then continues past queueing and
+        // sees its cancelled continuation, the queued-synthesis stop there must be guarded the
+        // same way -- otherwise it fires engine.stop() unconditionally and silences the successor.
+        lateinit var fakeRef: FakeSynthesizer
+        val oldParked = java.util.concurrent.CountDownLatch(1)
+        val oldRelease = java.util.concurrent.CountDownLatch(1)
+        val (wired, fake, _) = engineWithFakeSynthesizer(onSynthesize = { id ->
+            if (fakeRef.synthesizeCount == 1) {
+                // OLD: park INSIDE synthesizeToFile so it cannot complete before its deadline.
+                oldParked.countDown()
+                oldRelease.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            } else {
+                // SUCCESSOR: complete normally via the per-utterance callback.
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    fakeRef.listener?.onDone(id)
+                }
+            }
+        })
+        fakeRef = fake
+        fake.onInitialized?.invoke(true)
+        fake.emitRealWav = true
+        wired.drainWaitMs = 0
+        wired.synthesisWaitMs = 1_000
+        val newEntered = java.util.concurrent.CountDownLatch(1)
+        val newRelease = java.util.concurrent.CountDownLatch(1)
+        val successorTrack = java.util.concurrent.atomic.AtomicReference<android.media.AudioTrack>()
+        wired.writeToSink = { track, _, _, count ->
+            successorTrack.set(track)
+            newEntered.countDown()
+            newRelease.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            count
+        }
+        val scope = testScope()
+        val startedAt = System.nanoTime()
+        // Playback ends in TtsPlaybackIncompleteException once the release resumes the write;
+        // the write is a blocking call, not a suspension point, so cancel() cannot stop the
+        // throw -- the launch itself catches, like its siblings, instead of letting the handler
+        // record a failure after the assertions pass.
+        val old = scope.launch {
+            try {
+                wired.speak("old", "en")
+            } catch (_: TtsPlaybackIncompleteException) {
+            }
+        }
+        // speak() hops to the main looper before reaching synthesis; pump while waiting for the park.
+        assertTrue(
+            "old must be parked mid-synthesis",
+            (0 until 100).any {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+                oldParked.count == 0L
+            },
+        )
+
+        // Successor starts while the old is still parked: it claims the generation, synthesizes,
+        // and reaches playback.
+        val successor = scope.launch {
+            try {
+                wired.speak("successor", "en")
+            } catch (_: TtsPlaybackIncompleteException) {
+            }
+        }
+        assertTrue(
+            "successor synthesis must queue",
+            (0 until 100).any {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+                fake.synthesizeCount >= 2
+            },
+        )
+        // The resumption after onDone is itself a main-looper task: pump until the write runs.
+        assertTrue(
+            "successor write must enter",
+            (0 until 100).any {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+                newEntered.count == 0L
+            },
+        )
+        assertEquals("successor must be playing", android.media.AudioTrack.PLAYSTATE_PLAYING, successorTrack.get().playState)
+
+        // THE REAL DEADLINE: wait out the old utterance's synthesis deadline BEFORE releasing the
+        // platform call, so the old body resumes past queueing with an already-cancelled
+        // continuation -- exactly the state a slow platform leaves behind.
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        if (elapsedMs < wired.synthesisWaitMs + 200) {
+            Thread.sleep(wired.synthesisWaitMs + 200 - elapsedMs)
+        }
+        oldRelease.countDown()
+        val oldReturned = runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                old.join()
+                true
+            }
+        } == true
+        assertTrue("the timed-out old utterance must return", oldReturned)
+
+        val stops = fake.stopCalls
+        val successorStillPlaying = successorTrack.get().playState
+        newRelease.countDown()
+        scope.cancel()
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(3000) { successor.join() } }
+        wired.release()
+        assertEquals("a timed-out utterance whose successor owns the engine must not stop it", 0, stops)
+        assertEquals("the successor's audio must survive the old timeout", android.media.AudioTrack.PLAYSTATE_PLAYING, successorStillPlaying)
+    }
+
+    @Test
     fun `reviewer cancellation stops old blocked track and preserves actual successor`() {
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
@@ -986,7 +1352,7 @@ class AndroidPlatformTtsEngineTest {
                 count
             }
         }
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         fun start(text: String, targetCount: Int): kotlinx.coroutines.Job {
             val job = scope.launch {
                 try {
@@ -1058,7 +1424,7 @@ class AndroidPlatformTtsEngineTest {
                 count
             }
         }
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         fun start(text: String, target: Int): kotlinx.coroutines.Job {
             val job = scope.launch {
                 try {
@@ -1141,7 +1507,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val scope = testScope()
         try {
             val oldJob = scope.launch { runCatching { wired.speak("old reply", "en") } }
             val oldQueued = (0 until 50).any {
@@ -1249,7 +1615,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var thrown: Throwable? = null
         val job = scope.launch {
             try {
@@ -1367,7 +1733,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var thrown: Throwable? = null
         val job = scope.launch {
             try {
@@ -1471,7 +1837,7 @@ class AndroidPlatformTtsEngineTest {
 
         // Writes succeed fully; only the FINAL drain read fails.
         wired.writeToSink = { _, _, _, count -> count }
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = testScope()
         var thrown: Throwable? = null
         val job = scope.launch {
             try {

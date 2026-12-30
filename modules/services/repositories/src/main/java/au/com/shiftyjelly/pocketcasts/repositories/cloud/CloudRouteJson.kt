@@ -11,18 +11,15 @@ internal object CloudRouteJson {
 
     val authenticateAdapter: JsonAdapter<CloudTurnFrame.Authenticate> =
         CloudTurnAuthenticateJsonAdapter(moshi)
+    val interruptAdapter: JsonAdapter<CloudTurnFrame.Interrupt> =
+        CloudTurnInterruptJsonAdapter()
     val connectedAdapter: JsonAdapter<CloudRouteConnectedPayload> = CloudRouteConnectedPayloadJsonAdapter(moshi)
     val errorAdapter: JsonAdapter<CloudRouteErrorPayload> = CloudRouteErrorPayloadJsonAdapter(moshi)
-    val httpErrorAdapter: JsonAdapter<CloudRouteHttpErrorPayload> = CloudRouteHttpErrorPayloadJsonAdapter(moshi)
     val flexibleMapAdapter: JsonAdapter<Map<String, Any?>> = FlexibleMapAdapter()
 
     val resultAdapter: JsonAdapter<CloudSearchResults> = CloudSearchResultsJsonAdapter(moshi)
     val prefetchRequestAdapter: JsonAdapter<CloudPrefetchRequest> = CloudPrefetchRequestJsonAdapter(moshi)
     val prefetchResponseAdapter: JsonAdapter<CloudPrefetchResponse> = CloudPrefetchResponseJsonAdapter(moshi)
-    val aurisTokenRequestAdapter: JsonAdapter<AurisTokenRequest> = AurisTokenRequestJsonAdapter(moshi)
-    val aurisRefreshRequestAdapter: JsonAdapter<AurisRefreshRequest> = AurisRefreshRequestJsonAdapter(moshi)
-    val aurisTokensAdapter: JsonAdapter<AurisTokens> = AurisTokensJsonAdapter(moshi)
-    val aurisAuthErrorAdapter: JsonAdapter<AurisAuthErrorPayload> = AurisAuthErrorPayloadJsonAdapter(moshi)
 }
 
 /**

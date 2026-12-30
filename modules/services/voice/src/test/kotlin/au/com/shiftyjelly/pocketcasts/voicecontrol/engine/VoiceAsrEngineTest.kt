@@ -35,14 +35,29 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisitionPlatform
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureOutcomeFinalizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionGate
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionOutcome
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CompletionHandoff
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionCeilings
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.NoopSegmentSink
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObservation
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -55,6 +70,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -72,6 +88,9 @@ class VoiceAsrEngineTest {
     @get:Rule
     val mainCoroutineRule = MainCoroutineRule()
 
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private val context = mock<Context>()
     private val audioManager = mock<AudioManager>()
     private val voiceAudioProcessor = mock<VoiceAudioProcessor>()
@@ -81,7 +100,30 @@ class VoiceAsrEngineTest {
     private val gracePeriodSignal = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal>()
     private val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
     private val backend = mock<AsrBackend>()
+    private var authority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = false, fullRevocation = true) }
+    private var retentionSink = ContributionRetentionSink()
+    private var observer = SegmentObserver(
+        CollectionGate { _ -> false },
+        NoopSegmentSink,
+        authority,
+        issueAuthority = { issuedAuthorityForTests },
+        handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+    )
+
     private val translationStage = mock<TranslationStage>()
+    private val issuedAuthorityForTests = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.IssuedAuthority(
+        "a@b.c",
+        "epoch-1",
+        "disclosure-1",
+    )
+
+    private companion object {
+        val issuedAuthorityForTests = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.IssuedAuthority(
+            "a@b.c",
+            "epoch-1",
+            "disclosure-1",
+        )
+    }
 
     init {
         // The engine reads the grace window to decide whether the user was addressing us, so the
@@ -90,6 +132,7 @@ class VoiceAsrEngineTest {
         // By default the native capture pipeline attaches. Tests that exercise a failed or
         // cancelled start override this with false.
         `when`(voiceAudioProcessor.attachCapture()).thenReturn(true)
+        `when`(voiceAudioProcessor.peekSpeechDelta(any())).thenReturn(0 to ShortArray(0))
     }
 
     private val captureFlow: Flow<VoiceSegmenterResult> = MutableStateFlow(VoiceSegmenterResult.Silence)
@@ -100,7 +143,6 @@ class VoiceAsrEngineTest {
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(captureFlow)
-
         // Default: wake word not detected (allows segments through during grace)
         kotlinx.coroutines.runBlocking {
             `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
@@ -120,8 +162,12 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
+
         engine.scope = this
     }
 
@@ -132,7 +178,7 @@ class VoiceAsrEngineTest {
             listeningMode = mode,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
     }
 
@@ -150,16 +196,48 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
             onTerminated = { terminated = true },
         )
+
         advanceUntilIdle()
 
         assertTrue("the service must learn when the pipeline ends", terminated)
     }
 
+    // ── The backend must be prepared on every start, not just the first ──
+    @Test
+    fun `a finished processing job stays owned until pruned, and pruning forgets it`() = runTest {
+        // stop() releases the backend and drops it, leaving the recogniser null.
+        // If a restart does not prepare it again, every later transcription returns
+        // empty in ~0ms and voice recognition is silently dead for the whole process.
+        createEngine()
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(flowOf(VoiceSegmenterResult.Silence))
+        startEngine(AudioRoute.Speaker)
+        advanceUntilIdle()
+
+        val owned = engine.ownedJobs
+        assertTrue("a processing job the engine created must be owned", owned.isNotEmpty())
+        engine.stop()
+
+        advanceUntilIdle()
+
+        val finishedOwned = engine.ownedJobs.filter { it.isCompleted }
+        assertTrue("finished work must remain owned until it is judged", finishedOwned.isNotEmpty())
+
+        engine.pruneConsumedBookkeeping(onlyKeep = emptySet())
+
+        assertTrue(
+            "pruning must FORGET finished jobs (mutation: scanning the unfinished list prunes nothing)",
+            engine.ownedJobs.none { it.isCompleted },
+        )
+    }
+
     @Test
     fun `a pipeline that never attaches reports termination`() = runTest {
+        // Listening pauses are frequent (gate conflicts, route changes). Releasing here would
+        // force a full model reload on the next start, and everything said during that reload
+        // is lost. The service owns teardown and releases the backend there.
         createEngine()
         `when`(voiceAudioProcessor.attachCapture()).thenReturn(false)
         var terminated = false
@@ -170,16 +248,16 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
             onTerminated = { terminated = true },
         )
+
         advanceUntilIdle()
 
         assertTrue("a start that ends before attaching must report termination", terminated)
     }
 
-    // ── The backend must be prepared on every start, not just the first ──
-
+    // ── Speaker / WiredHeadset routes: no SCO ──────────────────────────
     @Test
     fun `start prepares the ASR backend`() = runTest {
         createEngine()
@@ -193,16 +271,15 @@ class VoiceAsrEngineTest {
         engine.stop()
     }
 
+    // ── Bluetooth route: acquisition owns SCO; the engine captures the opened stream ──
     @Test
     fun `a restarted engine prepares the ASR backend again`() = runTest {
-        // stop() releases the backend and drops it, leaving the recogniser null.
-        // If a restart does not prepare it again, every later transcription returns
-        // empty in ~0ms and voice recognition is silently dead for the whole process.
         createEngine()
         `when`(backend.ensureReady()).thenReturn(Result.success(Unit))
 
         startEngine(AudioRoute.Speaker)
         advanceUntilIdle()
+
         engine.stop()
         startEngine(AudioRoute.Speaker)
         advanceUntilIdle()
@@ -214,16 +291,13 @@ class VoiceAsrEngineTest {
 
     @Test
     fun `stop keeps the backend warm rather than releasing it`() = runTest {
-        // Listening pauses are frequent (gate conflicts, route changes). Releasing here would
-        // force a full model reload on the next start, and everything said during that reload
-        // is lost. The service owns teardown and releases the backend there.
         createEngine()
         `when`(backend.ensureReady()).thenReturn(Result.success(Unit))
 
         startEngine(AudioRoute.Speaker)
         advanceUntilIdle()
-        engine.stop()
 
+        engine.stop()
         verify(backend, never()).release()
     }
 
@@ -237,8 +311,6 @@ class VoiceAsrEngineTest {
 
         verify(voiceAudioProcessor, never()).startProcessing()
     }
-
-    // ── Speaker / WiredHeadset routes: no SCO ──────────────────────────
 
     @Test
     fun `start with Speaker route skips SCO and starts capture`() = runTest {
@@ -264,8 +336,6 @@ class VoiceAsrEngineTest {
         engine.stop()
     }
 
-    // ── Bluetooth route: acquisition owns SCO; the engine captures the opened stream ──
-
     @Test
     fun `start with BluetoothA2dpOnly starts capture`() = runTest {
         createEngine()
@@ -279,28 +349,6 @@ class VoiceAsrEngineTest {
 
     @Test
     fun `the wake path reaches routing while the real cue's audio write is held`() = runTest {
-        // 35f7e2d8 / b124a183 ASR-PROGRESS control at the REAL renderer+player boundary.
-        //
-        // WHY THE RENDERER IS NOT MOCKED HERE: a mocked AudioFeedbackRenderer returns from
-        // submitEarcon immediately no matter what the engine does, so "the callback was recorded but
-        // never invoked" proves nothing about admission -- the same case passes unchanged if the
-        // engine blocks on the cue. That made the previous version of this control vacuous. This one
-        // wires the REAL AudioFeedbackRenderer over the REAL EarconPlayer and holds an ACTUAL
-        // accepted AudioTrack.write() on a latch, so "ASR progressed while the cue was still being
-        // written" is an observation of the shipped mechanism rather than of a stub's default.
-        //
-        // MUTANT TARGET (what must make this fail): replacing the wake branch's
-        // `audioFeedbackRenderer.submitEarcon(EarconId.WAKE_WORD)` with
-        // `playEarcon(EarconId.WAKE_WORD)`. playEarcon -> EarconPlayer.play -> onPlayerThread does
-        // future.get(), so the collect coroutine parks until the held write completes and BOTH
-        // positive assertions below come back empty. Verified by running that mutant.
-        //
-        // SHIPPED SHAPE (not a token fixture): both selected backends return tokens=null
-        // (SenseVoiceBackend:92, CanaryFlashBackend:203), so WakeTranscriptTrimmer.commandText
-        // short-circuits to the raw transcript at :23 and the band trim never fires. The transcript
-        // therefore survives a wake-positive capture as-is and reaches routing without any
-        // timestamp-dependent branch. A token-bearing fixture would have been testing a path
-        // production does not take.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         val holdWrite = java.util.concurrent.CountDownLatch(1)
         val enteredWrite = java.util.concurrent.CountDownLatch(1)
@@ -347,7 +395,9 @@ class VoiceAsrEngineTest {
                 ),
             ),
         )
+
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+
         // `detect` is SUSPEND: Mockito can only intercept the stub when the call is registered inside
         // a coroutine (same pattern as createEngineWithSpeech). Stubbed bare it answers null, the
         // engine's runCatching swallows the NPE as "wake detection failed", and the segment is dropped
@@ -366,25 +416,33 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = realRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
+
         val handledIntents = mutableListOf<VoiceIntent>()
+
         // Unconfined test dispatcher (MainCoroutineRule): the collect body runs inline as frames
         // arrive, so by the time start() has returned the engine is parked INSIDE the held write.
         engine.scope = this
+
         engine.start(
             backend = FakeAsrBackend("pause"),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handledIntents += it },
+            onIntent = { intent, _, _ ->
+                handledIntents += intent
+                false
+            },
         )
 
         // The cue reaches AudioTrack.write on the PLAYER'S OWN thread via submit(), so it must be
         // scheduled before the precondition can hold.
         advanceUntilIdle()
-
         try {
             // PRECONDITION, asserted before any claim: the cue's own write is genuinely in progress.
             assertTrue(
@@ -403,11 +461,6 @@ class VoiceAsrEngineTest {
                 handledIntents,
             )
         } finally {
-            // BOUNDARY CLEANUP UNCONDITIONALLY (ea63aebe). The mocked write() blocks on `holdWrite`, so an
-            // assertion failure BEFORE the release would leave the player worker parked inside that write
-            // until its own 10s timeout -- and `engine.stop()`/`realRenderer.release()` would never run at
-            // all. Every step here is individually guarded: a failure in one must not skip the others, or
-            // the cleanup itself becomes the thing that leaks the blocked worker.
             holdWrite.countDown()
             runCatching { realRenderer.release() }
             runCatching { engine.stop() }
@@ -415,7 +468,6 @@ class VoiceAsrEngineTest {
     }
 
     // ── Capture-anchor binding, through the production filter call ──
-
     @Test
     fun `the filter receives the segment buffer start position, not the speech onset`() = runTest {
         // REVIEWER (round 3 slice binding): the engine hands the WHOLE segment to
@@ -433,6 +485,7 @@ class VoiceAsrEngineTest {
             PcmAudioFrame(ShortArray(16_000), 16_000),
             PcmAudioFrame(ShortArray(16_000), 16_000),
         )
+
         val capture = flowOf(
             VoiceSegmenterResult.SpeechEnded(
                 frames = frames,
@@ -441,6 +494,7 @@ class VoiceAsrEngineTest {
                 segmentEndStreamPosition = 32_000L,
             ),
         )
+
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(capture)
         `when`(
             utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull()),
@@ -463,9 +517,14 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
+
         engine.scope = this
+
         startEngine(AudioRoute.Speaker)
         try {
             kotlinx.coroutines.withTimeout(5_000) {
@@ -482,14 +541,12 @@ class VoiceAsrEngineTest {
     }
 
     // ── Task #78: non-content ASR output is silently discarded before any routing ──
-
     private fun speechSegment(): Flow<VoiceSegmenterResult> = flowOf(
         VoiceSegmenterResult.SpeechEnded(
             listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
             speechOnsetSample = 2,
         ),
     )
-
     private fun CoroutineScope.nondiscardFixture(
         recognizer: RecordingRecognizer,
         wakeDetected: Boolean = false,
@@ -516,9 +573,14 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
+
         engine.scope = this
+
         return capture
     }
 
@@ -534,6 +596,9 @@ class VoiceAsrEngineTest {
 
     @Test
     fun `a punctuation-only transcript is silently discarded before routing`() = runTest {
+        // PRODUCTION-ENTRY comparison for the discard guard: with the SAME wake state (no wake
+        // detected) and the same Continuous mode, a content transcript routes. Without this, the
+        // punctuation cases above would pass equally for a guard that swallowed every no-wake turn.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer)
         val handled = mutableListOf<VoiceIntent>()
@@ -543,14 +608,23 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
+
         discardAsserts(recognizer, handled)
     }
 
     @Test
     fun `a whitespace-only transcript is silently discarded before routing`() = runTest {
+        // The rule is applied to the WAKE-TRIMMED text, not the raw one: the tokens under the wake
+        // band are dropped by WakeTranscriptTrimmer, leaving only "..." — which is not a request.
+        // (In-process backends emit tokens; without them the trimmer keeps the raw text, so this
+        // control supplies the timestamps that make the trim happen.)
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer)
         val handled = mutableListOf<VoiceIntent>()
@@ -560,17 +634,20 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
+
         discardAsserts(recognizer, handled)
     }
 
     @Test
     fun `a no-wake transcript still routes exactly as before`() = runTest {
-        // PRODUCTION-ENTRY comparison for the discard guard: with the SAME wake state (no wake
-        // detected) and the same Continuous mode, a content transcript routes. Without this, the
-        // punctuation cases above would pass equally for a guard that swallowed every no-wake turn.
+        // Unicode nuance from the shared rule: ² (No) and ½ (No) are numbers, so they are content.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer, wakeDetected = false)
         val handled = mutableListOf<VoiceIntent>()
@@ -580,19 +657,22 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
+
         assertEquals(listOf(VoiceIntent.Playback.Pause), handled)
         engine.stop()
     }
 
     @Test
     fun `a wake-trimmed non-content remainder is discarded, not treated as a command`() = runTest {
-        // The rule is applied to the WAKE-TRIMMED text, not the raw one: the tokens under the wake
-        // band are dropped by WakeTranscriptTrimmer, leaving only "..." — which is not a request.
-        // (In-process backends emit tokens; without them the trimmer keeps the raw text, so this
-        // control supplies the timestamps that make the trim happen.)
+        // U+20000 (𠀀) is a CJK Unified Ideograph Extension B letter, encoded as a surrogate pair
+        // in UTF-16. A Char-unit iteration would miss it; code-point iteration must not.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer, wakeDetected = true)
         val handled = mutableListOf<VoiceIntent>()
@@ -608,16 +688,21 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
+
         assertEquals("nothing routed", emptyList<VoiceIntent>(), handled)
         engine.stop()
     }
 
     @Test
     fun `numeric content such as a square or fraction mark is not discarded`() = runTest {
-        // Unicode nuance from the shared rule: ² (No) and ½ (No) are numbers, so they are content.
+        // U+1D7DF (𝟟) is MATHEMATICAL BOLD DIGIT NINE, category Nd, outside the BMP.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer, wakeDetected = true)
         val handled = mutableListOf<VoiceIntent>()
@@ -627,8 +712,12 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
         assertEquals("numeric marks are content, so the turn still routes", listOf(VoiceIntent.Playback.Pause), handled)
         engine.stop()
@@ -636,8 +725,6 @@ class VoiceAsrEngineTest {
 
     @Test
     fun `a supplementary letter such as CJK Extension B is not discarded`() = runTest {
-        // U+20000 (𠀀) is a CJK Unified Ideograph Extension B letter, encoded as a surrogate pair
-        // in UTF-16. A Char-unit iteration would miss it; code-point iteration must not.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer, wakeDetected = true)
         val handled = mutableListOf<VoiceIntent>()
@@ -647,8 +734,12 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
         assertEquals("supplementary letters are content", listOf(VoiceIntent.Playback.Pause), handled)
         engine.stop()
@@ -656,7 +747,6 @@ class VoiceAsrEngineTest {
 
     @Test
     fun `a supplementary digit such as mathematical bold digit nine is not discarded`() = runTest {
-        // U+1D7DF (𝟟) is MATHEMATICAL BOLD DIGIT NINE, category Nd, outside the BMP.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         this.nondiscardFixture(recognizer, wakeDetected = true)
         val handled = mutableListOf<VoiceIntent>()
@@ -666,9 +756,14 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
+
         advanceUntilIdle()
+
         assertEquals("supplementary digits are content", listOf(VoiceIntent.Playback.Pause), handled)
         engine.stop()
     }
@@ -687,20 +782,17 @@ class VoiceAsrEngineTest {
         assertNotNull("wake armed a timer", preDiscardTimerJob)
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
-        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
-            flowOf(
-                // First: punctuation only — should be discarded
-                VoiceSegmenterResult.SpeechEnded(
-                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
-                    speechOnsetSample = 2,
-                ),
-                // Second: real content — should route
-                VoiceSegmenterResult.SpeechEnded(
-                    listOf(PcmAudioFrame(shortArrayOf(400, 300, 200, 100), 16000)),
-                    speechOnsetSample = 2,
-                ),
-            ),
-        )
+        // NO QUEUE: recognition no longer blocks the collector, so the second utterance is
+        // emitted only after the first has settled — a boundary case the spec routes normally.
+        val paced = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(paced)
+        suspend fun emitAndSettle(frames: List<PcmAudioFrame>) {
+            // NO QUEUE: recognition no longer blocks the collector, so each utterance settles
+            // before the next is emitted — a boundary case the spec routes normally.
+            paced.emit(VoiceSegmenterResult.SpeechEnded(frames, speechOnsetSample = 2))
+            advanceUntilIdle()
+        }
+
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
@@ -720,9 +812,14 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
+
         engine.scope = this
+
         engine.start(
             // First segment returns "…" in Cantonese (punctuation only, non-English so that
             // bypassing the guard WOULD trigger translation). Second returns "pause" in English.
@@ -754,21 +851,27 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
-        advanceUntilIdle()
 
+        advanceUntilIdle()
+        emitAndSettle(listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)))
+        emitAndSettle(listOf(PcmAudioFrame(shortArrayOf(400, 300, 200, 100), 16000)))
         assertEquals(
             "only the content utterance routed; the punctuation-only one was silently discarded",
             1,
             intents.size,
         )
+
         assertEquals(VoiceIntent.Playback.Pause, intents.single())
         // DISCARD-SPECIFIC OBSERVATIONS:
         // 1. Translation was NOT invoked for the discarded yue transcript: the guard fires
         //    BEFORE prepareRoutingInput, so ensureReady/translate are never called for it.
         //    If the guard were bypassed, the Cantonese "…" would trigger translation.
-        verify(translationStage, never()).ensureReady("yue")
+        verify(translationStage, never()).startDownload("yue")
         verify(translationStage, never()).translate(any(), eq("yue"))
         // 2. Grace timer observation: the timer job armed by the wake (captured BEFORE
         //    engine.start) must survive BOTH the discard and the content routing.
@@ -782,6 +885,7 @@ class VoiceAsrEngineTest {
         )
         // 3. No error earcon for the discard (silent), and no error for the successful route.
         verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
         // 4. MUTATION RECEIPT: if the punctuation transcript were admitted to routing (guard
         //    bypassed), the RecordingRecognizer would return Pause for it too, producing TWO
         //    intents. The single-intent result proves the guard, not recognizer filtering,
@@ -791,7 +895,6 @@ class VoiceAsrEngineTest {
             1,
             recognizer.calls.count { it.startsWith("recognize:") },
         )
-
         engine.stop()
     }
 
@@ -806,7 +909,10 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handled += it },
+            onIntent = { intent, _, _ ->
+                handled += intent
+                false
+            },
         )
         advanceUntilIdle()
         assertEquals("content is not discarded", listOf(VoiceIntent.Playback.Pause), handled)
@@ -827,12 +933,6 @@ class VoiceAsrEngineTest {
             ),
         )
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
-
-        // Wake word not detected, so the whole segment is handed to transcription. NOTE (4236593975):
-        // this fixture does NOT observe the wake/grace path -- the mocked grace window is shut (see
-        // init), and no wake signal is emitted here. The claim it previously justified ("flows through
-        // during grace") was dropped because the test cannot see that path; what it actually establishes
-        // is recognizer-before-match ordering with a non-detected wake result.
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
                 detected = false,
@@ -840,7 +940,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -849,6 +948,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
         engine.scope = this
@@ -860,12 +962,15 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handledIntents += it },
+            onIntent = { intent, _, _ ->
+                handledIntents += intent
+                false
+            },
         )
         advanceUntilIdle()
-
         assertEquals(listOf("ensureReady", "recognize:pause"), recognizer.calls)
         assertEquals(listOf(VoiceIntent.Playback.Pause), handledIntents)
+
         verify(wakeWordDetector).detect(any(), eq(16000), eq(2))
 
         engine.stop()
@@ -902,7 +1007,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -911,21 +1015,25 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
         val handledIntents = mutableListOf<VoiceIntent>()
-
         engine.start(
             backend = backend,
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handledIntents += it },
+            onIntent = { intent, _, _ ->
+                handledIntents += intent
+                false
+            },
         )
         advanceUntilIdle()
-
         assertEquals("a bleed-rejected segment must not reach the recognizer", emptyList<String>(), recognizer.calls)
         assertEquals("and no intent may be accepted", emptyList<VoiceIntent>(), handledIntents)
         assertEquals(
@@ -937,7 +1045,6 @@ class VoiceAsrEngineTest {
         // session's speaker target. start() resets once, before processing, so exactly one reset is the
         // drop adding none of its own.
         assertEquals("a rejected segment must not reset the session filter", 1, resets)
-
         // The two effects the acceptance row names, read directly rather than through behaviour that a
         // mock would have to reproduce. The drop path ends in a bare `return` between the wake handling
         // and the ASR, so nothing below it may touch grace: no window opened or reset, and no dispatch
@@ -949,21 +1056,18 @@ class VoiceAsrEngineTest {
     }
 
     // ── Escalation on a routing failure ───────────────────────────────
-
     @Test
     fun `a routing failure escalates to the cloud with the transcript verbatim`() = runTest {
         val (engine, intents) = startFailingEngine(
             reason = RouterStageDiagnostic.REASON_MAPPER_OR_DIALOG_FAILED,
             transcript = "what did the guests say about sleep and memory",
         )
-
         // Through the same handler a chosen cloud_route uses, so turn ownership
         // and the auto-pause obligation still apply.
         assertEquals(
             listOf(
                 VoiceIntent.CloudRoute(
                     request = "what did the guests say about sleep and memory",
-                    tier = VoiceIntent.CloudTier.Unknown,
                     // Issued under the open window the helper opened, so handling
                     // it cannot re-arm that window's allowance or reopen a later
                     // one; and marked as the fallback, which must not restore it.
@@ -1004,11 +1108,37 @@ class VoiceAsrEngineTest {
             wakeDetected = true,
             templateResolver = resolver,
         )
-
         assertTrue(intents.isEmpty())
-        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("I didn't catch that."))
+
+        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("I didn't catch that.", "en"))
+
         // The WAKE_WORD cue is expected here — it acknowledges the detection. What must not happen
         // is the error tone, because that would mean the engine had no line to speak.
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        engine.stop()
+    }
+
+    @Test
+    fun `a Chinese no_match speaks the unclear-command line in Chinese`() = runTest {
+        // The line was resolved for the utterance's language, so its voice must be that language
+        // too: a Chinese unclear-command line must reach the renderer tagged "zh", not "en".
+        val resolver = SpokenTemplateResolver(
+            templates = mapOf("pipeline.unclear_command" to "I didn't catch that."),
+            languageTemplates = mapOf("zh" to mapOf("pipeline.unclear_command" to "我没听清。")),
+        )
+        `when`(translationStage.isReady("zh")).thenReturn(true)
+        `when`(translationStage.translate("你好，阿里。", "zh")).thenReturn(Result.success("Hi, allri."))
+        val (engine, intents) = startFailingEngine(
+            reason = RouterStageDiagnostic.REASON_NO_MATCH,
+            transcript = "你好，阿里。",
+            wakeDetected = true,
+            templateResolver = resolver,
+            detectedLanguage = "zh",
+        )
+        assertTrue(intents.isEmpty())
+
+        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("我没听清。", "zh"))
         verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
 
         engine.stop()
@@ -1030,9 +1160,9 @@ class VoiceAsrEngineTest {
                 mapOf("pipeline.unclear_command" to "I didn't catch that."),
             ),
         )
-
         assertTrue(intents.isEmpty())
-        verify(audioFeedbackRenderer, never()).render(any(), any(), any())
+        verify(audioFeedbackRenderer, never()).render(any(), any())
+
         // No ERROR tone either: that is what the missing-line fallback would play if this capture
         // had reached the router. The WAKE_WORD cue is expected and not asserted against.
         verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
@@ -1052,9 +1182,8 @@ class VoiceAsrEngineTest {
                 mapOf("pipeline.unclear_command" to "I didn't catch that."),
             ),
         )
-
         assertTrue(intents.isEmpty())
-        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("I didn't catch that."))
+        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("I didn't catch that.", "en"))
 
         engine.stop()
     }
@@ -1074,10 +1203,8 @@ class VoiceAsrEngineTest {
                 mapOf("pipeline.unclear_command" to "I didn't catch that."),
             ),
         )
-
         assertTrue(intents.isEmpty())
-        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("I didn't catch that."))
-
+        verify(audioFeedbackRenderer).render(VoiceResponse.Spoken("I didn't catch that.", "en"))
         engine.stop()
     }
 
@@ -1095,11 +1222,13 @@ class VoiceAsrEngineTest {
                 mapOf("pipeline.unclear_command" to "I didn't catch that."),
             ),
         )
-
+        // An empty question must not be posted. (This utterance is dropped
+        // before routing at all, which is why the policy test — not this one —
+        // owns the blank-transcript rule.)
         assertTrue(intents.isEmpty())
         verify(audioFeedbackRenderer).submitEarcon(EarconId.ERROR)
-        verify(audioFeedbackRenderer, never()).render(any(), any(), any())
 
+        verify(audioFeedbackRenderer, never()).render(any(), any())
         engine.stop()
     }
 
@@ -1109,12 +1238,9 @@ class VoiceAsrEngineTest {
             reason = RouterStageDiagnostic.REASON_BLANK_TRANSCRIPT,
             transcript = "",
         )
-
-        // An empty question must not be posted. (This utterance is dropped
-        // before routing at all, which is why the policy test — not this one —
-        // owns the blank-transcript rule.)
+        // Escalating this would turn a broken install into cloud traffic and
+        // make "the model never loaded" look like a healthy turn.
         assertTrue(intents.isEmpty())
-
         engine.stop()
     }
 
@@ -1124,9 +1250,6 @@ class VoiceAsrEngineTest {
             reason = RouterStageDiagnostic.REASON_MODEL_NOT_LOADED,
             transcript = "pause",
         )
-
-        // Escalating this would turn a broken install into cloud traffic and
-        // make "the model never loaded" look like a healthy turn.
         assertTrue(intents.isEmpty())
         verify(audioFeedbackRenderer).submitEarcon(EarconId.ERROR)
 
@@ -1141,18 +1264,16 @@ class VoiceAsrEngineTest {
         signal.onWakeWordDetected()
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
-        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
-            flowOf(
-                VoiceSegmenterResult.SpeechEnded(
-                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
-                    speechOnsetSample = 2,
-                ),
-                VoiceSegmenterResult.SpeechEnded(
-                    listOf(PcmAudioFrame(shortArrayOf(400, 300, 200, 100), 16000)),
-                    speechOnsetSample = 2,
-                ),
-            ),
-        )
+        // NO QUEUE: recognition no longer blocks the collector, so each utterance settles
+        // before the next is emitted — a boundary case the spec routes normally.
+        val paced = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(paced)
+        suspend fun emitAndSettle(frames: List<PcmAudioFrame>) {
+            paced.emit(VoiceSegmenterResult.SpeechEnded(frames, speechOnsetSample = 2))
+            // Settle recognition without advancing virtual time: an idle drain would run the
+            // grace timer and close the window between the two utterances.
+            repeat(100) { runCurrent() }
+        }
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
@@ -1161,7 +1282,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         val intents = mutableListOf<VoiceIntent>()
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
@@ -1171,6 +1291,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
@@ -1180,9 +1303,16 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
-        advanceUntilIdle()
+        // Subscribe the collector without advancing virtual time: an idle drain here would run
+        // the (600 s) grace timer and close the window before either utterance escalates.
+        runCurrent()
+        emitAndSettle(listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)))
+        emitAndSettle(listOf(PcmAudioFrame(shortArrayOf(400, 300, 200, 100), 16000)))
 
         assertEquals("independent utterances own independent logical dispatches", 2, intents.size)
         val cloud = intents.map { it as VoiceIntent.CloudRoute }
@@ -1219,7 +1349,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         val intents = mutableListOf<VoiceIntent>()
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
@@ -1232,16 +1361,23 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
         engine.scope = this
+
         engine.start(
             backend = FakeAsrBackend("unclear question"),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
         advanceUntilIdle()
 
@@ -1256,6 +1392,73 @@ class VoiceAsrEngineTest {
         // that has nothing to do with the claim. `GracePeriodSignalTest` asserts the property directly,
         // where the window state is controlled: a claim for a superseded window is refused AND the
         // successor's allowance survives it.
+        engine.stop()
+    }
+
+    @Test
+    fun `an escalation refuses when a capture-disallowing close lands during recognition`() = runTest {
+        // #28 round 2: the production backgrounded-with-listening-context case never closes the
+        // window at all (the service's gate-keyed path skips the close), so escalation dispatches
+        // under the still-open window -- that is pinned by the service wiring test. What THIS
+        // engine guard must refuse is a close that DID land during recognition (the gate
+        // disallowed capture): a privacy close ends the window for an in-flight utterance too.
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            ),
+        )
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = false,
+                confidence = 0f,
+                completionSample = 4000,
+            ),
+        )
+        val intents = mutableListOf<VoiceIntent>()
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            // The app backgrounds WHILE recognition is suspended.
+            intentRecognizer = SuccessorWakeRecognizer(
+                reason = RouterStageDiagnostic.REASON_CLASSIFY_FAILED,
+            ) { signal.onAppBackgrounded() },
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = signal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
+            context = context,
+        )
+        engine.scope = this
+
+        engine.start(
+            backend = FakeAsrBackend("unclear question"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "a privacy close that landed during recognition must refuse the escalation " +
+                "(intents=${intents.map { (it as? VoiceIntent.CloudRoute)?.windowGeneration }})",
+            intents.none { it is VoiceIntent.CloudRoute },
+        )
         engine.stop()
     }
 
@@ -1278,7 +1481,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         val recognizer = NotReadyRecognizer()
         val intents = mutableListOf<VoiceIntent>()
         val engine = VoiceAsrEngine(
@@ -1289,6 +1491,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = GracePeriodSignal(timeoutMs = 30_000L),
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
@@ -1298,7 +1503,10 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
         advanceUntilIdle()
 
@@ -1308,7 +1516,6 @@ class VoiceAsrEngineTest {
         assertTrue(intents.isEmpty())
         assertEquals(0, recognizer.recognizes)
         verify(audioFeedbackRenderer).submitEarcon(EarconId.ERROR)
-
         engine.stop()
     }
 
@@ -1343,6 +1550,7 @@ class VoiceAsrEngineTest {
                 ),
             ),
         )
+
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
@@ -1352,7 +1560,6 @@ class VoiceAsrEngineTest {
                 threshold = 0.812f,
             ),
         )
-
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -1361,6 +1568,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = GracePeriodSignal(timeoutMs = 30_000L),
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
@@ -1370,9 +1580,10 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
+
         return engine
     }
 
@@ -1389,6 +1600,7 @@ class VoiceAsrEngineTest {
         currentLocale: () -> Locale = { Locale.ENGLISH },
         speechEndSample: Int = 0,
         completionSample: Int = 4000,
+        detectedLanguage: String? = null,
     ): Pair<VoiceAsrEngine, MutableList<VoiceIntent>> {
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
@@ -1409,7 +1621,6 @@ class VoiceAsrEngineTest {
                 completionSample = completionSample,
             ),
         )
-
         val intents = mutableListOf<VoiceIntent>()
         // A real signal, so the window budget under test is the real one.
         val signal = GracePeriodSignal(timeoutMs = 30_000L)
@@ -1422,27 +1633,34 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
             templateResolver = templateResolver,
             currentLocale = currentLocale,
         )
         engine.scope = this
         engine.start(
-            backend = FakeAsrBackend(transcript),
+            backend = FakeAsrBackend(transcript, detectedLanguage = detectedLanguage),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
         advanceUntilIdle()
+
         return engine to intents
     }
 
     // ── Translation stage wiring ───────────────────────────────────────
-
     @Test
     fun `non-English transcript translated by stage before intent routing when backend cannot translate`() = runTest {
+        // Production Canary returns English text with configured src lang (de/es/fr), not "en".
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
@@ -1461,7 +1679,7 @@ class VoiceAsrEngineTest {
                 confidence = 0f,
             ),
         )
-        `when`(translationStage.ensureReady("zh")).thenReturn(Result.success(Unit))
+        `when`(translationStage.isReady("zh")).thenReturn(true)
         `when`(translationStage.translate("你好", "zh")).thenReturn(Result.success("hello"))
 
         engine = VoiceAsrEngine(
@@ -1472,21 +1690,23 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
-
         engine.start(
             backend = ResultBackend(AsrResult(text = "你好", detectedLanguage = "zh")),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
-        verify(translationStage).ensureReady("zh")
+        verify(translationStage).isReady("zh")
         verify(translationStage).translate("你好", "zh")
         assertTrue("Expected translated 'hello' to reach recognizer", recognizer.calls.contains("recognize:hello"))
         val routed = recognizer.inputs.single()
@@ -1515,7 +1735,7 @@ class VoiceAsrEngineTest {
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             WakeWordResult(detected = false, confidence = 0f),
         )
-        `when`(translationStage.ensureReady("zh")).thenReturn(Result.success(Unit))
+        `when`(translationStage.isReady("zh")).thenReturn(true)
         `when`(translationStage.translate("倒回去3分钟。", "zh"))
             .thenReturn(Result.success("Go back to 3 minutes."))
 
@@ -1527,17 +1747,19 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
-
         engine.start(
             backend = ResultBackend(AsrResult(text = "倒回去3分钟。", detectedLanguage = "zh")),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1567,7 +1789,6 @@ class VoiceAsrEngineTest {
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             WakeWordResult(detected = false, confidence = 0f),
         )
-
         engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -1576,17 +1797,19 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
-
         engine.start(
             backend = ResultBackend(AsrResult(text = "pause", detectedLanguage = "en")),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1602,7 +1825,6 @@ class VoiceAsrEngineTest {
 
     @Test
     fun `canary result semantics yield backend envelope with configured source lang`() = runTest {
-        // Production Canary returns English text with configured src lang (de/es/fr), not "en".
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
@@ -1618,7 +1840,6 @@ class VoiceAsrEngineTest {
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             WakeWordResult(detected = false, confidence = 0f),
         )
-
         engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -1627,10 +1848,12 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
-
         val canaryResult = CanaryFlashBackend.asrResultForTranslatedText(
             text = "Go back to 3 minutes.",
             sourceLanguage = "de",
@@ -1641,7 +1864,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1683,7 +1906,7 @@ class VoiceAsrEngineTest {
             `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
                 WakeWordResult(detected = false, confidence = 0f),
             )
-            `when`(translationStage.ensureReady("yue")).thenReturn(Result.success(Unit))
+            `when`(translationStage.isReady("yue")).thenReturn(true)
             `when`(translationStage.translate("播放。", "yue")).thenReturn(Result.success("Play."))
 
             engine = VoiceAsrEngine(
@@ -1694,6 +1917,9 @@ class VoiceAsrEngineTest {
                 gracePeriodSignal = gracePeriodSignal,
                 audioFeedbackRenderer = audioFeedbackRenderer,
                 translationStage = translationStage,
+                collectionAuthority = authority,
+                retentionSink = retentionSink,
+                segmentObserver = observer,
                 context = context,
             )
             engine.scope = this
@@ -1704,7 +1930,7 @@ class VoiceAsrEngineTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = {},
+                onIntent = { _, _, _ -> false },
             )
             advanceUntilIdle()
 
@@ -1714,7 +1940,7 @@ class VoiceAsrEngineTest {
             assertTrue(
                 "Expected source-first log, got: $asrLog",
                 asrLog.matches(
-                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.'"""),
+                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.' \((\d+)ms\)"""),
                 ),
             )
             assertTrue(recognizer.calls.contains("recognize:Play."))
@@ -1732,6 +1958,7 @@ class VoiceAsrEngineTest {
             val ensureReady: Result<Unit>,
             val translateResult: Result<String>?,
         )
+
         val cases = listOf(
             Case("fail-ready", Result.failure(IllegalStateException("no model")), null),
             Case("fail-translate", Result.success(Unit), Result.failure(IllegalStateException("mlkit"))),
@@ -1756,11 +1983,10 @@ class VoiceAsrEngineTest {
             `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
                 WakeWordResult(detected = false, confidence = 0f),
             )
-            `when`(localTranslation.ensureReady("zh")).thenReturn(case.ensureReady)
+            `when`(localTranslation.isReady("zh")).thenReturn(case.ensureReady.isSuccess)
             if (case.translateResult != null) {
                 `when`(localTranslation.translate("你好", "zh")).thenReturn(case.translateResult)
             }
-
             engine = VoiceAsrEngine(
                 voiceAudioProcessor = voiceAudioProcessor,
                 utteranceFilter = utteranceFilter,
@@ -1769,6 +1995,9 @@ class VoiceAsrEngineTest {
                 gracePeriodSignal = gracePeriodSignal,
                 audioFeedbackRenderer = audioFeedbackRenderer,
                 translationStage = localTranslation,
+                collectionAuthority = authority,
+                retentionSink = retentionSink,
+                segmentObserver = observer,
                 context = context,
             )
             engine.scope = this
@@ -1779,7 +2008,7 @@ class VoiceAsrEngineTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = {},
+                onIntent = { _, _, _ -> false },
             )
             advanceUntilIdle()
 
@@ -1814,7 +2043,6 @@ class VoiceAsrEngineTest {
                 confidence = 0f,
             ),
         )
-
         engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -1823,17 +2051,19 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
-
         engine.start(
             backend = ResultBackend(AsrResult(text = "pause", detectedLanguage = "en")),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1844,15 +2074,133 @@ class VoiceAsrEngineTest {
     }
 
     // ── Wake-word detection paths ──────────────────────────────────────
-
     private fun CoroutineScope.createEngineWithSpeech(
         recognizer: VoiceRecognizer,
         wakeWordResult: WakeWordResult,
+    ) = createEngineWithSpeech(observer, retentionSink, authority, recognizer, wakeWordResult)
+
+    @Test
+    fun `no allowance authority - a consented capture is still admitted and retained while recognition proceeds`() = runTest {
+        val retention = ContributionRetentionSink()
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val bareObserver = SegmentObserver(
+            CollectionGate { _ -> true },
+            retention,
+            liveAuthority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        createEngineWithSpeech(bareObserver, retention, liveAuthority, recognizer, WakeWordResult(detected = false, confidence = 0f, completionSample = 4000))
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Headset(hasMicrophone = true),
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+
+        assertTrue("a consented capture with no allowance authority must be admitted", recognizer.calls.any { it.startsWith("recognize:") })
+        assertEquals("exactly one capture retained from the bare path", 1, retention.retainedCount())
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `prepaid positive companion - the same engine path retains exactly one capture`() = runTest {
+        val retention = ContributionRetentionSink()
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val prepaidObserver = SegmentObserver(
+            CollectionGate { _ -> true },
+            retention,
+            liveAuthority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        createEngineWithSpeech(prepaidObserver, retention, liveAuthority, recognizer, WakeWordResult(detected = false, confidence = 0f, completionSample = 4000))
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Headset(hasMicrophone = true),
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+
+        val candidate = retention.retainedSnapshot().singleOrNull()
+        assertTrue("the prepaid positive companion must retain exactly one capture", candidate != null)
+        assertEquals(1L, candidate!!.context.captureSession)
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `an over-ceiling capture is refused at admission and recognition still proceeds`() = runTest {
+        val retention = ContributionRetentionSink()
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val overObserver = SegmentObserver(
+            CollectionGate { _ -> true },
+            retention,
+            liveAuthority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        // The clip starts from zero at SpeechStarted, so the ceiling binds the SEGMENT's actual
+        // size at commit/completion, not a producer-size counter read from the native buffer: an
+        // utterance whose encoded WAV exceeds the per-clip ceiling must still be refused.
+        val oversized = ShortArray((ContributionCeilings.MAX_CLIP_BYTES / 2L + 44L).toInt() + 1) { 300 }
+        createEngineWithEvents(
+            overObserver,
+            retention,
+            liveAuthority,
+            listOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(oversized, 16000)),
+                    speechOnsetSample = 2,
+                ),
+            ),
+            recognizer,
+        )
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Headset(hasMicrophone = true),
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+        verify(voiceAudioProcessor, times(0)).drainSpeechPcm(org.mockito.kotlin.any<ShortArray>())
+        assertEquals("nothing may be retained from an over-ceiling capture", 0, retention.retainedCount())
+        assertEquals(0L, retention.retainedBytes())
+        assertTrue(
+            "recognition continues: the utterance still reached the recognizer after retention refused",
+            recognizer.calls.any { it.startsWith("recognize:") },
+        )
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    private fun CoroutineScope.createEngineWithSpeech(
+        observer: SegmentObserver,
+        sink: ContributionRetentionSink,
+        authorityOverride: () -> AuthorityDecision,
+        recognizer: VoiceRecognizer,
+        wakeWordResult: WakeWordResult,
     ) {
+        `when`(utteranceFilter.shouldProcess(any(), any(), any(), any())).thenReturn(true)
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(
             flowOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
                 ),
@@ -1862,7 +2210,6 @@ class VoiceAsrEngineTest {
         kotlinx.coroutines.runBlocking {
             `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(wakeWordResult)
         }
-
         engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -1871,6 +2218,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = gracePeriodSignal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = authorityOverride,
+            retentionSink = sink,
+            segmentObserver = observer,
             context = context,
         )
         engine.scope = this
@@ -1888,7 +2238,6 @@ class VoiceAsrEngineTest {
             ),
         )
         val handledIntents = mutableListOf<VoiceIntent>()
-
         engine.start(
             backend = FakeAsrBackend(
                 "Auris skip forward",
@@ -1902,15 +2251,16 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { handledIntents += it },
+            onIntent = { intent, _, _ ->
+                handledIntents += intent
+                false
+            },
         )
         advanceUntilIdle()
-
         verify(gracePeriodSignal).onWakeWordDetected()
         verify(audioFeedbackRenderer).submitEarcon(EarconId.WAKE_WORD)
         assertEquals(listOf("ensureReady", "recognize:skip forward"), recognizer.calls)
         assertEquals(listOf(VoiceIntent.Playback.Pause), handledIntents)
-
         engine.stop()
     }
 
@@ -1925,7 +2275,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         engine.start(
             backend = FakeAsrBackend(
                 "Auris",
@@ -1935,10 +2284,9 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
-
         verify(gracePeriodSignal).onWakeWordDetected()
         verify(audioFeedbackRenderer).submitEarcon(EarconId.WAKE_WORD)
         // Nothing was asked: a wake-only capture starts the session, it is not a
@@ -1949,6 +2297,12 @@ class VoiceAsrEngineTest {
         engine.stop()
     }
 
+    // ── Capture attachment gates the stream hand-off ─────────────────
+    //
+    // A confirmed stream is only handed to the engine once the native VAD pipeline has
+    // attached. A start that ends before attaching (backend failure, cancellation) must
+    // leave the stream owned by the caller so it can be closed — never a live microphone
+    // with no consumer.
     @Test
     fun `negative detection in WakeWord mode drops segment`() = runTest {
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
@@ -1960,17 +2314,15 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         engine.start(
             backend = FakeAsrBackend("pause"),
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
-
         verify(gracePeriodSignal, never()).onWakeWordDetected()
         verify(audioFeedbackRenderer, never()).submitEarcon(any())
         assertTrue("Expected no ASR calls, got ${recognizer.calls}", recognizer.calls.isEmpty())
@@ -1978,17 +2330,11 @@ class VoiceAsrEngineTest {
         engine.stop()
     }
 
-    // ── Capture attachment gates the stream hand-off ─────────────────
-    //
-    // A confirmed stream is only handed to the engine once the native VAD pipeline has
-    // attached. A start that ends before attaching (backend failure, cancellation) must
-    // leave the stream owned by the caller so it can be closed — never a live microphone
-    // with no consumer.
-
     @Test
     fun `a pipeline that fails to attach reports the stream was not taken`() = runTest {
         createEngine()
         `when`(backend.ensureReady()).thenReturn(Result.success(Unit))
+
         `when`(voiceAudioProcessor.attachCapture()).thenReturn(false)
 
         val attachment = engine.start(
@@ -1997,12 +2343,10 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
-
         assertFalse("the pipeline never attached capture", attachment.await())
         verify(voiceAudioProcessor, never()).startProcessing()
-
         engine.stop()
     }
 
@@ -2010,17 +2354,16 @@ class VoiceAsrEngineTest {
     fun `a pipeline that attaches reports the start took the stream`() = runTest {
         createEngine()
         `when`(backend.ensureReady()).thenReturn(Result.success(Unit))
-
         val attachment = engine.start(
             backend = backend,
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
-
         assertTrue("the pipeline attached capture", attachment.await())
+
         verify(voiceAudioProcessor).attachCapture()
 
         engine.stop()
@@ -2042,11 +2385,11 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
+
         assertFalse("the pipeline never attached capture", attachment.await())
         verify(voiceAudioProcessor, never()).startProcessing()
-
         // The engine never took the stream, so the service releases it and it must be closed.
         acquisition.release()
         assertEquals("the confirmed stream must be closed", 1, platform.closeCalls)
@@ -2061,7 +2404,6 @@ class VoiceAsrEngineTest {
         `when`(backend.ensureReady()).thenReturn(Result.success(Unit))
         val platform = FakeAcquisitionPlatform()
         val acquisition = RouteAcquisition(platform, timeoutMs = 1_000L, pollIntervalMs = 10L)
-
         assertTrue(acquisition.confirmCaptureStream())
         val attachment = engine.start(
             backend = backend,
@@ -2069,10 +2411,10 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = {},
+            onIntent = { _, _, _ -> false },
         )
-        assertTrue("the pipeline attached capture", attachment.await())
 
+        assertTrue("the pipeline attached capture", attachment.await())
         acquisition.handOffStream()
         acquisition.release()
         // Handed off: the engine owns the live stream, so release must not close it.
@@ -2108,7 +2450,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         val intents = mutableListOf<VoiceIntent>()
         val recognizer = SuccessorWakeWithCloudResultRecognizer(
             onSuspended = { signal.onWakeWordDetected() },
@@ -2122,6 +2463,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
         engine.scope = this
@@ -2131,10 +2475,12 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
         advanceUntilIdle()
-
         assertEquals("exactly one cloud dispatch", 1, intents.size)
         val cloud = intents.single() as VoiceIntent.CloudRoute
         assertEquals(
@@ -2158,7 +2504,6 @@ class VoiceAsrEngineTest {
             cloud.logicalRequestId,
         )
         verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
-
         engine.stop()
     }
 
@@ -2188,7 +2533,6 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         val intents = mutableListOf<VoiceIntent>()
         var receivedAdmittedId: String? = null
         // Returns a CloudRoute WITHOUT logicalRequestId (simulating dialog completion).
@@ -2203,7 +2547,6 @@ class VoiceAsrEngineTest {
                 return VoiceRecognizeResult(
                     intent = VoiceIntent.CloudRoute(
                         request = "What is the weather?",
-                        tier = VoiceIntent.CloudTier.Unknown,
                         windowGeneration = null,
                         origin = VoiceIntent.CloudRouteOrigin.ModelCall,
                         logicalRequestId = null, // dialog-completed: no identity
@@ -2212,6 +2555,7 @@ class VoiceAsrEngineTest {
             }
             override fun release() = Unit
         }
+
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -2220,6 +2564,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
         engine.scope = this
@@ -2229,10 +2576,12 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
         )
         advanceUntilIdle()
-
         assertEquals("exactly one intent dispatched", 1, intents.size)
         val cloud = intents.single() as VoiceIntent.CloudRoute
         assertNotNull("recognizer received an admitted ID", receivedAdmittedId)
@@ -2245,7 +2594,6 @@ class VoiceAsrEngineTest {
             "the stamped ID is non-empty",
             !cloud.logicalRequestId.isNullOrBlank(),
         )
-
         engine.stop()
     }
 
@@ -2276,15 +2624,12 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         // Set up a REAL dialog manager with a pending dialog begun by utterance A.
         val dialogManager = au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager(
             au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper(),
         )
         assertNull(
             dialogManager.resolve(
-                "Ask about weather.",
-                "<start_function_call>call:dialog_control{action:<escape>begin<escape>}<end_function_call>",
                 au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                     name = "dialog_control",
                     action = "begin",
@@ -2293,8 +2638,8 @@ class VoiceAsrEngineTest {
                 admittedId = admittedA,
             ),
         )
-        assertEquals(admittedA, dialogManager.pendingDialog?.logicalRequestId)
 
+        assertEquals(admittedA, dialogManager.pendingDialog?.logicalRequestId)
         // Capture the engine-stamped intent.
         val engineIntents = mutableListOf<VoiceIntent>()
         var engineAdmittedId: String? = null
@@ -2309,8 +2654,6 @@ class VoiceAsrEngineTest {
                 engineAdmittedId = logicalRequestId
                 // Complete the real dialog with this utterance (B).
                 val completedIntent = dialogManager.resolve(
-                    "What is the weather?",
-                    "<start_function_call>call:dialog_control{action:<escape>provide_slot<escape>}<end_function_call>",
                     au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                         name = "dialog_control",
                         action = "provide_slot",
@@ -2322,6 +2665,7 @@ class VoiceAsrEngineTest {
             }
             override fun release() = Unit
         }
+
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
             utteranceFilter = utteranceFilter,
@@ -2330,6 +2674,9 @@ class VoiceAsrEngineTest {
             gracePeriodSignal = signal,
             audioFeedbackRenderer = audioFeedbackRenderer,
             translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
             context = context,
         )
         engine.scope = this
@@ -2339,11 +2686,13 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { engineIntents += it },
+            onIntent = { intent, _, _ ->
+                engineIntents += intent
+                false
+            },
         )
         advanceUntilIdle()
         engine.stop()
-
         // Step 1: Engine stamped the dialog-completed route with the utterance's admitted ID.
         assertNotNull("engine minted an admitted ID", engineAdmittedId)
         assertEquals("exactly one intent dispatched", 1, engineIntents.size)
@@ -2353,7 +2702,6 @@ class VoiceAsrEngineTest {
             engineAdmittedId,
             stampedCloud.logicalRequestId,
         )
-
         // Step 2: Drive the engine-stamped intent through real sink → real WebSocket transport.
         val sentTextFrames = mutableListOf<String>()
         val mockSocket = object : okhttp3.WebSocket {
@@ -2367,6 +2715,7 @@ class VoiceAsrEngineTest {
             }
             override fun send(bytes: okio.ByteString): Boolean = true
         }
+
         val wsClient = object : okhttp3.OkHttpClient() {
             override fun newWebSocket(request: okhttp3.Request, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
                 listener.onOpen(
@@ -2382,17 +2731,7 @@ class VoiceAsrEngineTest {
                 return mockSocket
             }
         }
-        val realRoute = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnRoute(
-            baseUrl = "https://example.com",
-            tokenProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding {
-                override suspend fun currentToken(): String = "test-token"
-                override suspend fun refreshToken() = Unit
-            },
-            transport = au.com.shiftyjelly.pocketcasts.repositories.cloud.WebSocketCloudTurnTransport(
-                "https://example.com",
-                wsClient,
-            ),
-        )
+
         val conversationAdmission = au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudConversationAdmission()
         val sink = au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudRouteSink(
             resolveBaseUrl = { "https://example.com" },
@@ -2413,8 +2752,12 @@ class VoiceAsrEngineTest {
                 )
             },
             analytics = mock(),
-            routeInvoker = { turn -> realRoute.route(turn) },
-            searchResultsRenderer = mock(),
+            transportFactory = { _, _, _ ->
+                au.com.shiftyjelly.pocketcasts.repositories.cloud.WebSocketCloudTurnTransport(
+                    "https://example.com",
+                    wsClient,
+                )
+            },
             templateResolver = mock(),
             currentLocale = { java.util.Locale.US },
             isHostPlaying = { false },
@@ -2423,11 +2766,13 @@ class VoiceAsrEngineTest {
             privacyClosureCount = { 0 },
             episodeDurationSeconds = { 0 },
             audioPlayer = mock(),
+            currentPlaybackPositionMs = { null },
+            elapsedNowMs = { 0L },
+            onsetClockNowMs = { 0L },
         )
         conversationAdmission.beginOrigin(stampedCloud.windowGeneration ?: 0L)
         val prepared = sink.prepareTurn(
             request = stampedCloud.request,
-            tier = stampedCloud.tier,
             context = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext(
                 episodeId = "ep-1",
                 clientPositionMs = 50_000L,
@@ -2441,7 +2786,6 @@ class VoiceAsrEngineTest {
             sourceLanguage = null,
         )!!
         sink.dispatchPrepared(prepared)
-
         // Step 3: Verify the encoded wire frame carries the engine-stamped ID.
         assertTrue("at least one text frame sent", sentTextFrames.isNotEmpty())
         val encodedFrame = sentTextFrames.first()
@@ -2534,7 +2878,6 @@ class VoiceAsrEngineTest {
             return VoiceRecognizeResult(
                 intent = VoiceIntent.CloudRoute(
                     request = input.routerTranscript,
-                    tier = VoiceIntent.CloudTier.Unknown,
                     windowGeneration = null, // will be overwritten by engine's stamp
                     origin = VoiceIntent.CloudRouteOrigin.ModelCall,
                     logicalRequestId = logicalRequestId,
@@ -2558,7 +2901,7 @@ class VoiceAsrEngineTest {
                 modelRelease = null,
                 quant = null,
                 inputFormat = null,
-                sourceLanguage = null,
+                sourceLanguage = input.sourceLanguage,
                 translationKind = "none",
                 classifierLabel = null,
                 finalOutcome = RouterStageDiagnostic.OUTCOME_NO_INTENT,
@@ -2569,10 +2912,172 @@ class VoiceAsrEngineTest {
                 requestId = "test-utterance-identity",
             ),
         )
-
         override fun release() = Unit
     }
 
+    @Test
+    fun `two identical dispatched intents receive distinct invocation tokens bound to their own captures`() = runTest {
+        authority = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val admittingObserver = SegmentObserver(
+            CollectionGate { _ -> true },
+            retentionSink,
+            authority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        // NO QUEUE: recognition no longer blocks the collector, so each utterance settles
+        // before the next is emitted — a boundary case the spec routes normally.
+        val paced = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(paced)
+        `when`(voiceAudioProcessor.speechPcmSize()).thenReturn(800)
+        `when`(voiceAudioProcessor.drainSpeechPcm(any())).thenReturn(800)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(true))
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = false,
+                confidence = 0f,
+                completionSample = 4000,
+            ),
+        )
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.Playback.Pause),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = admittingObserver,
+            context = context,
+        )
+        engine.scope = this
+        val tokens = mutableListOf<VoiceAsrEngine.InvocationToken>()
+        val gotIntents = mutableListOf<VoiceIntent>()
+        engine.start(
+            backend = bleedingBackendForLifecycle(),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, token, requestId ->
+                gotIntents += intent
+                if (token != null) tokens += token
+                // Simulate an instant execution: release the no-queue slot via the admitted id.
+                engine.noteExecutionSettled(requestId)
+                true
+            },
+        )
+        advanceUntilIdle()
+        suspend fun emitUtterance() {
+            paced.emit(VoiceSegmenterResult.SpeechStarted(0L))
+            paced.emit(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            )
+            advanceUntilIdle()
+        }
+        emitUtterance()
+        emitUtterance()
+
+        engine.stop()
+        assertEquals(listOf(VoiceIntent.Playback.Pause, VoiceIntent.Playback.Pause), gotIntents)
+        assertEquals("both identical dispatches must carry a token", 2, tokens.size)
+        assertTrue("identical intents are DIFFERENT dispatches", tokens[0].id != tokens[1].id)
+        assertTrue("different dispatches belong to different captures", tokens[0].captureId != tokens[1].captureId)
+    }
+
+    @Test
+    fun `a result reported after stop or settle is dropped, not applied`() = runTest {
+        authority = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val admittingObserver = SegmentObserver(
+            CollectionGate { _ -> true },
+            retentionSink,
+            authority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            ),
+        )
+        `when`(voiceAudioProcessor.speechPcmSize()).thenReturn(800)
+        `when`(voiceAudioProcessor.drainSpeechPcm(any())).thenReturn(800)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(true))
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = false,
+                confidence = 0f,
+                completionSample = 4000,
+            ),
+        )
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.Playback.Pause),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = admittingObserver,
+            context = context,
+        )
+        engine.scope = this
+        var stopped: VoiceAsrEngine.InvocationToken? = null
+        engine.start(
+            backend = bleedingBackendForLifecycle(),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, token, _ ->
+                if (token != null) stopped = token
+                false
+            },
+        )
+        advanceUntilIdle()
+        engine.stop()
+        assertEquals(
+            "a stop must end the invocation; a late result must be refused",
+            false,
+            engine.reportExecutionResult(checkNotNull(stopped), au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ExecutionOutcome.Success),
+        )
+    }
+    private fun bleedingBackendForLifecycle(): AsrBackend = object : AsrBackend {
+        override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+
+        override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult = AsrResult("pause")
+
+        override val requiredModel = ModelSpec(
+            files = listOf(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelFile(
+                    url = "u",
+                    filename = "f",
+                    manifestId = "asr-1",
+                ),
+            ),
+            targetDir = "manifest-version-1",
+        )
+        override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+
+        override fun release() = Unit
+    }
     private class RecordingRecognizer(
         private val intent: VoiceIntent?,
     ) : VoiceRecognizer {
@@ -2601,6 +3106,7 @@ class VoiceAsrEngineTest {
 
         override fun release() = Unit
     }
+
 
     /**
      * Returns a cloud route and SUSPENDS inside recognize() until released, so the test controls how
@@ -2631,19 +3137,8 @@ class VoiceAsrEngineTest {
 
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val intents = mutableListOf<VoiceIntent>()
-        val engine = VoiceAsrEngine(
-            voiceAudioProcessor = voiceAudioProcessor,
-            utteranceFilter = utteranceFilter,
-            intentRecognizer = GatingCloudRecognizer(gate),
-            wakeWordDetector = wakeWordDetector,
-            gracePeriodSignal = signal,
-            audioFeedbackRenderer = audioFeedbackRenderer,
-            translationStage = translationStage,
-            context = context,
-            playbackContext = provider,
-        )
-        engine.scope = this
-
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
         `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
             au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
@@ -2652,12 +3147,11 @@ class VoiceAsrEngineTest {
                 completionSample = 4000,
             ),
         )
-
         // SpeechStarted first (the boundary), so the snapshot is taken; THEN the segment. The
         // segmenter's SpeechEnded carries the whole utterance, but the engine must hold the snapshot
         // from the earlier boundary -- not sample again when the segment is classified.
         val segments = flow {
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(0L))
             emit(
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
@@ -2666,6 +3160,24 @@ class VoiceAsrEngineTest {
             )
         }
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(voiceAudioProcessor.speechPcmSize()).thenReturn(800)
+        `when`(voiceAudioProcessor.drainSpeechPcm(any())).thenReturn(800)
+
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = GatingCloudRecognizer(gate),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = signal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            playbackContext = provider,
+        )
+        engine.scope = this
 
         engine.start(
             backend = FakeAsrBackend("play something"),
@@ -2673,13 +3185,16 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intents += it },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                true
+            },
         )
 
         // Speech has started and the snapshot has been taken. Release ASR only now: everything after
         // this point -- recognition, routing, dispatch -- happens AFTER the boundary, and none of it
         // may change what the turn says.
-        advanceUntilIdle()
+        runCurrent()
         assertEquals("exactly one boundary read, at SpeechStarted", 1, reads)
         gate.complete(Unit)
         advanceUntilIdle()
@@ -2705,7 +3220,6 @@ class VoiceAsrEngineTest {
             return VoiceRecognizeResult(
                 intent = VoiceIntent.CloudRoute(
                     request = input.routerTranscript,
-                    tier = VoiceIntent.CloudTier.Premium,
                 ),
             )
         }
@@ -2716,6 +3230,7 @@ class VoiceAsrEngineTest {
     private class FakeAsrBackend(
         private val transcript: String,
         private val tokens: List<AsrToken>? = null,
+        private val detectedLanguage: String? = null,
     ) : AsrBackend {
         /** Counted so a test can assert a segment never reached transcription. */
         var transcribeCalls = 0
@@ -2725,7 +3240,7 @@ class VoiceAsrEngineTest {
 
         override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
             transcribeCalls += 1
-            return AsrResult(transcript, tokens = tokens)
+            return AsrResult(transcript, detectedLanguage = detectedLanguage, tokens = tokens)
         }
 
         override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
@@ -2734,7 +3249,6 @@ class VoiceAsrEngineTest {
 
         override fun release() = Unit
     }
-
     private class ResultBackend(
         private val result: AsrResult,
         private val canTranslateToEnglish: Boolean = false,
@@ -2749,10 +3263,8 @@ class VoiceAsrEngineTest {
             supportedLanguages = setOf("zh", "en", "de"),
             canTranslateToEnglish = canTranslateToEnglish,
         )
-
         override fun release() = Unit
     }
-
     private class FakeAcquisitionPlatform : RouteAcquisitionPlatform {
         var openCalls = 0
         var closeCalls = 0
@@ -2771,11 +3283,9 @@ class VoiceAsrEngineTest {
 
         override fun clearCommunicationDevice() = Unit
 
-        override fun audioMode(): Int = AudioManager.MODE_NORMAL
-
-        override fun setAudioMode(mode: Int) = Unit
-
         override fun deviceType(deviceId: Int): Int? = AudioDeviceInfo.TYPE_WIRED_HEADSET
+
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream(): Int {
             openCalls++
@@ -2784,8 +3294,1118 @@ class VoiceAsrEngineTest {
 
         override fun startInputStream(): Boolean = true
 
-        override fun closeInputStream() {
+        override fun openStreamGeneration(): Long? = null
+
+        override fun closeInputStream(generation: Long?) {
             closeCalls++
         }
+    }
+
+    @Test
+    fun `the engine drives REAL segment events through the observer - frozen context, no double gate check`() = runTest {
+        val retention = ContributionRetentionSink()
+        var gateChecks = 0
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        observer = SegmentObserver(
+            CollectionGate { _ ->
+                gateChecks++
+                true
+            },
+            retention,
+            liveAuthority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        createEngineWithSpeech(
+            observer,
+            retention,
+            liveAuthority,
+            recognizer = recognizer,
+            wakeWordResult = WakeWordResult(detected = false, confidence = 0f, completionSample = 4000),
+        )
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Headset(hasMicrophone = true),
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+        assertEquals(2, gateChecks)
+        val candidate = retention.retainedSnapshot().single()
+        assertEquals(1L, candidate.context.captureSession)
+        assertEquals("Headset", candidate.context.routeClass)
+        assertEquals(4L, candidate.incrementalSamplesAccounted)
+        assertTrue(candidate.pcm!!.contentEquals(shortArrayOf(100, 200, 300, 400)))
+        assertEquals(SegmentObservation.WakeState.NotDetected, candidate.wakeState)
+        engine.stop()
+        assertTrue(
+            "the capture must end Executed, was " + (candidate.outcome?.let { it::class.simpleName } ?: "null"),
+            candidate.outcome is CollectionOutcome.Executed,
+        )
+        assertEquals(candidate.context.captureId, (candidate.outcome as CollectionOutcome.Executed).captureId)
+        assertTrue((candidate.outcome as CollectionOutcome.Executed).dispatchedWithoutThrowing)
+    }
+
+    @Test
+    fun `stop during an open segment CANCELS it - partial discarded, nothing completes`() = runTest {
+        val sink = EngineObservationSink()
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        observer = SegmentObserver(
+            CollectionGate { true },
+            sink,
+            liveAuthority,
+            { issuedAuthorityForTests },
+            CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val pending = MutableSharedFlow<VoiceSegmenterResult>()
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(pending)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = intentRecognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = liveAuthority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = FakeAsrBackend("unused"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+        pending.emit(VoiceSegmenterResult.SpeechStarted(0L))
+        advanceUntilIdle()
+        pending.emit(VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null))
+        advanceUntilIdle()
+        engine.stop()
+        advanceUntilIdle()
+        assertEquals(1, sink.cancelled.size)
+        assertEquals("pipeline-stopped", sink.cancelled.single().reason)
+        assertTrue(sink.completed.isEmpty()) // listening closure discards ONLY the current partial
+    }
+
+    @Test
+    fun `gate OFF means the pipeline allocates NOTHING for upload across a full turn`() = runTest {
+        val sink = EngineObservationSink()
+        val deadSink = ContributionRetentionSink()
+        val deadAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = false, fullRevocation = true) }
+        observer = SegmentObserver(
+            CollectionGate { false },
+            sink,
+            deadAuthority,
+            { issuedAuthorityForTests },
+            CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        createEngineWithSpeech(
+            observer,
+            deadSink,
+            deadAuthority,
+            recognizer = recognizer,
+            wakeWordResult = WakeWordResult(detected = false, confidence = 0f, completionSample = 4000),
+        )
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+        engine.stop()
+        assertEquals(listOf("ensureReady", "recognize:play something"), recognizer.calls)
+        assertEquals(0, deadSink.retainedCount())
+        assertEquals(0L, deadSink.retainedBytes())
+        assertEquals(0, sink.started.size + sink.incremental.size + sink.completed.size)
+        assertEquals(0, observer.retainedBytes())
+    }
+    private class EngineObservationSink : au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentSink {
+        private var seq = 0L
+        override fun adopted(observation: SegmentObservation.Started, token: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ReservationToken?): Boolean = true
+        override fun admit(observation: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObservation.Admission): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ReservationToken? = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ReservationToken(observation.context.captureId, ++seq, observation.producerSamples.toLong() * 2)
+
+        val started = mutableListOf<SegmentObservation.Started>()
+        val incremental = mutableListOf<SegmentObservation.Incremental>()
+        val completed = mutableListOf<SegmentObservation.Completed>()
+        val cancelled = mutableListOf<SegmentObservation.Cancelled>()
+
+        override fun started(observation: SegmentObservation.Started): Boolean {
+            started += observation
+            return true
+        }
+        override fun incremental(observation: SegmentObservation.Incremental, samples: ShortArray) {
+            incremental += observation
+        }
+        override fun completed(observation: SegmentObservation.Completed): Boolean {
+            completed += observation
+            return true
+        }
+        override fun cancelled(observation: SegmentObservation.Cancelled) {
+            cancelled += observation
+        }
+        fun allObservedPcmSamples(): Int = completed.sumOf { o -> o.frames.sumOf { it.size } }
+    }
+
+    /** Engine over a caller-supplied event script, with a REAL observer and retention sink. */
+    private fun CoroutineScope.createEngineWithEvents(
+        observer: SegmentObserver,
+        sink: ContributionRetentionSink,
+        authorityOverride: () -> AuthorityDecision,
+        events: List<VoiceSegmenterResult>,
+        recognizer: VoiceRecognizer = RecordingRecognizer(VoiceIntent.Playback.Pause),
+    ) {
+        `when`(utteranceFilter.shouldProcess(any(), any(), any(), any())).thenReturn(true)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(flowOf(*events.toTypedArray()))
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(true))
+        kotlinx.coroutines.runBlocking {
+            `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+                WakeWordResult(detected = false, confidence = 0f, completionSample = 4000),
+            )
+        }
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authorityOverride,
+            retentionSink = sink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = bleedingBackendForLifecycle(),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+    }
+
+    /** U1 and U2 must be DIFFERENT lengths and contents, so a carried-over, truncated or
+     *  shifted clip cannot masquerade as its own utterance. */
+    private val utterance1 = listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000))
+    private fun utterance2(vararg samples: Short) = listOf(PcmAudioFrame(shortArrayOf(*samples), 16000))
+
+    private fun staleSnapshotObserverAndSink(): Triple<SegmentObserver, ContributionRetentionSink, () -> AuthorityDecision> {
+        val retention = ContributionRetentionSink()
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val observer = SegmentObserver(
+            CollectionGate { _ -> true },
+            retention,
+            liveAuthority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        return Triple(observer, retention, liveAuthority)
+    }
+
+    /** Stubs the native counters the way the UNCLEARED finished-utterance buffer would answer,
+     *  BEFORE the events run. */
+    private fun stubStaleNativeSnapshot() {
+        `when`(voiceAudioProcessor.speechPcmSize()).thenReturn(800)
+        `when`(voiceAudioProcessor.drainSpeechPcm(org.mockito.kotlin.any<ShortArray>())).thenReturn(800)
+    }
+
+    private fun assertClipIs(retention: ContributionRetentionSink, count: Int, expected: ShortArray, what: String) {
+        val clips = retention.retainedSnapshot()
+        assertEquals(count, clips.size)
+        clips.forEachIndexed { index, clip ->
+            assertEquals("$what: clip ${index + 1}", expected.toList(), clip.pcm?.toList())
+        }
+    }
+
+    @Test
+    fun `a stale finished-utterance snapshot is never drained, and each clip is its own utterance`() = runTest {
+        // THE BUG THIS FIXES: the native size counter at SpeechStarted is the FINISHED-utterance
+        // snapshot (it only fills at segment end and nothing clears it between utterances in a
+        // session), so the old start path drained the PREVIOUS utterance's audio as this one's
+        // prefix, and the stale accounting truncated or emptied the next commit. The stubs
+        // answer 800 exactly as that stale buffer would, and U2 is LONGER than U1 so a
+        // stale-accounting shift or truncation is visible in the clip contents.
+        val (observer, retention, liveAuthority) = staleSnapshotObserverAndSink()
+        createEngineWithEvents(
+            observer,
+            retention,
+            liveAuthority,
+            listOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance2(500, 600, 700, 800, 900, 1000), speechOnsetSample = 2),
+            ),
+        )
+        stubStaleNativeSnapshot()
+        advanceUntilIdle()
+        org.mockito.kotlin.verify(voiceAudioProcessor, org.mockito.kotlin.times(0))
+            .drainSpeechPcm(org.mockito.kotlin.any<ShortArray>())
+        org.mockito.kotlin.verify(voiceAudioProcessor, org.mockito.kotlin.times(0))
+            .drainSpeechTail(org.mockito.kotlin.any<ShortArray>(), org.mockito.kotlin.any(), org.mockito.kotlin.any())
+        val clips = retention.retainedSnapshot()
+        assertEquals("both utterances must be retained", 2, clips.size)
+        assertEquals("clip 1 is exactly utterance 1", utterance1.single().samples.toList(), clips[0].pcm?.toList())
+        assertEquals("clip 2 is exactly utterance 2 — none of utterance 1, nothing dropped", shortArrayOf(500, 600, 700, 800, 900, 1000).toList(), clips[1].pcm?.toList())
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a shorter second utterance is retained in full, never emptied by stale accounting`() = runTest {
+        val (observer, retention, liveAuthority) = staleSnapshotObserverAndSink()
+        createEngineWithEvents(
+            observer,
+            retention,
+            liveAuthority,
+            listOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance2(500, 600), speechOnsetSample = 2),
+            ),
+        )
+        stubStaleNativeSnapshot()
+        advanceUntilIdle()
+        val clips = retention.retainedSnapshot()
+        assertEquals(2, clips.size)
+        assertEquals("clip 2 is exactly the shorter utterance 2", shortArrayOf(500, 600).toList(), clips[1].pcm?.toList())
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a cutoff event during utterance 2 pulls none of utterance 1 into the clip`() = runTest {
+        // CUTOFF DURING U2 (spec case 1): the deleted SpeechContinuing step used to read the
+        // finished-utterance buffer here; now it collects nothing and the clip stays U2-only.
+        val (observer, retention, liveAuthority) = staleSnapshotObserverAndSink()
+        createEngineWithEvents(
+            observer,
+            retention,
+            liveAuthority,
+            listOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+                VoiceSegmenterResult.SpeechEnded(utterance2(500, 600, 700, 800, 900, 1000), speechOnsetSample = 2),
+            ),
+        )
+        stubStaleNativeSnapshot()
+        advanceUntilIdle()
+        org.mockito.kotlin.verify(voiceAudioProcessor, org.mockito.kotlin.times(0))
+            .drainSpeechTail(org.mockito.kotlin.any<ShortArray>(), org.mockito.kotlin.any(), org.mockito.kotlin.any())
+        val clips = retention.retainedSnapshot()
+        assertEquals(2, clips.size)
+        assertEquals("the cutoff committed nothing and the clip is still exactly utterance 2", shortArrayOf(500, 600, 700, 800, 900, 1000).toList(), clips[1].pcm?.toList())
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a follow-up that begins after the first's routing returns keeps both commands and both clips`() = runTest {
+        // BOUNDARY CASE: under the no-queue rule a follow-up that ENDS while utterance 1 is in
+        // local recognition is dropped by design. This test pins the boundary — the follow-up
+        // begins only after utterance 1's routing has returned — so both commands fire and both
+        // clips are retained in full, and nothing is carried over in either direction. A fixed
+        // cooldown after recognition would drop this follow-up and fail.
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        val (observer, retention, liveAuthority) = staleSnapshotObserverAndSink()
+        // NO QUEUE: recognition no longer blocks the collector, so the follow-up utterance is
+        // emitted only after utterance 1's recognition settles (the real phone gives the follow-up
+        // seconds of speech to overlap a shorter recognition; the boundary case must route).
+        val (engineStarted, emitAndSettle) = pacedTwoUtteranceEngine(
+            observer,
+            retention,
+            liveAuthority,
+            recognizer,
+        )
+        stubStaleNativeSnapshot()
+        engineStarted()
+        advanceUntilIdle() // the collector subscribes to the paced flow before the first emit
+        emitAndSettle(utterance1)
+        emitAndSettle(utterance2(500, 600))
+        val clips = retention.retainedSnapshot()
+        assertEquals("both clips exist", 2, clips.size)
+        assertEquals(utterance1.single().samples.toList(), clips[0].pcm?.toList())
+        assertEquals(shortArrayOf(500, 600).toList(), clips[1].pcm?.toList())
+        assertTrue(
+            "both utterances reached the recognizer",
+            recognizer.calls.count { it.startsWith("recognize:") } >= 2,
+        )
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    /** Builds the same engine [createEngineWithEvents] builds, but returns the start step and a
+     *  suspend emitter so the test can settle each utterance's recognition before the next
+     *  begins (the boundary case under the no-queue rule). */
+    private fun kotlinx.coroutines.test.TestScope.pacedTwoUtteranceEngine(
+        observer: SegmentObserver,
+        sink: ContributionRetentionSink,
+        authorityOverride: () -> AuthorityDecision,
+        recognizer: VoiceRecognizer,
+    ): Pair<() -> Unit, suspend (List<PcmAudioFrame>) -> Unit> {
+        `when`(utteranceFilter.shouldProcess(any(), any(), any(), any())).thenReturn(true)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        val paced = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(paced)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(true))
+        kotlinx.coroutines.runBlocking {
+            `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+                WakeWordResult(detected = false, confidence = 0f, completionSample = 4000),
+            )
+        }
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authorityOverride,
+            retentionSink = sink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        val start: () -> Unit = {
+            engine.start(
+                backend = bleedingBackendForLifecycle(),
+                audioRoute = AudioRoute.Speaker,
+                listeningMode = ListeningMode.Continuous,
+                playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
+                micExposureProvider = { MicExposure.Exposed },
+                onIntent = { _, _, requestId ->
+                    // Simulate an instant execution: the dispatcher releases the no-queue slot
+                    // via the admitted id once the local call has run.
+                    engine.noteExecutionSettled(requestId)
+                    true
+                },
+            )
+        }
+        val emit: suspend (List<PcmAudioFrame>) -> Unit = { frames ->
+            paced.emit(VoiceSegmenterResult.SpeechStarted(0L))
+            paced.emit(VoiceSegmenterResult.SpeechEnded(frames, speechOnsetSample = 2))
+            advanceUntilIdle()
+        }
+        return start to emit
+    }
+
+    @Test
+    fun `the final-tail commit carries the whole utterance, never a stale-shifted tail`() = runTest {
+        // WHAT THE DELTA COMMIT ITSELF DOES: the retained clip comes from the
+        // completion handoff, so clip contents alone cannot witness the per-utterance reset.
+        // This control watches the SpeechEnded commit directly: with the reset, utterance 2's
+        // commit is its WHOLE segment; without it, the stale count from utterance 1 shifts the
+        // tail to utterance 2's last |U1| samples.
+        val (observer, retention, liveAuthority) = staleSnapshotObserverAndSink()
+        val observerSpy = org.mockito.Mockito.spy(observer)
+        createEngineWithEvents(
+            observerSpy,
+            retention,
+            liveAuthority,
+            listOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance2(500, 600, 700, 800, 900, 1000), speechOnsetSample = 2),
+            ),
+        )
+        stubStaleNativeSnapshot()
+        advanceUntilIdle()
+        val captor = org.mockito.kotlin.argumentCaptor<ShortArray>()
+        org.mockito.kotlin.verify(observerSpy, org.mockito.kotlin.times(2))
+            .commitDelta(org.mockito.kotlin.any(), captor.capture(), org.mockito.kotlin.any(), org.mockito.kotlin.anyOrNull())
+        assertEquals(
+            "utterance 2's commit is its whole segment, not utterance 1's length cut from its head",
+            shortArrayOf(500, 600, 700, 800, 900, 1000).toList(),
+            captor.allValues[1].toList(),
+        )
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `an empty-prefix admission is a real retained capture that grows at segment end`() = runTest {
+        val retention = ContributionRetentionSink()
+        val liveAuthority: () -> AuthorityDecision = { AuthorityDecision(collectionPermitted = true, fullRevocation = false) }
+        val observer = SegmentObserver(
+            CollectionGate { _ -> true },
+            retention,
+            liveAuthority,
+            issueAuthority = { issuedAuthorityForTests },
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement -> scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement) },
+        )
+        val utterance = listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000))
+        createEngineWithEvents(
+            observer,
+            retention,
+            liveAuthority,
+            listOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(utterance, speechOnsetSample = 2),
+            ),
+        )
+        advanceUntilIdle()
+        val clips = retention.retainedSnapshot()
+        assertEquals("the empty-prefix capture is still retained and completed", 1, clips.size)
+        assertEquals("the whole segment reached the clip", 4, clips.single().pcm?.size)
+        assertEquals(8L, clips.single().bytesCharged)
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    // Spec: recognition-pipeline "No queue" / "Never wait for a translation model". The engine
+    // must not suspend on a model download: a download that never completes would otherwise
+    // hold local recognition open and stall every following utterance.
+    @Test
+    fun `a translation model download in progress never blocks the engine`() = runTest {
+        val intents = mutableListOf<VoiceIntent>()
+        var startDownloadCalls = 0
+        // isReady answers "not ready" without suspending; startDownload returns immediately and
+        // the download it kicked off NEVER completes.
+        val neverCompletes = CompletableDeferred<Unit>()
+        lateinit var downloadJob: kotlinx.coroutines.Job
+        val stage = object : TranslationStage {
+            override fun isReady(sourceLanguage: String): Boolean = false
+            override suspend fun awaitInitialLoad() = Unit
+
+            override fun startDownload(sourceLanguage: String): kotlinx.coroutines.Job {
+                startDownloadCalls++
+                // The engine ignores the returned download; this one never completes.
+                return launch { neverCompletes.await() }.also { downloadJob = it }
+            }
+            override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.failure(IllegalStateException("must not be reached for an unready model"))
+        }
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.Playback.Pause),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = stage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        // Non-English segment so the engine would translate it if the model were ready.
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(ShortArray(1_600) { (it % 251).toShort() }, 16_000)),
+                    speechOnsetSample = 0,
+                    speechEndSample = 0,
+                ),
+            ),
+        )
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+
+                // Non-English, so the engine would translate it.
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int) = AsrResult("pause", detectedLanguage = "ja")
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en", "ja"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
+        )
+
+        // Test-clock guard: the whole exchange must settle without the download ever finishing.
+        advanceUntilIdle()
+
+        assertEquals("exactly one startDownload for the unready model", 1, startDownloadCalls)
+        assertTrue("no intent may be routed from an unready translation model", intents.isEmpty())
+        // Exactly one ERROR for the dropped utterance, not none and not a repeated stream, and
+        // the drop landed within the spec's test-clock bound even though the download is still
+        // in flight.
+        verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.ERROR)
+        assertTrue(
+            "the ERROR landed at test-clock ${testScheduler.currentTime}ms; the engine must not wait on the download",
+            testScheduler.currentTime <= 100,
+        )
+        downloadJob.cancel() // the download never completed; leave the test scope clean
+    }
+
+    // Spec: recognition-pipeline "No queue". A second utterance that ends while the first is in
+    // local recognition never starts ASR and is never processed later. Wake-positive drops play
+    // one ERROR (WAKE_WORD already played); the boundary case — an utterance that ends after the
+    // first's routing returns — is processed normally, so a fixed cooldown fails.
+    @Test
+    fun `no queue - a second utterance that ends during local recognition is dropped`() = runTest {
+        val logs = mutableListOf<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                logs += message
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val gate = CompletableDeferred<AsrResult>()
+            var asrCalls = 0
+            val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+            `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+            `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+            `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+            `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+            // First utterance wake-negative (Continuous mode forwards it), second wake-positive.
+            `when`(wakeWordDetector.detect(any(), any(), any()))
+                .thenReturn(WakeWordResult(detected = false, confidence = 0f))
+                .thenReturn(WakeWordResult(detected = true, confidence = 0.95f, completionSample = 4000))
+            val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+            // DISTINCT samples per utterance: identical segments would make prepended audio
+            // invisible, so the boundary utterance's ASR input could not be checked for purity.
+            val asrInputs = mutableListOf<List<Int>>()
+            engine = VoiceAsrEngine(
+                voiceAudioProcessor = voiceAudioProcessor,
+                utteranceFilter = utteranceFilter,
+                intentRecognizer = recognizer,
+                wakeWordDetector = wakeWordDetector,
+                gracePeriodSignal = gracePeriodSignal,
+                audioFeedbackRenderer = audioFeedbackRenderer,
+                translationStage = translationStage,
+                collectionAuthority = authority,
+                retentionSink = retentionSink,
+                segmentObserver = observer,
+                context = context,
+            )
+            engine.scope = this
+            engine.start(
+                backend = object : AsrBackend {
+                    override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                    override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                        asrCalls++
+                        asrInputs += samples.map { it.toInt() }
+                        return if (asrCalls == 1) gate.await() else AsrResult("pause")
+                    }
+                    override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                    override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                    override fun release() = Unit
+                },
+                audioRoute = AudioRoute.Speaker,
+                listeningMode = ListeningMode.Continuous,
+                playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+                micExposureProvider = { MicExposure.Exposed },
+                onIntent = { _, _, requestId ->
+                    // Simulate an instant execution: the dispatcher releases the no-queue slot
+                    // via the admitted id once the local call has run.
+                    engine.noteExecutionSettled(requestId)
+                    true
+                },
+            )
+            advanceUntilIdle()
+
+            fun seg(samples: ShortArray) = VoiceSegmenterResult.SpeechEnded(
+                listOf(PcmAudioFrame(samples, 16000)),
+                speechOnsetSample = 2,
+            )
+            // First utterance: enters local recognition and holds there (gated ASR).
+            segments.tryEmit(seg(shortArrayOf(100, 200, 300, 400)))
+            advanceUntilIdle()
+            assertEquals("first utterance is in ASR", 1, asrCalls)
+            // Second utterance ends while the first is in recognition: dropped, no second ASR call.
+            segments.tryEmit(seg(shortArrayOf(900, 800, 700, 600, 500, 400)))
+            advanceUntilIdle()
+            assertEquals("no ASR call for the dropped second utterance", 1, asrCalls)
+            assertTrue(
+                "the drop is logged",
+                logs.any { it.contains("no-queue drop") && it.contains("wake=true") },
+            )
+            // WAKE_WORD played (live, in the wake path), then exactly one ERROR for the drop.
+            val order = org.mockito.Mockito.inOrder(audioFeedbackRenderer)
+            order.verify(audioFeedbackRenderer).submitEarcon(EarconId.WAKE_WORD)
+            order.verify(audioFeedbackRenderer).submitEarcon(EarconId.ERROR)
+
+            // Gate opens: the first utterance's routing returns and it executes normally.
+            gate.complete(AsrResult("pause"))
+            advanceUntilIdle()
+            assertTrue(
+                "the first utterance routed once: ${recognizer.calls}",
+                recognizer.calls == listOf("ensureReady", "recognize:pause"),
+            )
+
+            // BOUNDARY CASE: an utterance that ends after the first's routing result is
+            // processed normally — no fixed cooldown. The utterances have distinct lengths
+            // (4 / 6 / 3 samples), so the ASR input's length alone proves purity.
+            segments.tryEmit(seg(shortArrayOf(50, 60, 70)))
+            advanceUntilIdle()
+            assertEquals("the boundary utterance reaches ASR", 2, asrCalls)
+            // NO CARRY-OVER: the boundary utterance's ASR input is exactly its own audio —
+            // neither the dropped utterance's (6 samples) nor the first's (4 samples).
+            assertEquals(
+                "the boundary utterance's ASR input is exactly its own audio",
+                3,
+                asrInputs[1].size,
+            )
+            // Nothing extra was dropped or double-played.
+            verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.ERROR)
+            verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.WAKE_WORD)
+
+            engine.stop()
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
+
+    // Spec: recognition-pipeline "No queue", barge-in case — a cloud answer is NOT local
+    // recognition. Utterance 1 escalates to a cloud answer; while that answer plays, user
+    // speech interrupts the output (barge-in ask) and reaches ASR: the no-queue slot is free
+    // the moment routing returned, and nothing is dropped with a no-queue ERROR.
+    @Test
+    fun `speech during cloud answer playback is not dropped - a cloud answer is not local recognition`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        val paced = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(paced)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any()))
+            .thenReturn(WakeWordResult(detected = false, confidence = 0f))
+        val asks = mutableListOf<Long>()
+        val bargeIn = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn {
+            override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean {
+                asks += 1L
+                return true
+            }
+            override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean = false
+            override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) = Unit
+            override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) = Unit
+        }
+        val intents = mutableListOf<VoiceIntent>()
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = FailingRecognizer(RouterStageDiagnostic.REASON_CLASSIFY_FAILED),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = signal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        val asrInputs = mutableListOf<List<Int>>()
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrInputs += samples.map { it.toInt() }
+                    return AsrResult("unclear question")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
+        )
+        runCurrent()
+
+        suspend fun emitUtterance(samples: ShortArray) {
+            paced.emit(VoiceSegmenterResult.SpeechStarted(0L))
+            paced.emit(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(samples, 16000)),
+                    speechOnsetSample = 2,
+                ),
+            )
+            // Settle without advancing virtual time so the grace window stays live.
+            repeat(100) { runCurrent() }
+        }
+        // Utterance 1 escalates to a cloud answer (routing returned; the answer is "playing").
+        emitUtterance(shortArrayOf(100, 200, 300, 400))
+        assertEquals("the first utterance dispatched a cloud answer", 1, intents.size)
+        assertTrue("the dispatch is a cloud turn", intents[0] is VoiceIntent.CloudRoute)
+
+        // User speech DURING that answer's playback: the onset asks the sink to stop the output,
+        // and the utterance reaches ASR and escalates again — it is NOT dropped with a no-queue
+        // ERROR, because the answer is not local recognition. The two utterances have distinct
+        // lengths (4 / 7 samples), so the ASR input's length proves it is exactly its own audio.
+        emitUtterance(shortArrayOf(900, 800, 700, 600, 500, 400, 300))
+        assertTrue("the speech onset asked the sink to stop the answer", asks.isNotEmpty())
+        assertEquals("the utterance during answer playback reached ASR", 2, asrInputs.size)
+        assertEquals(
+            "its ASR input is exactly its own audio, not the answer-playing utterance's",
+            7,
+            asrInputs[1].size,
+        )
+        assertEquals("it escalated to its own cloud turn", 2, intents.size)
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    // Spec: recognition-pipeline "No queue" — stop() must cancel an in-flight recognition:
+    // no dispatch after stop, no ERROR, and the next session's first utterance must reach ASR
+    // (the no-queue slot must not be held across a restart).
+    @Test
+    fun `stop cancels an in-flight recognition - nothing dispatches and the slot is free after`() = runTest {
+        val gate = CompletableDeferred<AsrResult>()
+        var asrCalls = 0
+        val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return gate.await() // gated: the recognition is in flight until the test opens it
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+
+        // First session: an utterance enters ASR and holds there; stop() cancels it mid-flight.
+        segments.tryEmit(
+            VoiceSegmenterResult.SpeechEnded(
+                listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                speechOnsetSample = 2,
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals("the first utterance is in ASR", 1, asrCalls)
+        engine.stop()
+        advanceUntilIdle()
+
+        // The gate resolves AFTER stop: the cancelled recognition must not route anything.
+        gate.complete(AsrResult("pause"))
+        advanceUntilIdle()
+        assertTrue(
+            "nothing may dispatch after stop(): ${recognizer.calls}",
+            recognizer.calls.none { it.startsWith("recognize:") },
+        )
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        // Next session: the slot must be free — the first utterance reaches ASR and routes.
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return AsrResult("pause")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+        segments.tryEmit(
+            VoiceSegmenterResult.SpeechEnded(
+                listOf(PcmAudioFrame(shortArrayOf(500, 600, 700), 16000)),
+                speechOnsetSample = 2,
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals("the next session's first utterance reaches ASR", 2, asrCalls)
+        assertTrue(
+            "the next session routes normally: ${recognizer.calls}",
+            recognizer.calls.contains("recognize:pause"),
+        )
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    // Spec: recognition-pipeline "No queue" — for a LOCAL call, the slot stays busy until the
+    // call has EXECUTED (the dispatcher signals keyed by the admitted id), not merely until
+    // dispatch. A gated executor therefore holds busy: a second utterance is dropped. Once the
+    // signal lands (execution done, render still pending), the next speech reaches ASR.
+    @Test
+    fun `a gated executor holds the no-queue slot until execution settles`() = runTest {
+        val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        var asrCalls = 0
+        var heldRequestId: String? = null
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+
+                // ASR is instant; the EXECUTION is the gated stage, simulated by the onIntent
+                // handler deferring engine.noteExecutionSettled until the test settles it.
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return AsrResult("pause")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, requestId ->
+                // The dispatcher holds the slot until execution settles; here the executor is
+                // gated, so the signal is NOT sent yet.
+                heldRequestId = requestId
+                true
+            },
+        )
+        advanceUntilIdle()
+
+        fun seg(samples: ShortArray) = VoiceSegmenterResult.SpeechEnded(
+            listOf(PcmAudioFrame(samples, 16000)),
+            speechOnsetSample = 2,
+        )
+        // Utterance 1 dispatches Pause; the executor is gated, so the slot stays busy.
+        segments.tryEmit(seg(shortArrayOf(100, 200, 300, 400)))
+        advanceUntilIdle()
+        assertTrue("utterance 1 dispatched (an admitted id was bound)", heldRequestId != null)
+        assertEquals("utterance 1 reached ASR", 1, asrCalls)
+
+        // Utterance 2 ends while utterance 1's execution is still gated: dropped, no ASR call.
+        segments.tryEmit(seg(shortArrayOf(900, 800, 700, 600, 500)))
+        advanceUntilIdle()
+        assertEquals("no ASR call while the executor is gated", 1, asrCalls)
+        // A wake-negative drop is silent: no ERROR, just the drop.
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        // Execution settles (dispatcher signals keyed by the admitted id; render still pending):
+        // speech during the spoken response reaches ASR.
+        engine.noteExecutionSettled(heldRequestId)
+        advanceUntilIdle()
+        segments.tryEmit(seg(shortArrayOf(50, 60, 70)))
+        advanceUntilIdle()
+        assertEquals("speech after execution reaches ASR", 2, asrCalls)
+        assertTrue(
+            "it routes normally: ${recognizer.calls}",
+            recognizer.calls.contains("recognize:pause"),
+        )
+        // No ERROR anywhere: the gated-overlap drop was wake-negative (silent) and the rest routed.
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    // Spec: recognition-pipeline "No queue" — completion is STRUCTURAL: a handler that reports
+    // ownership but never signals cannot wedge the slot; the engine frees it on throw/cancel.
+    @Test
+    fun `a handler that never signals does not wedge the next utterance`() = runTest {
+        val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        var asrCalls = 0
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.Playback.Pause),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return AsrResult("pause")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            // Reports NO ownership (it never dispatched the intent), and never signals: the
+            // engine must complete the signal itself.
+            onIntent = { _, _, _ -> false },
+        )
+        advanceUntilIdle()
+
+        fun seg(samples: ShortArray) = VoiceSegmenterResult.SpeechEnded(
+            listOf(PcmAudioFrame(samples, 16000)),
+            speechOnsetSample = 2,
+        )
+        segments.tryEmit(seg(shortArrayOf(100, 200, 300, 400)))
+        advanceUntilIdle()
+        assertEquals("utterance 1 dispatched", 1, asrCalls)
+
+        // The wedged signal must not survive the turn: the utterance that follows still routes.
+        segments.tryEmit(seg(shortArrayOf(900, 800, 700, 600, 500)))
+        advanceUntilIdle()
+        assertEquals("the never-signaled handler does not wedge the slot", 2, asrCalls)
+
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a throwing handler frees the slot`() = runTest {
+        val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        var asrCalls = 0
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.Playback.Pause),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return AsrResult("pause")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            // Throws synchronously BEFORE reporting ownership: the signal must not survive.
+            onIntent = { _, _, _ -> throw IllegalStateException("handler blew up") },
+        )
+        advanceUntilIdle()
+
+        fun seg(samples: ShortArray) = VoiceSegmenterResult.SpeechEnded(
+            listOf(PcmAudioFrame(samples, 16000)),
+            speechOnsetSample = 2,
+        )
+        segments.tryEmit(seg(shortArrayOf(100, 200, 300, 400)))
+        advanceUntilIdle()
+        assertEquals("utterance 1 dispatched (then the handler threw)", 1, asrCalls)
+
+        segments.tryEmit(seg(shortArrayOf(900, 800, 700, 600, 500)))
+        advanceUntilIdle()
+        assertEquals("the throwing handler frees the slot", 2, asrCalls)
+
+        engine.stop()
+        advanceUntilIdle()
     }
 }

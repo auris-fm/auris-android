@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
 @Singleton
@@ -50,25 +51,79 @@ class PlaybackManagerPlaybackSink @Inject constructor(
     // androidx.media — a dependency this module does not carry (FocusManager in :repositories uses it).
     // Migrating means adding that dependency; suppressing is the smaller change until then.
     @Suppress("DEPRECATION")
-    override suspend fun duck(): VoiceResponse {
+    override suspend fun duck(): VoiceResponse = duckMutex.withLock { duckInternal(null) }
+
+    // the callback is a PARAMETER all the way down — no shared mutable slot.
+    // Serialized by [duckMutex] because the focus request itself is not reentrant-safe, not to
+    // guard a slot: every caller's facts travel inside its own call frame.
+
+    // The effects the CURRENT duck actually made, tracked individually: an in-app volume cause
+    // and/or an outstanding transient focus request. Both can be outstanding at once (a duck
+    // taken without playback, then playback starts and another duck goes in-app). Restore retires
+    // exactly what is outstanding. Handoff is safe without a transfer step: the route sink's
+    // ownership guard (turnMutex + activeTurnId) serializes restores to the CURRENT owner, so the
+    // successor's restore is the only one that runs, and it retires everything outstanding.
+    private var inAppDuckOutstanding = false
+    private var inAppFocusOutstanding = false
+
+    @Suppress("DEPRECATION")
+    private suspend fun duckInternal(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
+        // OUR OWN LOCAL EPISODE IS PLAYING AND WE HOLD FOCUS: the answer ducks the episode's
+        // volume directly in-app. Requesting focus again would create a focus loss and pause the
+        // episode on the NEVER setting; third parties see nothing new. A remote (Cast) player is
+        // NOT this path: its volume lives on the cast session, so the duck takes the focus path.
+        // The manager posts the volume write to the main thread, so the drop may land just after
+        // this call returns; the outcome reported here is "requested and tracked", not "applied".
+        if (playbackManager.isLocalPlaybackWithFocus()) {
+            playbackManager.duckEpisodeVolume()
+            inAppDuckOutstanding = true
+            // The mechanism fact names what actually happened: an in-app volume change, NOT a
+            // focus request. The distinction exists only here, at the effect.
+            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("in_app_volume"))
+            return VoiceResponse.Silent
+        }
         val result = audioManager.requestAudioFocus(
             duckFocusListener,
             AudioManager.STREAM_MUSIC,
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
         )
+        // BOTH BRANCHES RENDER Silent — identical presentation, opposite results. The distinction
+        // exists only here, at the focus result, so this is where the fact is emitted
+        // (spec 03c96924). A consumer reading the response would see one identical value.
         if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            inAppFocusOutstanding = true
             Timber.i("[VoicePipeline] cloud audio ducked host player")
+            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
         } else {
-            Timber.w("[VoicePipeline] cloud audio duck request rejected")
+            Timber.w("[VoicePipeline] cloud duck request rejected")
+            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPreconditionFailed("audio_focus", "audio_focus_denied"))
         }
         return VoiceResponse.Silent
     }
 
-    /** Restore by abandoning the duckable focus so the host player regains full volume. */
+    private val duckMutex = kotlinx.coroutines.sync.Mutex()
+
+    companion object {
+        /** The auxiliary operation name for the answer hold, as reported on the outcome channel. */
+        const val AUXILIARY_HOLD = "answer_hold"
+    }
+
+    /** Restore retires exactly the effects the duck actually made — volume, focus, or both. */
     @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
-    override suspend fun restore(): VoiceResponse {
-        audioManager.abandonAudioFocus(duckFocusListener)
-        Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
+    override suspend fun restore(): VoiceResponse = duckMutex.withLock { restoreInternal() }
+
+    @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
+    private fun restoreInternal(): VoiceResponse {
+        if (inAppDuckOutstanding) {
+            inAppDuckOutstanding = false
+            playbackManager.restoreEpisodeVolume()
+            Timber.i("[VoicePipeline] restored episode volume after cloud duck")
+        }
+        if (inAppFocusOutstanding) {
+            inAppFocusOutstanding = false
+            audioManager.abandonAudioFocus(duckFocusListener)
+            Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
+        }
         return VoiceResponse.Silent
     }
 
@@ -81,15 +136,20 @@ class PlaybackManagerPlaybackSink @Inject constructor(
      * The turn's own hold pause. Identical to [pause] through the playback interface, so it declares
      * its ownership before the call: `VOICE_COMMANDS` is the interface, not the owner, and the user's
      * own pause arrives through the same one.
+     *
+     * It reports an AUXILIARY fact on the per-call channel, the way the duck did: the hold's pause is
+     * a real observation, but it is not the turn's action result, so the caller must still record the
+     * primary action as unobserved. An auxiliary fact never stands in for one.
      */
-    override suspend fun pauseAsHold(): VoiceResponse {
+    override suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
         playbackManager.pauseSuspend(sourceView = SourceView.VOICE_COMMANDS, asVoiceHold = true)
+        onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed(AUXILIARY_HOLD))
         return VoiceResponse.Earcon(EarconId.SUCCESS)
     }
 
     override suspend fun resume(expectedEpisodeId: String?): EpisodeOperationResult {
-        // THROUGH THE OWNER when the caller has an episode-specific subject. A quote's resume is about
-        // the recording the quote came from, so it must not start a replacement.
+        // THROUGH THE OWNER when the caller has an episode-specific subject. An episode-bound resume is
+        // about the recording the turn is on, so it must not start a replacement.
         if (expectedEpisodeId != null) {
             // THE REFUSAL PROPAGATES. Discarding this Boolean made a REFUSED resume indistinguishable
             // from an accepted one, so the caller reported the action as performed. A resume that never

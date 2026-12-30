@@ -16,62 +16,64 @@ class PlaybackQuerySink @Inject constructor(
         val podcast = playbackManager.getCurrentPodcast()
         return when {
             episode != null && podcast != null ->
-                VoiceResponse.Spoken("${episode.title} from ${podcast.title}")
+                VoiceResponse.Spoken("${episode.title} from ${podcast.title}", "en")
 
             episode != null ->
-                VoiceResponse.Spoken(episode.title)
+                VoiceResponse.Spoken(episode.title, "en")
 
             else ->
-                VoiceResponse.Spoken("Nothing is playing")
+                VoiceResponse.Spoken("Nothing is playing", "en")
         }
     }
 
     override fun position(): VoiceResponse.Spoken {
-        val episode = playbackManager.getCurrentEpisode() ?: return VoiceResponse.Spoken("No episode")
+        val episode = playbackManager.getCurrentEpisode() ?: return VoiceResponse.Spoken("No episode", "en")
         val playedUpTo = episode.playedUpTo.toLong()
-        return VoiceResponse.Spoken("${formatSec(playedUpTo)} of ${formatSec(episode.duration.toLong())}")
+        return VoiceResponse.Spoken("${formatSec(playedUpTo)} of ${formatSec(episode.duration.toLong())}", "en")
     }
 
     override fun timeRemaining(): VoiceResponse.Spoken {
-        val episode = playbackManager.getCurrentEpisode() ?: return VoiceResponse.Spoken("No episode")
+        val episode = playbackManager.getCurrentEpisode() ?: return VoiceResponse.Spoken("No episode", "en")
         val remaining = (episode.duration - episode.playedUpTo).toLong().coerceAtLeast(0)
-        return VoiceResponse.Spoken("${formatSec(remaining)} remaining")
+        return VoiceResponse.Spoken("${formatSec(remaining)} remaining", "en")
     }
 
     override fun currentPodcast(): VoiceResponse.Spoken {
         val podcast = playbackManager.getCurrentPodcast()
         return if (podcast != null) {
-            VoiceResponse.Spoken(podcast.title)
+            VoiceResponse.Spoken(podcast.title, "en")
         } else {
-            VoiceResponse.Spoken("No podcast playing")
+            VoiceResponse.Spoken("No podcast playing", "en")
         }
     }
 
     override fun episodeDuration(): VoiceResponse.Spoken {
         val episode = playbackManager.getCurrentEpisode()
         return if (episode != null) {
-            VoiceResponse.Spoken(formatSec(episode.duration.toLong()))
+            VoiceResponse.Spoken(formatSec(episode.duration.toLong()), "en")
         } else {
-            VoiceResponse.Spoken("No episode")
+            VoiceResponse.Spoken("No episode", "en")
         }
     }
 
     override fun publishDate(): VoiceResponse.Spoken {
         val episode = playbackManager.getCurrentEpisode()
         return if (episode != null) {
-            val df = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
-            VoiceResponse.Spoken(df.format(episode.publishedDate))
+            // English, never the device locale: the line's tag is "en" (every local sink's
+            // contract), so the formatted text must be English for that tag to stay honest.
+            val df = SimpleDateFormat("MMMM d, yyyy", Locale.ENGLISH)
+            VoiceResponse.Spoken(df.format(episode.publishedDate), "en")
         } else {
-            VoiceResponse.Spoken("No episode")
+            VoiceResponse.Spoken("No episode", "en")
         }
     }
 
     override fun episodeDescription(): VoiceResponse.Spoken {
         val episode = playbackManager.getCurrentEpisode()
         return if (episode != null) {
-            VoiceResponse.Spoken(episode.episodeDescription)
+            VoiceResponse.Spoken(episode.episodeDescription, "en")
         } else {
-            VoiceResponse.Spoken("No episode")
+            VoiceResponse.Spoken("No episode", "en")
         }
     }
 
@@ -79,18 +81,18 @@ class PlaybackQuerySink @Inject constructor(
         val episode = playbackManager.getCurrentEpisode()
         return if (episode != null) {
             val status = if (episode.isDownloaded) "downloaded" else "streaming"
-            VoiceResponse.Spoken("Episode is $status")
+            VoiceResponse.Spoken("Episode is $status", "en")
         } else {
-            VoiceResponse.Spoken("No episode")
+            VoiceResponse.Spoken("No episode", "en")
         }
     }
 
     override fun episodeTitle(): VoiceResponse.Spoken {
         val episode = playbackManager.getCurrentEpisode()
         return if (episode != null) {
-            VoiceResponse.Spoken(episode.title)
+            VoiceResponse.Spoken(episode.title, "en")
         } else {
-            VoiceResponse.Spoken("No episode")
+            VoiceResponse.Spoken("No episode", "en")
         }
     }
 

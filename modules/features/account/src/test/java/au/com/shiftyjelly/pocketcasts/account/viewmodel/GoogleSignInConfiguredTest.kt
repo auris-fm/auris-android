@@ -1,0 +1,30 @@
+package au.com.shiftyjelly.pocketcasts.account.viewmodel
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The Google button is hidden while no client ID is configured (docs/specs/accounts.md#apps: it is
+ * "hidden while no client ID is configured").
+ *
+ * The shipped ID is a compile-time constant, so the rule is tested through the same predicate the
+ * button uses rather than through {@code showContinueWithGoogleButton}, which would additionally
+ * need Google Play Services on the test device.
+ */
+class GoogleSignInConfiguredTest {
+
+    @Test
+    fun `no client ID means no button`() {
+        assertFalse(GoogleSignInButtonViewModel.isGoogleSignInConfigured(null))
+        assertFalse(GoogleSignInButtonViewModel.isGoogleSignInConfigured(""))
+        // A whitespace-only value is a misconfiguration, not a client ID; posting a token request
+        // with it would fail at the service rather than hide the button.
+        assertFalse(GoogleSignInButtonViewModel.isGoogleSignInConfigured("   "))
+    }
+
+    @Test
+    fun `a configured client ID shows the button`() {
+        assertTrue(GoogleSignInButtonViewModel.isGoogleSignInConfigured("1234.apps.googleusercontent.com"))
+    }
+}

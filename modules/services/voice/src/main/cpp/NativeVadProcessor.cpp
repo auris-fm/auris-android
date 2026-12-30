@@ -1,3 +1,4 @@
+#include <ctime>
 #include "NativeVadProcessor.h"
 #include "OboeAudioCapture.h"
 
@@ -9,6 +10,31 @@
 #define LOG_TAG "VoicePipeline"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
+
+namespace {
+// CLOCK_MONOTONIC ms — the ONE clock domain the onset stamp uses, both for the capture-clock
+// observation (Oboe getTimestamp is CLOCK_MONOTONIC) and for the fallback. The Kotlin sink
+// renders against SystemClock.uptimeMillis, the same domain, so the tail comparison never
+// mixes clocks: CLOCK_BOOTTIME differs from this by all suspend time since boot, and mixing
+// the two would make every stamp read "earlier" than the render on a device that has slept.
+int64_t monoTimeMs() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+// Retained for the other events' stamps (fault/end/cutoff/trailing), whose raisedAtMs no
+// consumer compares against a Kotlin clock. Boot-time ms: CLOCK_BOOTTIME on Android.
+int64_t bootTimeMs() {
+    timespec ts;
+#if defined(__ANDROID__)
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+} // namespace
 
 // Reusable Silero VAD inference, implemented in VadJni.cpp
 extern float sileroVadPredict(const int16_t* samples, int32_t count);
@@ -49,8 +75,9 @@ void NativeVadProcessor::stop() {
     // Wake up any blocked callers
     {
         std::lock_guard<std::mutex> lock(mEventMutex);
-        mPendingEvent = -1;
-        mEventReady = true;
+        mPendingEvents.clear();
+        mCompletedSegments.clear();
+        mPendingEvents.push_back({-1, mUtteranceGeneration, bootTimeMs()});
         mEventCv.notify_all();
     }
 
@@ -70,7 +97,6 @@ void NativeVadProcessor::stop() {
     mFaultLatched = false; // a new session starts with no terminal cause latched
     mLoopExited.store(false, std::memory_order_release); // and no stale completion flag
     mConsecutiveSilentFrames = 0;
-    mDrainRemaining = 0;
 
     {
         std::lock_guard<std::mutex> lock(mSpeechMutex);
@@ -82,18 +108,43 @@ void NativeVadProcessor::stop() {
     LOGI("VAD processor thread stopped");
 }
 
-int NativeVadProcessor::waitForEvent(int32_t timeoutMs) {
+
+int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration, int64_t* outRaisedAtMs) {
     std::unique_lock<std::mutex> lock(mEventMutex);
-    if (!mEventReady) {
+    if (mPendingEvents.empty()) {
         mEventCv.wait_for(lock, std::chrono::milliseconds(timeoutMs));
     }
-    if (!mEventReady) {
+    if (mPendingEvents.empty()) {
+        if (outGeneration != nullptr) *outGeneration = -1;
+        if (outRaisedAtMs != nullptr) *outRaisedAtMs = -1;
         return 0; // timeout
     }
-    int event = mPendingEvent;
-    mPendingEvent = 0;
-    mEventReady = false;
-    return event;
+    // FIFO: the early-wake events made the single slot a lossy publisher — a cutoff or
+    // trailing-silence event published while the consumer slept OVERWROTE an unread one. A queue
+    // delivers every event in the order it was published.
+    PendingEvent event = mPendingEvents.front();
+    mPendingEvents.pop_front();
+    if (outGeneration != nullptr) *outGeneration = event.generation;
+    if (outRaisedAtMs != nullptr) *outRaisedAtMs = event.raisedAtMs;
+    // An end event delivers ITS OWN completed snapshot, not the most recent one: two queued end
+    // events (a consumer that lagged a pause-resume-pause sequence) must each serve the segment
+    // they belong to, so the getters cannot hand back B's audio when the consumer asked for A's.
+    if (event.code == 2 && !mCompletedSegments.empty()) {
+        CompletedSegment segment = std::move(mCompletedSegments.front());
+        mCompletedSegments.pop_front();
+        std::lock_guard<std::mutex> speechLock(mSpeechMutex);
+        mSnapshotBuffer = std::move(segment.pcm);
+        mSnapshotSpeechOnsetSample = segment.onset;
+        mSnapshotSpeechEndSample = segment.endSample;
+        mSnapshotSpeechEndStreamPosition = segment.segmentEndStreamPosition;
+        mCompletedGeneration = segment.generation;
+    }
+    return event.code;
+}
+
+int32_t NativeVadProcessor::getCompletedGeneration() {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    return mCompletedGeneration;
 }
 
 bool NativeVadProcessor::awaitRunLoopExitForTest(int maxMs) {
@@ -116,7 +167,6 @@ NativeVadProcessor::VadDiagnostics NativeVadProcessor::getDiagnostics() {
     d.speechFrames = mDiagSpeechFrames.load(std::memory_order_relaxed);
     d.speechActive = mDiagSpeechActive.load(std::memory_order_relaxed);
     d.silentFrames = mDiagSilentFrames.load(std::memory_order_relaxed);
-    d.drainRemaining = mDiagDrainRemaining.load(std::memory_order_relaxed);
     return d;
 }
 
@@ -145,9 +195,95 @@ int32_t NativeVadProcessor::getSpeechPcm(int16_t* outBuffer, int32_t maxSamples)
     return count;
 }
 
+int32_t NativeVadProcessor::getSpeechPcmRange(int16_t* outBuffer, int32_t offset, int32_t outMax) {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    const int32_t size = static_cast<int32_t>(mSnapshotBuffer.size());
+    if (outBuffer == nullptr || outMax <= 0 || offset < 0 || offset >= size) {
+        return 0;
+    }
+    const int32_t count = std::min(outMax, size - offset);
+    std::memcpy(outBuffer, mSnapshotBuffer.data() + offset, static_cast<size_t>(count) * sizeof(int16_t));
+    return count;
+}
+
+int32_t NativeVadProcessor::getInProgressSampleCount() {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    // The active flag is a redundant guard: finalisation clears mSpeechBuffer under this same lock,
+    // so a finished utterance reports 0 either way. It is kept as defence in depth, NOT as the
+    // mechanism -- a mutation removing it leaves the test green, because the clear already does the
+    // work. The clear is what the control actually covers.
+    if (!mSpeechActive) {
+        return 0;
+    }
+    return static_cast<int32_t>(mSpeechBuffer.size());
+}
+
+int32_t NativeVadProcessor::getInProgressSnapshot(int16_t* outBuffer, int32_t maxSamples, int64_t header[3]) {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    // ONE lock acquisition covers generation, onset, size and the copy: a snapshot taken here can
+    // never half-describe one utterance and half another, which three separate locked calls could.
+    if (!mSpeechActive || outBuffer == nullptr || maxSamples <= 0) {
+        header[0] = mUtteranceGeneration;
+        header[1] = 0;
+        header[2] = 0;
+        return 0;
+    }
+    header[0] = mUtteranceGeneration;
+    header[1] = mSpeechOnsetSample;
+    header[2] = static_cast<int32_t>(mSpeechBuffer.size());
+    const int32_t count = (maxSamples < header[2]) ? maxSamples : static_cast<int32_t>(header[2]);
+    std::memcpy(outBuffer, mSpeechBuffer.data(), static_cast<size_t>(count) * sizeof(int16_t));
+    return count;
+}
+
+void NativeVadProcessor::getInProgressOrigin(int64_t utteranceGeneration, int64_t out[2]) {
+    // Fresh HAL xrun evidence, sampled the same way and at the same point the finalized path
+    // samples it -- before the speech mutex -- so no lock-order difference opens between the
+    // two callers. A drop or overrun AFTER the onset invalidates positions just as much as one
+    // before it, and the generation alone does not show it.
+    mCapture->sampleXrunContinuity();
+    const bool continuous = mCapture->sampleAccountingContinuous();
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    out[0] = mUtteranceGeneration;
+    // Same lock as the snapshot fields, so the origin can never describe a different utterance
+    // than the generation the caller carried from its snapshot: a stale generation -- one that
+    // named a completed utterance -- reports a zero origin, and the caller treats absence as
+    // absent rather than anchoring at the stream start. Continuity must hold NOW, not only
+    // have held at onset: the origin was recorded then, but positions are only as trustworthy
+    // as the accounting still is.
+    out[1] = (mSpeechActive && mUtteranceGeneration == utteranceGeneration &&
+              mSpeechStartStreamPosition > 0 && continuous)
+        ? mSpeechStartStreamPosition
+        : 0;
+}
+
+int32_t NativeVadProcessor::getInProgressRange(int64_t utteranceGeneration, int32_t fromSample, int16_t* out, int32_t maxSamples) {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    if (!mSpeechActive || mUtteranceGeneration != utteranceGeneration || out == nullptr ||
+        maxSamples <= 0 || fromSample < 0) {
+        return 0;
+    }
+    const int32_t size = static_cast<int32_t>(mSpeechBuffer.size());
+    if (fromSample >= size) {
+        return 0;
+    }
+    const int32_t count = (maxSamples < size - fromSample) ? maxSamples : size - fromSample;
+    std::memcpy(out, mSpeechBuffer.data() + fromSample, static_cast<size_t>(count) * sizeof(int16_t));
+    return count;
+}
+
+void NativeVadProcessor::setEarlyWakeCutoff(int32_t samples) {
+    mEarlyWakeCutoff.store(samples, std::memory_order_relaxed);
+}
+
 int32_t NativeVadProcessor::getSpeechEndSample() {
     std::lock_guard<std::mutex> lock(mSpeechMutex);
     return mSnapshotSpeechEndSample;
+}
+
+int32_t NativeVadProcessor::getInProgressSpeechOnsetSample() {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    return mSpeechOnsetSample;
 }
 
 int32_t NativeVadProcessor::getSpeechOnsetSample() {
@@ -254,6 +390,40 @@ void NativeVadProcessor::runLoop() {
         // exactly the condition the finalize path checks.
         mLastChunkEndPosition = mCapture->lastReadEndPosition();
 
+        // The CAPTURE TIME of this chunk's first sample, in CLOCK_MONOTONIC ms: the onset stamp
+        // the SpeechStarted event carries -- when the speech physically started, not when the
+        // detector decided (classification and raise are back to back in this same iteration,
+        // so the detection lag itself is about zero). Preferred source: the capture stream's own
+        // getTimestamp observation at this chunk's start position, converted on the shared
+        // monotonic clock. Fallback (observation unavailable, e.g. OpenSL ES): the read time
+        // minus the chunk's true age -- one frame PLUS the ring's unread backlog at read time,
+        // because a stalled loop queues several frames and "read minus one frame" would stamp
+        // late by that backlog (the leak direction). The runLoop is the drain thread, so
+        // captureClock() is called from where its contract requires.
+        const int64_t chunkReadAtMs = monoTimeMs();
+        int64_t onsetFrameMs;
+        // Sample accounting gates BOTH stamp paths: once the ring dropped frames the read
+        // cursor and the stream position have diverged, so the timestamp mapping (cursor
+        // position onto the stream's frame position) is as untrustworthy as the backlog
+        // arithmetic — and BOTH would stamp an invented time that can only err EARLY (an
+        // early stamp makes post-render speech look like the interrupted turn's tail and
+        // silently discard it). Stamp UNKNOWN instead: the engine maps 0 to a null onset and
+        // the sink submits the turn — a genuine follow-up is never lost to a broken estimate.
+        if (!mCapture->sampleAccountingContinuous()) {
+            onsetFrameMs = 0;
+        } else {
+            const OboeAudioCapture::CaptureClock captureClock = mCapture->captureClock();
+            if (captureClock.observable) {
+                onsetFrameMs = (captureClock.timestampNs
+                    + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
+                        * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
+            } else {
+                const int64_t backlogSamples =
+                    mCapture->unreadSamples() + static_cast<int64_t>(kVadFrameSize);
+                onsetFrameMs = chunkReadAtMs - backlogSamples * 1000 / kSampleRate;
+            }
+        }
+
 
         // 2. No cooldown gate and no forced duration endpoint. Internal framing retains and joins
         // audio until the natural endpoint, so no captured frames are discarded and no truncated
@@ -274,13 +444,15 @@ void NativeVadProcessor::runLoop() {
                 mSnapshotSpeechEndSample = 0;
                 mSnapshotSpeechEndStreamPosition = 0;
                 mSpeechBuffer.clear();
+                mUtteranceGeneration++;
+                mEarlyWakeSignalled = false;
+                mSpeechFrames = 0;
+                mSpeechOnsetSample = 0;
+                mSpeechEndSample = 0;
+                mSpeechStartStreamPosition = 0;
+                mSpeechActive = false;
             }
-            mSpeechFrames = 0;
-            mSpeechOnsetSample = 0;
-            mSpeechEndSample = 0;
-            mSpeechActive = false;
             mConsecutiveSilentFrames = 0;
-            mDrainRemaining = 0;
             mContextCount = 0;
             mContextHead = 0;
 
@@ -289,11 +461,12 @@ void NativeVadProcessor::runLoop() {
             // as an ordinary end, so emitting it here made a fault indistinguishable from a normal
             // shutdown: no error, no result, no state change, no recovery when the noise stops. A
             // distinct value is what makes the fault visible at the boundary.
-            mPendingEvent = kFaultEvent; // fault: surfaced, not an ordinary end
-            mEventReady = true;
+            mPendingEvents.clear();
+            mCompletedSegments.clear();
+            mPendingEvents.push_back({kFaultEvent, mUtteranceGeneration, bootTimeMs()}); // fault: surfaced, not an ordinary end
             mFaultLatched = true; // preserve the terminal cause through loop exit
             // The processor is STOPPED by the fault: clear mActive BEFORE unlocking so a later
-            // start() cannot report already-running against an exiting worker (b124a183).
+            // start() cannot report already-running against an exiting worker.
             mActive.store(false, std::memory_order_release);
             mEventCv.notify_one();
             break;
@@ -316,43 +489,97 @@ void NativeVadProcessor::runLoop() {
             mDiagSpeechFrames.store(mSpeechFrames, std::memory_order_relaxed);
             mDiagSpeechActive.store(mSpeechActive, std::memory_order_relaxed);
             mDiagSilentFrames.store(mConsecutiveSilentFrames, std::memory_order_relaxed);
-            mDiagDrainRemaining.store(mDrainRemaining, std::memory_order_relaxed);
         }
 
         // 5. Speech detected.
         if (isSpeech) {
             mConsecutiveSilentFrames = 0;
-            mDrainRemaining = 0;
 
             if (!mSpeechActive) {
-                mSpeechOnsetSample = mContextCount * kVadFrameSize;
+                // Onset, context flush, the active flag and this frame's append all happen under
+                // one lock. A reader can take a partial copy while speech is running, and it must
+                // never observe a half-built utterance -- an empty buffer that claims to be active,
+                // or a vector reallocating underneath it. Every field the snapshot reads is written
+                // under this same lock, so a snapshot always describes ONE utterance coherently.
+                {
+                    std::lock_guard<std::mutex> lock(mSpeechMutex);
+                    mSpeechOnsetSample = mContextCount * kVadFrameSize;
+                    // Flush pre-speech context into speech buffer.
+                    flushContextIntoSpeech(mSpeechBuffer, mSpeechFrames,
+                        mContextBuffer, mContextHead, mContextCount,
+                        kMaxContextFrames, kVadFrameSize);
+                    mContextCount = 0;
+                    mContextHead = 0;
+                    mSpeechActive = true;
+                    mEarlyWakeSignalled = false;
+                    // The retained buffer's sample 0 sits kVadFrameSize behind the chunk that
+                    // triggered the onset (that chunk is appended just below) and the flushed
+                    // context behind THAT, all on the ring's read accounting. Absent -- never
+                    // approximate -- when the accounting is not continuous.
+                    mSpeechStartStreamPosition = (mCapture->sampleAccountingContinuous() && mLastChunkEndPosition > 0)
+                        ? mLastChunkEndPosition - static_cast<int64_t>(mSpeechBuffer.size()) - static_cast<int64_t>(kVadFrameSize)
+                        : 0;
+                }
 
-                // Flush pre-speech context into speech buffer.
-                flushContextIntoSpeech(mSpeechBuffer, mSpeechFrames,
-                    mContextBuffer, mContextHead, mContextCount,
-                    kMaxContextFrames, kVadFrameSize);
-                mContextCount = 0;
-                mContextHead = 0;
-
-                mSpeechActive = true;
-
-                // Signal speech started.
-                std::lock_guard<std::mutex> lock(mEventMutex);
-                mPendingEvent = 1; // speech started
-                mEventReady = true;
-                mEventCv.notify_one();
+                // Signal speech started. The generation is read under the speech mutex: this
+                // event belongs to the utterance that just started, and only that lock owns
+                // consistent access to the generation counter.
+                int32_t startedGeneration;
+                {
+                    std::lock_guard<std::mutex> speechLock(mSpeechMutex);
+                    startedGeneration = mUtteranceGeneration;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(mEventMutex);
+                    // The onset stamp is the CAPTURE TIME of the frame that triggered the onset
+                    // (derived above), not the raise time: a segment physically starting just
+                    // before the failure's render must not submit because the detector noticed
+                    // it just after.
+                    mPendingEvents.push_back({1, startedGeneration, onsetFrameMs}); // speech started
+                    mEventCv.notify_one();
+                }
             }
 
-            // Accumulate current frame.
-            mSpeechBuffer.insert(mSpeechBuffer.end(), chunk, chunk + kVadFrameSize);
-            mSpeechFrames++;
+            // Accumulate current frame. Under the lock, together with the end-sample marker and the
+            // frame count, so a concurrent snapshot reader sees one coherent utterance.
+            bool cutoffReached = false;
+            {
+                std::lock_guard<std::mutex> lock(mSpeechMutex);
+                mSpeechBuffer.insert(mSpeechBuffer.end(), chunk, chunk + kVadFrameSize);
+                mSpeechFrames++;
 
-            // The end of the last frame classified as speech, in the segment's own coordinates:
-            // the buffer after this append is retained pre-roll plus every speech frame, which is the
-            // same timeline speechOnsetSample and the detector's completionSample use. Taken AFTER
-            // the append, or it lands one frame early. Only speech frames write it, so the drain
-            // cannot move it.
-            mSpeechEndSample = static_cast<int32_t>(mSpeechBuffer.size());
+                // The end of the last frame classified as speech, in the segment's own coordinates:
+                // the buffer after this append is retained pre-roll plus every speech frame, which is the
+                // same timeline speechOnsetSample and the detector's completionSample use. Taken AFTER
+                // the append, or it lands one frame early. Only speech frames write it, so trailing
+                // silence cannot move it.
+                mSpeechEndSample = static_cast<int32_t>(mSpeechBuffer.size());
+
+                // The early-wake cutoff: once per utterance, when the in-progress utterance passes
+                // the length Kotlin configured, publish code 4 so the engine can score the wake
+                // word while the user is still speaking. Under the same lock as the buffer so the
+                // signalling cannot race the length it measures.
+                const int32_t cutoff = mEarlyWakeCutoff.load(std::memory_order_relaxed);
+                if (cutoff > 0 && !mEarlyWakeSignalled &&
+                    mSpeechBuffer.size() - static_cast<size_t>(mSpeechOnsetSample) >= static_cast<size_t>(cutoff)) {
+                    mEarlyWakeSignalled = true;
+                    cutoffReached = true;
+                }
+            }
+            if (cutoffReached) {
+                // The cutoff belongs to the utterance whose length crossed the window: the
+                // generation captured when the deciding state was read, under the speech mutex.
+                int32_t cutoffGeneration;
+                {
+                    std::lock_guard<std::mutex> speechLock(mSpeechMutex);
+                    cutoffGeneration = mUtteranceGeneration;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(mEventMutex);
+                    mPendingEvents.push_back({4, cutoffGeneration, bootTimeMs()}); // early-wake cutoff reached
+                    mEventCv.notify_one();
+                }
+            }
             continue;
         }
 
@@ -364,32 +591,48 @@ void NativeVadProcessor::runLoop() {
         } else {
             mConsecutiveSilentFrames++;
 
+            // The FIRST silent frame after speech is where trailing silence begins — the event the
+            // engine opens an early connection on, outside the grace window. Published once, at
+            // the transition, so it cannot flood the Kotlin side.
+            if (mConsecutiveSilentFrames == 1) {
+                int32_t silenceGeneration;
+                {
+                    std::lock_guard<std::mutex> speechLock(mSpeechMutex);
+                    silenceGeneration = mUtteranceGeneration;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(mEventMutex);
+                    mPendingEvents.push_back({3, silenceGeneration, bootTimeMs()}); // trailing silence began
+                    mEventCv.notify_one();
+                }
+            }
+
             if (mConsecutiveSilentFrames < kSilenceTimeoutFrames) {
                 // Micro-pause bridging: accumulate silent frames as part of speech.
-                mSpeechBuffer.insert(mSpeechBuffer.end(), chunk, chunk + kVadFrameSize);
-                mSpeechFrames++;
+                {
+                    std::lock_guard<std::mutex> lock(mSpeechMutex);
+                    mSpeechBuffer.insert(mSpeechBuffer.end(), chunk, chunk + kVadFrameSize);
+                    mSpeechFrames++;
+                }
             } else {
-                // Silence timeout reached — enter drain phase.
-                if (mDrainRemaining <= 0) {
-                    // Compute how many more frames to drain to reach the target
-                    // utterance length (~3.5s) for reliable Whisper language detection.
-                    int32_t totalSoFar = mSpeechFrames;
-                    int32_t needed = kTargetTotalFrames - totalSoFar;
-                    if (needed < kMinPostSpeechFrames) {
-                        needed = kMinPostSpeechFrames;
-                    }
-                    if (needed > 40) {
-                        needed = 40;
-                    }
-                    mDrainRemaining = needed;
+                // Silence timeout reached: the utterance ends here. The timeout is the ONE pause
+                // tolerance -- a pause shorter than it was bridged above, a longer one ends the
+                // utterance -- so every utterance waits the same time, whatever its length.
+                {
+                    std::lock_guard<std::mutex> lock(mSpeechMutex);
+                    mSpeechBuffer.insert(mSpeechBuffer.end(), chunk, chunk + kVadFrameSize);
+                    mSpeechFrames++;
                 }
 
-                mDrainRemaining--;
-                mSpeechBuffer.insert(mSpeechBuffer.end(), chunk, chunk + kVadFrameSize);
-                mSpeechFrames++;
-
-                if (mDrainRemaining <= 0) {
-                    // Drain complete — finalize the utterance.
+                {
+                    // Finalize the utterance.
+                    int32_t endedGeneration = -1;
+                    // This utterance's completed segment: its own generation (pre-increment -- the
+                    // one the engine learned from this utterance's early snapshots), PCM copy,
+                    // onset, speech end and accounting anchor. Declared here so it outlives the
+                    // locked scope that fills it, and queued with the end event so the consumer
+                    // pops one coherent segment per event even when two ends are queued.
+                    CompletedSegment completed;
 
                     // The finalize point IS the sample-accounting anchor: this thread just
                     // consumed the frame containing the segment's last sample, and the ring's read
@@ -416,20 +659,36 @@ void NativeVadProcessor::runLoop() {
                         mSnapshotSpeechEndSample = mSpeechEndSample;
                         mSnapshotSpeechEndStreamPosition = accountedEnd;
                         mSpeechBuffer.clear();
+                        // The generation changes HERE, under the same lock as the reset: a snapshot
+                        // taken across this boundary carries a generation the engine can detect and
+                        // drop, instead of half one utterance and half the next.
+                        endedGeneration = mUtteranceGeneration; // the utterance that just ENDED
+                        mUtteranceGeneration++;
+                        mEarlyWakeSignalled = false;
+                        // Every field the snapshot reads is reset under this same lock, so no
+                        // concurrent reader can see a torn utterance.
+                        mSpeechFrames = 0;
+                        mSpeechOnsetSample = 0;
+                        mSpeechEndSample = 0;
+                        mSpeechStartStreamPosition = 0;
+                        mSpeechActive = false;
+                        // The segment is built INSIDE this lock because waitForEvent MOVES
+                        // mSnapshotBuffer under the same mutex when it serves an earlier queued end
+                        // event. Copying these members outside the lock lets that move run during
+                        // the copy, which hands an end event another utterance's audio.
+                        completed.generation = endedGeneration;
+                        completed.pcm = mSnapshotBuffer;
+                        completed.onset = mSnapshotSpeechOnsetSample;
+                        completed.endSample = mSnapshotSpeechEndSample;
+                        completed.segmentEndStreamPosition = mSnapshotSpeechEndStreamPosition;
                     }
 
-                    mSpeechFrames = 0;
-                    mSpeechOnsetSample = 0;
-                    mSpeechEndSample = 0;
-                    mSpeechActive = false;
                     mConsecutiveSilentFrames = 0;
-                    mDrainRemaining = 0;
                     mContextCount = 0;
                     mContextHead = 0;
-
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvent = 2; // speech ended
-                    mEventReady = true;
+                    mCompletedSegments.push_back(std::move(completed));
+                    mPendingEvents.push_back({2, endedGeneration, bootTimeMs()}); // speech ended
                     mEventCv.notify_one();
                 }
             }
@@ -450,8 +709,9 @@ void NativeVadProcessor::runLoop() {
         // scheduling-dependent. A latched fault stays what it is; only an unconsumed ordinary
         // exit gets the terminal stop sentinel.
         if (!mFaultLatched) {
-            mPendingEvent = -1;
-            mEventReady = true;
+            mPendingEvents.clear();
+            mCompletedSegments.clear();
+            mPendingEvents.push_back({-1, mUtteranceGeneration, bootTimeMs()});
         }
         // FINAL ACT, after the terminal cause is settled: publish worker completion for the test
         // boundary (and any future observer). Set UNDER the event lock so an observer that sees

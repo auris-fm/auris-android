@@ -183,16 +183,52 @@ class GracePeriodSignal @Inject constructor() {
      * separated at the event boundary rather than inferred from a count that increments on
      * visibility changes alone.
      */
-
-    // Records that the host's playback stopped while the window was closed by a privacy event.
-    // Called by the playback-context layer when it observes the stop, so the closure kinds are
-    // separated at the event boundary rather than inferred from a count that increments on
-    // visibility changes alone.
     fun noteHostPlaybackStopped() {
         playbackStopClosures.incrementAndGet()
     }
 
     private var timerJob: Job? = null
+
+    /**
+     * Utterances captured under THIS window and currently in recognition. The expiry recheck
+     * counts them as work-in-progress (#28): a deadline that fires while the user's speech is
+     * being recognised must NOT close the window — refusing those dropped speech the user spoke
+     * in time. Reset by every close and every open, so it never leaks across windows.
+     */
+    private var utterancesInFlight = 0
+
+    /**
+     * Marks an utterance as entered recognition under the CURRENT window (spec #28 round 2).
+     * Returns the window generation the utterance was marked under; a caller that observes a
+     * different generation at settle simply calls [noteUtteranceSettled] regardless — the
+     * counter is scoped to the window that owned the recognition.
+     */
+    fun noteUtteranceInRecognition() = synchronized(windowLock) {
+        utterancesInFlight++
+        generation
+    }
+
+    /**
+     * Marks an utterance's recognition settled. If the window is still open with no holds and
+     * no timer (the deferred-expiry case), a fresh timer is armed: recognition was the last
+     * work the window had, and the follow-up window survives until it truly goes quiet.
+     *
+     * [resetTimer] false skips ONLY the re-arm: the in-flight accounting still settles, but the
+     * timer keeps its last reset. That is a different-speaker drop (same-speaker check): the
+     * utterance never extended the window, and grace ends at once if its earlier deadline
+     * passed while the utterance was being spoken.
+     */
+    fun noteUtteranceSettled(resetTimer: Boolean = true) {
+        val rearm = synchronized(windowLock) {
+            if (utterancesInFlight > 0) utterancesInFlight--
+            if (resetTimer && utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
+                generation
+            } else {
+                null
+            }
+        }
+        if (rearm != null) armTimerForLocked(rearm)
+    }
     private val scope = CoroutineScope(Job() + Dispatchers.Main)
 
     /**
@@ -393,7 +429,7 @@ class GracePeriodSignal @Inject constructor() {
      */
     fun onWakeWordDetected() {
         // ONE TRANSITION. The markers and the opening are the SAME act, so they must not be separable:
-        // setting them around `openWindow()` left a moment where the window was open with the previous
+        // setting them around a separate opening call left a moment where the window was open with the previous
         // marker, and a concurrent reader could observe it. A FRESH WAKE BEGINS A NEW USER ACT and
         // therefore a new conversation -- the window it opens is marked wake-originated so a turn
         // captured under it prepares CREATE even if an older conversation handle exists.
@@ -409,14 +445,8 @@ class GracePeriodSignal @Inject constructor() {
     /** The grace window a request captured now belongs to; independent from request identity. */
     val currentGeneration: Long get() = synchronized(windowLock) { generation }
 
-    /** A new act opens a window and begins its generation. */
-    private fun openWindow() {
-        val ending = synchronized(windowLock) { openWindowLocked() }
-        notifyIfEnded(ending)
-    }
-
     /**
-     * [openWindow]'s body, for a caller already holding the monitor.
+     * The opening transition, for a caller already holding the monitor.
      *
      * Returns the generation that ENDED, which the caller reports OUTSIDE the monitor: a callback that
      * runs other components' code inside the lock could deadlock against a component calling back in.
@@ -436,6 +466,10 @@ class GracePeriodSignal @Inject constructor() {
         val wasActive = _isActive.value
         val held = cloudTurns.size
         cloudTurns.clear()
+        // The WIP counter is scoped to the window it marked: every open starts a window with
+        // zero in-flight utterances (the KDoc on the counter promises this for EVERY open,
+        // including onCommandRecognized — which is why the reset lives here, not at one caller).
+        utterancesInFlight = 0
         generation += 1
         _isActive.value = true
         armTimerForLocked(ownedGeneration = generation)
@@ -509,6 +543,14 @@ class GracePeriodSignal @Inject constructor() {
             if (ownedGeneration != generation) return@synchronized null
             if (timerJob !== thisTimer) return@synchronized null
             if (cloudTurns.isNotEmpty()) return@synchronized null
+            // An utterance in recognition is WORK on this window: the expiry recheck counts it
+            // as work-in-progress and DEFERS instead of closing (#28). The utterance's own paths
+            // re-arm the timer — the grace reset at recognition, a hold at dispatch — and its
+            // settle re-arms too; this re-arm is the safety net for the path where neither fires.
+            if (utterancesInFlight > 0) {
+                timerJob = null
+                return@synchronized -1L
+            }
             Trace.record(
                 Event(
                     Kind.Window,
@@ -524,22 +566,16 @@ class GracePeriodSignal @Inject constructor() {
             _isActive.value = false
             ownedGeneration
         } ?: return@launch
+        if (ended == -1L) {
+            // DEFERRED, not ended: re-arm this window's timer under the ownership guard.
+            armTimerForLocked(ownedGeneration)
+            return@launch
+        }
         // DELIVERED OUTSIDE the monitor: a callback running other components' code inside the lock could
         // deadlock against a component that calls back in.
+        val closedEpoch = bumpCloseEpochLocked()
         onWindowEnded?.invoke(ended)
-    }
-
-    private fun startOrReset() {
-        // UNDER THE MONITOR: extending a window is a transition of the same state the claim reads, so it
-        // must not interleave with one. The timer is ARMED with this window's generation, so an expired
-        // extension closes the window it belongs to and cannot touch a successor.
-        synchronized(windowLock) {
-            _isActive.value = true
-            // ARMED THROUGH armTimerForLocked, like every other open: arming directly here skipped the
-            // ownership re-check, so this one path could install a timer owned by a window that a
-            // concurrent transition had already replaced.
-            armTimerForLocked(ownedGeneration = generation)
-        }
+        onWindowClosed?.invoke(closedEpoch)
     }
 
     /**
@@ -549,6 +585,30 @@ class GracePeriodSignal @Inject constructor() {
      * is about the window rather than about why it closed.
      */
     var onWindowEnded: ((generation: Long) -> Unit)? = null
+
+    /**
+     * Told WHEN a close happens, with the close's epoch: the timeout expiry and every
+     * privacy close. NOT a successor open — [onCommandRecognized] advancing to a
+     * successor and a re-wake are not closes (a re-wake replaces the reference by its
+     * own rule). This is the same-speaker check's drop signal: the reference and the
+     * pending audio must die with the window, even if nobody speaks again, and the
+     * epoch lets the consumer ignore a stale close that arrives after a newer
+     * reference was established.
+     */
+    var onWindowClosed: ((closeEpoch: Long) -> Unit)? = null
+
+    /**
+     * How many closes have happened. Incremented by every close (timeout expiry, privacy
+     * close) under the window monitor, never by a successor open. The same-speaker check
+     * stamps its reference with the epoch it was created under and drops on a close
+     * whose epoch is not older than the reference's; a late event for an older close
+     * cannot wipe a newer reference.
+     */
+    private val closeEpochCounter = java.util.concurrent.atomic.AtomicLong(0)
+
+    fun closeEpoch(): Long = closeEpochCounter.get()
+
+    private fun bumpCloseEpochLocked(): Long = closeEpochCounter.incrementAndGet()
 
     /** Called when audio route changes — immediately ends grace period. */
     fun onAudioRouteChanged(source: Source = Source.Route) = closeByPrivacy(Reason.RouteChanged, source)
@@ -595,9 +655,14 @@ class GracePeriodSignal @Inject constructor() {
             timerJob?.cancel()
             cloudTurns.clear()
             closedByPrivacy = true
+            utterancesInFlight = 0
             _isActive.value = false
             generation
         } ?: return
+        val closedEpoch = bumpCloseEpochLocked()
+        // DELIVERED OUTSIDE the monitor: a callback running other components' code inside the lock could
+        // deadlock against a component that calls back in.
         onWindowEnded?.invoke(ended)
+        onWindowClosed?.invoke(closedEpoch)
     }
 }

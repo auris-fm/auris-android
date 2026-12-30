@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.models.to.TranscriptType
 import au.com.shiftyjelly.pocketcasts.payment.PurchaseApprover
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.SettingsImpl
+import au.com.shiftyjelly.pocketcasts.repositories.BuildConfig
 import au.com.shiftyjelly.pocketcasts.repositories.ads.BlazeAdsManager
 import au.com.shiftyjelly.pocketcasts.repositories.ads.BlazeAdsManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.analytics.AnalyticsLiveDebugListener
@@ -33,8 +34,18 @@ import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSync
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSyncImpl
 import au.com.shiftyjelly.pocketcasts.repositories.external.ExternalDataManager
 import au.com.shiftyjelly.pocketcasts.repositories.external.ExternalDataManagerImpl
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.AudioStreamOpener
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CheckpointMatcherFactory
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudFingerprintReferenceFetcher
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudReferenceSource
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudReferenceStore
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FileCloudReferenceStore
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.MediaCodecAudioStreamOpener
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.NativeCheckpointMatcherFactory
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.NativeWindowedFingerprinterFactory
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.SharedPreferencesCloudConfig
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.WindowedFingerprinterFactory
 import au.com.shiftyjelly.pocketcasts.repositories.history.upnext.UpNextHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.history.upnext.UpNextHistoryManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationDrawer
@@ -45,6 +56,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationMana
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationScheduler
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationSchedulerImpl
+import au.com.shiftyjelly.pocketcasts.repositories.playback.ExoPlayerDataSourceFactory
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerFactory
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerFactoryImpl
 import au.com.shiftyjelly.pocketcasts.repositories.playback.UpNextQueue
@@ -73,10 +85,11 @@ import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryMa
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PersistentPlaybackStatsCollector
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PlaybackStatsCollector
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.ServerPurchaseApprover
+import au.com.shiftyjelly.pocketcasts.repositories.subscription.MockAwarePurchaseApprover
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.AccountManagerStatusInfo
+import au.com.shiftyjelly.pocketcasts.repositories.sync.GateTermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.repositories.sync.PodcastRefresher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.PodcastRefresherImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
@@ -96,10 +109,15 @@ import au.com.shiftyjelly.pocketcasts.repositories.user.StatsManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserSettingsCrashReportPermission
+import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
+import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManagerImpl
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.RemoteConfigFetchSettings
 import com.google.android.play.core.review.ReviewManager
 import com.google.android.play.core.review.ReviewManagerFactory
 import com.squareup.moshi.Moshi
 import dagger.Binds
+import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -108,10 +126,15 @@ import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoMap
 import dagger.multibindings.IntoSet
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
+    @dagger.BindsOptionalOf
+    abstract fun optionalRoutedOutputPublication(): au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication
 
     @Binds
     @Singleton
@@ -122,12 +145,31 @@ abstract class RepositoryModule {
     abstract fun providesSettings(settingsImpl: SettingsImpl): Settings
 
     @Binds
+    abstract fun provideRemoteConfigFetchSettings(settings: Settings): RemoteConfigFetchSettings
+
+    @Binds
+    @Singleton
+    abstract fun bindsTermsOutdatedSignalling(impl: GateTermsOutdatedSignalling): TermsOutdatedSignalling
+
+    @Binds
+    @Singleton
+    abstract fun bindsCloudReferenceStore(impl: FileCloudReferenceStore): CloudReferenceStore
+
+    @Binds
+    @Singleton
+    abstract fun bindsCloudReferenceSource(fetcher: CloudFingerprintReferenceFetcher): CloudReferenceSource
+
+    @Binds
     @Singleton
     abstract fun providesPodcastManager(podcastManagerImpl: PodcastManagerImpl): PodcastManager
 
     @Binds
     @Singleton
     abstract fun bindAutoCompleteSearchManager(impl: ImprovedSearchManagerImpl): ImprovedSearchManager
+
+    @Binds
+    @Singleton
+    abstract fun bindWhatsNewManager(impl: WhatsNewManagerImpl): WhatsNewManager
 
     @Binds
     @Singleton
@@ -236,7 +278,7 @@ abstract class RepositoryModule {
     abstract fun provideUpNextHistoryManager(upNextHistoryManagerImpl: UpNextHistoryManagerImpl): UpNextHistoryManager
 
     @Binds
-    abstract fun providePurchaseApprover(approver: ServerPurchaseApprover): PurchaseApprover
+    abstract fun providePurchaseApprover(approver: MockAwarePurchaseApprover): PurchaseApprover
 
     @Binds
     abstract fun provideNotificationManager(notificationManagerImpl: NotificationManagerImpl): NotificationManager
@@ -277,6 +319,30 @@ abstract class RepositoryModule {
     abstract fun bindCloudConfig(impl: SharedPreferencesCloudConfig): CloudConfig
 
     companion object {
+        /**
+         * The fingerprint manager's work scope. UNSCOPED on purpose: each manager must own its own
+         * scope, or cancelling one would cancel another's preparation. Dagger does not apply Kotlin
+         * defaults, so this binding is required even though the constructor parameter has one.
+         */
+        @Provides
+        @FingerprintScope
+        fun provideFingerprintScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        /** The inherited library's fingerprinter; needs the native library at call time. */
+        @Provides
+        fun provideWindowedFingerprinterFactory(): WindowedFingerprinterFactory = NativeWindowedFingerprinterFactory()
+
+        /** The inherited library's checkpoint matcher; same native dependency. */
+        @Provides
+        fun provideCheckpointMatcherFactory(): CheckpointMatcherFactory = NativeCheckpointMatcherFactory()
+
+        @Provides
+        @TranscriptReferenceBaseUrl
+        fun provideTranscriptBaseUrl(): String = "${BuildConfig.SERVER_SHOW_NOTES_URLS}/generated_transcripts/"
+
+        @Provides
+        fun provideAudioStreamOpener(dataSourceFactory: Lazy<ExoPlayerDataSourceFactory>): AudioStreamOpener = MediaCodecAudioStreamOpener(dataSourceFactory)
+
         @Provides
         @IntoMap
         @TranscriptTypeKey(TranscriptType.Vtt)

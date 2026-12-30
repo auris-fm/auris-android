@@ -72,7 +72,13 @@ class PaymentClient @Inject constructor(
         }
     }
 
-    private suspend fun listenToPurchaseUpdates(): Nothing {
+    suspend fun showInAppMessages(activity: Activity): PaymentResult<InAppMessageResult> {
+        return dataSource
+            .showInAppMessages(activity)
+            .also { forEachListener { onInAppMessagesShown(it) } }
+    }
+
+    private suspend fun listenToPurchaseUpdates() {
         dataSource.purchaseResults.collect { result ->
             val recoveredResult = result.recover { code, message ->
                 when (code) {
@@ -187,6 +193,8 @@ class PaymentClient @Inject constructor(
         fun onConfirmPurchase(purchase: Purchase) = Unit
 
         fun onPurchaseConfirmed(result: PaymentResult<Purchase>) = Unit
+
+        fun onInAppMessagesShown(result: PaymentResult<InAppMessageResult>) = Unit
 
         fun onMessage(message: String) = Unit
     }

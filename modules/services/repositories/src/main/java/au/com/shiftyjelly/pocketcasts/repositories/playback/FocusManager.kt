@@ -64,6 +64,9 @@ class FocusManager(
     }
 
     // track if another app has stolen audio focus
+    // Written on the main looper, read from worker dispatchers (the voice sink's admission):
+    // @Volatile so a cross-thread read sees the latest value instead of a stale register.
+    @Volatile
     private var audioFocus: Int = AUDIO_NO_FOCUS_NO_DUCK
 
     // track when the time lost as we don't want to resume if it has been too long

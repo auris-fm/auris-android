@@ -94,15 +94,65 @@ class SpokenTemplateResolver(
                 val parts = entry.split("|", limit = 2)
                 parts[0] to parts[1]
             }.toMutableMap()
-            // The daily-limit line lives OUTSIDE the array as its own string resource, so each
-            // values-* locale overrides this one key without redefining the whole array. The
-            // overlay wins over any array entry: a locale's translation must be spoken, and a
-            // missing locale entry falls through to the default values/ line, never to generic.
+            // The daily-limit and expired-conversation lines live OUTSIDE the array as their own
+            // string resources, so each values-* locale overrides those keys without redefining the
+            // whole array. The overlay wins over any array entry: a locale's translation must be
+            // spoken, and a missing locale entry falls through to the default values/ line, never to
+            // generic.
             templates[KEY_DAILY_LIMIT] = resources.getString(R.string.voice_cloud_error_limit_exceeded)
+            templates[KEY_CONVERSATION_EXPIRED] = resources.getString(R.string.voice_cloud_error_conversation_expired)
+            // Synthesis failure and internal failure share one apology: the user cannot act on the
+            // difference, and two wordings for one experience would only sound inconsistent.
+            val answerUnavailable = resources.getString(R.string.voice_cloud_error_answer_unavailable)
+            templates[KEY_SPEECH_UNAVAILABLE] = answerUnavailable
+            templates[KEY_INTERNAL_ERROR] = answerUnavailable
+            // The catch-all is overlaid too. Left in the array alone it resolved to English for
+            // every locale, because no values-* redefines the array.
+            templates[KEY_GENERIC] = resources.getString(R.string.voice_cloud_error_generic)
+            // EVERY cloud error line is overlaid from its own string resource, for the same reason:
+            // an array entry cannot be overridden per locale without redefining the whole array, so
+            // these codes spoke English to every non-English speaker while the lines above them were
+            // translated. One entry per code, so adding a code without a resource fails to compile
+            // rather than silently resolving to the generic line.
+            CLOUD_ERROR_LINES.forEach { (key, resId) -> templates[key] = resources.getString(resId) }
             return templates
         }
 
-        /** Mirrors the sink's `cloud_error_<code>` construction for the one overlaid key. */
+        /**
+         * The code-specific lines, keyed exactly as the sink builds them (`cloud_error_<code>`).
+         *
+         * A table rather than a loop over the codes: each line is its own resource with its own
+         * wording, and two codes deliberately SHARE one string (speech_unavailable/internal_error),
+         * so a mechanical `voice_cloud_error_<code>` lookup would need a resource per synonym and
+         * would hide that sharing. Listing them keeps the pairing visible.
+         *
+         * Only codes the contract classifies as Required appear here. A Generic code -- among them
+         * unauthorized and provider_error -- owes the listener the localized generic line, so it is
+         * deliberately absent and falls through to it. Giving one its own English-only string would
+         * be a regression: it would speak English to every non-English speaker.
+         */
+        private val CLOUD_ERROR_LINES: List<Pair<String, Int>> = listOf(
+            KEY_NO_ANSWER to R.string.voice_cloud_error_no_answer,
+            KEY_RETRIEVAL_UNAVAILABLE to R.string.voice_cloud_error_retrieval_unavailable,
+            KEY_BUDGET_EXCEEDED to R.string.voice_cloud_error_budget_exceeded,
+            KEY_CONNECTION_LOST to R.string.voice_cloud_error_connection_lost,
+            KEY_QUEUE_OVERFLOW to R.string.voice_cloud_error_queue_overflow,
+            KEY_TURN_CONFLICT to R.string.voice_cloud_error_turn_conflict,
+            KEY_CORRUPT_RECORD to R.string.voice_cloud_error_corrupt_record,
+        )
+
+        /** Mirrors the sink's `cloud_error_<code>` construction for the overlaid keys. */
+        private const val KEY_NO_ANSWER = "cloud_error_no_answer"
+        private const val KEY_RETRIEVAL_UNAVAILABLE = "cloud_error_retrieval_unavailable"
+        private const val KEY_BUDGET_EXCEEDED = "cloud_error_budget_exceeded"
+        private const val KEY_CONNECTION_LOST = "cloud_error_connection_lost"
+        private const val KEY_QUEUE_OVERFLOW = "cloud_error_queue_overflow"
+        private const val KEY_TURN_CONFLICT = "cloud_error_turn_conflict"
+        private const val KEY_CORRUPT_RECORD = "cloud_error_corrupt_record"
         private const val KEY_DAILY_LIMIT = "cloud_error_limit_exceeded"
+        private const val KEY_CONVERSATION_EXPIRED = "cloud_error_conversation_expired"
+        private const val KEY_SPEECH_UNAVAILABLE = "cloud_error_speech_unavailable"
+        private const val KEY_INTERNAL_ERROR = "cloud_error_internal_error"
+        private const val KEY_GENERIC = "cloud_error_generic"
     }
 }

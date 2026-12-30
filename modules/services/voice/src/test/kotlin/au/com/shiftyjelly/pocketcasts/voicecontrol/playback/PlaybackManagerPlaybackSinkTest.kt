@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -16,8 +17,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.robolectric.RobolectricTestRunner
 
@@ -43,8 +47,12 @@ class PlaybackManagerPlaybackSinkTest {
     @Test
     fun `restore abandons the same listener instance duck requested`() = runTest {
         val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
         val audioManager = mock<android.media.AudioManager>()
         val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         // The sink uses the CLASS-based extension getSystemService<AudioManager>(), which calls
         // getSystemService(Class), not the string overload.
         org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
@@ -58,6 +66,130 @@ class PlaybackManagerPlaybackSinkTest {
 
         sink.restore()
         org.mockito.kotlin.verify(audioManager).abandonAudioFocus(org.mockito.kotlin.same(requested))
+    }
+
+    /** IN-APP DUCK: while our own episode is playing, our answer's duck must lower the episode's
+     *  volume without creating a focus loss — no focus request, and no pause. */
+    @Suppress("DEPRECATION") // Same deprecated overloads production uses; see the note in the sink.
+    @Test
+    fun `an answer while our episode plays ducks it in-app without any focus request or pause`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(true)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+
+        // No focus loss may be created for our own answer while we hold the focus ourselves.
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.never())
+            .requestAudioFocus(org.mockito.kotlin.any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+        // And the episode must not be paused: ducking is the answer's own in-app volume change.
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).pauseSuspend(
+            org.mockito.kotlin.any(),
+            org.mockito.kotlin.any(),
+            org.mockito.kotlin.any(),
+        )
+    }
+
+    /** CONTROL: with no episode playing we don't hold focus ourselves, so the answer's duck still
+     *  goes through the transient may-duck request, exactly as before. */
+    @Suppress("DEPRECATION") // Same deprecated overloads production uses; see the note in the sink.
+    @Test
+    fun `with no episode playing the answer's duck still requests transient focus`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+
+        org.mockito.kotlin.verify(audioManager).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).duckEpisodeVolume()
+    }
+
+    /** THE IN-APP DUCK'S CONTRACT: the episode's volume cause is taken in-app, no focus request
+     *  is made, and the restore retires the volume WITHOUT resuming the episode. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun `the in-app duck lowers volume and its restore never resumes the episode`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(true)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+        org.mockito.kotlin.verify(manager).duckEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.never()).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+
+        sink.restore()
+        org.mockito.kotlin.verify(manager).restoreEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.never()).abandonAudioFocus(any())
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).playQueueSuspend(any(), any())
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).resumeIfPlaying(org.mockito.kotlin.any(), org.mockito.kotlin.any())
+    }
+
+    /** CAST: a remote player's volume lives on the cast session, so the duck takes the old
+     *  transient-focus path instead of silently skipping both effects. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun `while casting the duck takes the transient focus path`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).duckEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+
+        sink.restore()
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).restoreEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager).abandonAudioFocus(any())
+    }
+
+    /** BOTH EFFECTS OUTSTANDING: a focus duck taken with no playback, then an in-app duck once
+     *  playback starts. ONE restore retires both — volume AND the focus request. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun `a focus duck followed by an in-app duck is fully retired by one restore`() = runTest {
+        val manager = mock<PlaybackManager>()
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
+        sink.duck() // focus path
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(true)
+        sink.duck() // in-app path
+
+        sink.restore()
+
+        org.mockito.kotlin.verify(manager).restoreEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.times(1)).abandonAudioFocus(any())
     }
 
     @Test
@@ -365,10 +497,6 @@ class PlaybackManagerPlaybackSinkTest {
 
     @Test
     fun `an UNKNOWN execution is NOT a refusal, so a caller cannot retry it as one`() = runTest {
-        // @spec's distinction: "distinguish receiver refusal/failure from timeout or lost outcome...
-        // unknown execution remains unknown through manager, history and skip/quote callers; do not map
-        // it to a retryable refusal."
-        //
         // A refusal is a DECISION a caller may act on. Unknown means we do not know whether the operation
         // ran, and reporting that as a refusal invites a RETRY THAT REPEATS an operation already
         // performed. The two must not collapse into one value.
@@ -472,6 +600,90 @@ class PlaybackManagerPlaybackSinkTest {
         )
         // It returns an outcome rather than throwing: a fault is not something a caller can act on.
         assertNull("and it reports no position, since nothing was performed", outcome.positionMs)
+    }
+
+    @Test
+    @Suppress("DEPRECATION") // Unsafe.objectFieldOffset(Field): the final field has no other setter.
+    fun `a REAL voice seek still lands on the user-seek stream`() = runTest {
+        // The seek-correction loop suppresses emissions from ITS OWN corrective seek; everything else
+        // about the stream is unchanged. This is the consumer-side control: `TranscriptViewModel`
+        // cancels a pending transcript tap-resolve when this stream fires, so a voice seek must keep
+        // landing on it. (The tap-resolve's own reaction is covered in `TranscriptViewModelTest`.)
+        val manager = org.mockito.Mockito.mock(
+            PlaybackManager::class.java,
+            org.mockito.Mockito.CALLS_REAL_METHODS,
+        )
+        val target = object : au.com.shiftyjelly.pocketcasts.repositories.playback.Player by mock() {
+            override val enforcesEpisodeBoundSeek: Boolean get() = true
+            override val episodeUuid: String? get() = "episode-A"
+            override suspend fun seekToTimeMsIfEpisode(
+                positionMs: Int,
+                expectedEpisodeUuid: String,
+            ): au.com.shiftyjelly.pocketcasts.repositories.playback.Player.EpisodeSeekOutcome = au.com.shiftyjelly.pocketcasts.repositories.playback.Player.EpisodeSeekOutcome.accepted(0L)
+        }
+        val fields = PlaybackManager::class.java
+        fields.getDeclaredField("_playerFlow").apply { isAccessible = true }.set(
+            manager,
+            kotlinx.coroutines.flow.MutableStateFlow<au.com.shiftyjelly.pocketcasts.repositories.playback.Player?>(target),
+        )
+        val episode = au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode(
+            uuid = "episode-A",
+            podcastUuid = "podcast-1",
+            publishedDate = java.util.Date(),
+        )
+        val queue = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.playback.UpNextQueue>()
+        org.mockito.kotlin.whenever(queue.currentEpisode).thenReturn(episode)
+        fields.getDeclaredField("upNextQueue").apply { isAccessible = true }.set(manager, queue)
+        fields.getDeclaredField("playbackStateRelay\$delegate").apply { isAccessible = true }.set(
+            manager,
+            kotlin.lazyOf(com.jakewharton.rxrelay2.BehaviorRelay.createDefault(PlaybackState())),
+        )
+        fields.getDeclaredField("selectedPlayerLock").apply { isAccessible = true }.set(manager, Any())
+        // The field is FINAL and modern JDKs hide `Field.modifiers`, so the write goes through Unsafe.
+        // The seek stream is what this control is about; the seeker only has to no-op its cancel.
+        val seekerField = fields.getDeclaredField("generatedChapterSeeker").apply { isAccessible = true }
+        val unsafeField = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe")
+        unsafeField.isAccessible = true
+        val unsafe = unsafeField.get(null) as sun.misc.Unsafe
+        val seeker = dagger.Lazy {
+            org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker>()
+        }
+        unsafe.putObject(manager, unsafe.objectFieldOffset(seekerField), seeker)
+        // `userSeeks` is a val WITH an initializer, so it is its own final backing field -- setting
+        // `_userSeeks` would not change what the getter hands out.
+        val seeksField = fields.getDeclaredField("userSeeks").apply { isAccessible = true }
+        val seeksFlow = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        unsafe.putObject(manager, unsafe.objectFieldOffset(seeksField), seeksFlow)
+        // `_userSeeks` is what the emission writes; both final fields are needed.
+        val backField = fields.getDeclaredField("_userSeeks").apply { isAccessible = true }
+        unsafe.putObject(manager, unsafe.objectFieldOffset(backField), seeksFlow)
+
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        try {
+            val emissions = kotlinx.coroutines.channels.Channel<Unit>(capacity = 4)
+            val watcher = launch { manager.userSeeks.collect { emissions.trySend(Unit) } }
+            runCurrent()
+
+            val result = sink(manager).seekTo(
+                positionSeconds = 100,
+                episodeDurationSeconds = 1800,
+                expectedEpisodeId = "episode-A",
+            )
+            runCurrent()
+
+            assertTrue(
+                "the seek must be accepted (result=$result)",
+                result is EpisodeOperationResult.Accepted,
+            )
+            assertTrue(
+                "a voice seek must still surface on the user-seek stream the transcript consumes",
+                emissions.tryReceive().isSuccess,
+            )
+            watcher.cancel()
+            runCurrent()
+        } finally {
+            kotlinx.coroutines.Dispatchers.resetMain()
+        }
     }
 
     @Test
@@ -706,7 +918,7 @@ class PlaybackManagerPlaybackSinkTest {
 
     @Test
     fun `the episode is re-decided AT the mutation, so a change across the suspension is refused`() = runTest {
-        // @reviewer's finding: `seekToTimeMsInternal` reads the episode, then SUSPENDS in
+        // `seekToTimeMsInternal` reads the episode, then SUSPENDS in
         // `withContext(Dispatchers.Main)` before the player mutation -- and a replacement can land in
         // that suspension. A read taken before the suspensions therefore does not exclude a change
         // ACROSS them.

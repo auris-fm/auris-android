@@ -1,0 +1,8 @@
+# Alert numbers of the OPEN critical Dependabot alerts already answered -- the report above
+# fails only on criticals NOT listed here. Add a number by merging a commit, never by editing
+# on the runner: the point of the baseline is that every new critical makes someone decide.
+# Baseline of 2026-11-28 (all inherited from upstream Pocket Casts' dependency tree):
+46
+47
+61
+62

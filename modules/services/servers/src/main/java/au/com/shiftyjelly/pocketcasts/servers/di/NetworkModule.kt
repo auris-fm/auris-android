@@ -1,7 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.content.Context
-import au.com.shiftyjelly.pocketcasts.models.entity.AnonymousBumpStat
+import androidx.core.os.ConfigurationCompat
 import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocation
 import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocationMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodePlayingStatus
@@ -12,16 +12,16 @@ import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortType
 import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortTypeMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.adapters.ExecutorEnqueueAdapterFactory
 import au.com.shiftyjelly.pocketcasts.servers.adapters.InstantAdapter
+import au.com.shiftyjelly.pocketcasts.servers.adapters.LossyListAdapterFactory
 import au.com.shiftyjelly.pocketcasts.servers.addInterceptors
 import au.com.shiftyjelly.pocketcasts.servers.analytics.AnalyticsLiveService
 import au.com.shiftyjelly.pocketcasts.servers.analytics.EventProperties
 import au.com.shiftyjelly.pocketcasts.servers.analytics.EventPropertiesJsonAdapter
-import au.com.shiftyjelly.pocketcasts.servers.bumpstats.WpComService
 import au.com.shiftyjelly.pocketcasts.servers.cdn.StaticService
 import au.com.shiftyjelly.pocketcasts.servers.list.ListDownloadService
 import au.com.shiftyjelly.pocketcasts.servers.list.ListUploadService
@@ -37,7 +37,11 @@ import au.com.shiftyjelly.pocketcasts.servers.search.CombinedResult
 import au.com.shiftyjelly.pocketcasts.servers.server.ListWebService
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncService
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
 import au.com.shiftyjelly.pocketcasts.servers.webfeeds.WebFeedsService
+import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewCatalogService
+import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewServiceManager
+import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewServiceManagerImpl
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.adapters.Rfc3339DateJsonAdapter
 import dagger.Lazy
@@ -49,6 +53,7 @@ import dagger.hilt.components.SingletonComponent
 import io.reactivex.schedulers.Schedulers
 import java.io.File
 import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
@@ -104,12 +109,12 @@ class NetworkModule {
             .add(MediaKind::class.java, MediaKindMoshiAdapter().nullSafe())
             .add(AutoCompleteResult.jsonAdapter)
             .add(CombinedResult.jsonAdapter)
-            .add(AnonymousBumpStat.Adapter)
             .add(LoginIdentity.Adapter)
             .add(ListTypeMoshiAdapter())
             .add(DisplayStyleMoshiAdapter())
             .add(ExpandedStyleMoshiAdapter())
             .add(EventProperties::class.java, EventPropertiesJsonAdapter())
+            .add(LossyListAdapterFactory())
             .build()
     }
 
@@ -252,18 +257,29 @@ class NetworkModule {
             .build()
     }
 
+    /**
+     * The Auris account routes' own Retrofit, base-pointed at the Auris API host this build
+     * type carries (BuildConfig.AURIS_ACCOUNT_BASE_URL, staging for debug-family, production
+     * for release/debugProd/prototype). Never the Pocket Casts sync host: sign-in, refresh
+     * and deletion go to the host that verifies the account session, and the token
+     * interceptor's origin list includes exactly these hosts, so the bearer attaches.
+     */
     @Provides
-    @WpComServiceRetrofit
+    @AurisAccountRetrofit
     @Singleton
-    fun provideWpComApiRetrofit(
+    fun provideAurisAccountRetrofit(
         builder: Retrofit.Builder,
         @Cached httpClient: Lazy<OkHttpClient>,
     ): Retrofit {
         return builder
-            .baseUrl(Settings.WP_COM_API_URL)
+            .baseUrl(BuildConfig.AURIS_ACCOUNT_BASE_URL)
             .callFactory { request -> httpClient.get().newCall(request) }
             .build()
     }
+
+    @Provides
+    @Singleton
+    fun provideAurisAccountService(@AurisAccountRetrofit retrofit: Retrofit): AurisAccountService = retrofit.create()
 
     @Provides
     @RefreshServiceRetrofit
@@ -416,6 +432,20 @@ class NetworkModule {
 
     @Provides
     @Singleton
+    fun provideWhatsNewCatalogService(@StaticServiceRetrofit retrofit: Retrofit): WhatsNewCatalogService = retrofit.create()
+
+    @Provides
+    @Singleton
+    fun provideWhatsNewServiceManager(
+        service: WhatsNewCatalogService,
+        @ApplicationContext context: Context,
+    ): WhatsNewServiceManager = WhatsNewServiceManagerImpl(
+        service = service,
+        provideLocale = { ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.ROOT },
+    )
+
+    @Provides
+    @Singleton
     fun provideListUploadService(@ListUploadServiceRetrofit retrofit: Retrofit): ListUploadService = retrofit.create()
 
     @Provides
@@ -425,10 +455,6 @@ class NetworkModule {
     @Provides
     @Singleton
     fun provideRefreshService(@RefreshServiceRetrofit retrofit: Retrofit): RefreshService = retrofit.create()
-
-    @Provides
-    @Singleton
-    fun provideWpComService(@WpComServiceRetrofit retrofit: Retrofit): WpComService = retrofit.create()
 
     @Provides
     @Singleton
@@ -478,6 +504,10 @@ annotation class TokenInterceptor
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
+annotation class UserFileInterceptor
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
 annotation class I18nInterceptor
 
 @Qualifier
@@ -496,9 +526,10 @@ annotation class Artwork
 @Retention(AnnotationRetention.BINARY)
 annotation class SyncServiceRetrofit
 
+/** Marks the Retrofit instance base-pointed at the Auris account API host. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
-annotation class WpComServiceRetrofit
+annotation class AurisAccountRetrofit
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)

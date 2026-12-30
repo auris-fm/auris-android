@@ -4,7 +4,7 @@ import android.os.SystemClock
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.LfmPrompt
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotRepair
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -28,14 +28,28 @@ class LfmIntentRouter internal constructor(
     private val inference: LfmInference,
     private val monoMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) : VoiceRecognizer {
+    // THE EXTERNAL-NATIVE BOUNDARY: injected rather than hardwired, so constructing the router no
+    // longer decides WHEN libpocketcasts_voice_llm loads. Production binding is [LfmInferenceModule].
     @Inject constructor(
         dialogManager: VoiceDialogManager,
         modelManager: ModelManager,
-    ) : this(dialogManager, modelManager, LfmNativeInference)
+        nativeInference: LfmInference,
+        // monoMs passed explicitly: with it defaulted, the 3-arg call would resolve to this very
+        // constructor and recurse.
+    ) : this(dialogManager, modelManager, nativeInference, { SystemClock.elapsedRealtime() })
 
     private val mutex = Mutex()
     private var loadedRelease: String? = null
     private var loadedFormat: RouterInputFormat? = null
+
+    /**
+     * P1 (reviewer 7033f4d9): the loader's OWN verified identity — [loadedRelease] is set only
+     * after a successful native load of the manifest-verified release. Null until then.
+     */
+    override fun loadedModelRef(): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef? {
+        val version = loadedRelease ?: return null
+        return au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.Named("lfm", version)
+    }
 
     /** Optional sink for structured local diagnostics (tests / tooling). */
     @Volatile
@@ -103,7 +117,7 @@ class LfmIntentRouter internal constructor(
                 monoMs = monoMs,
                 // THE ADMITTED UTTERANCE IDENTITY, passed in by the engine -- never a second mint here.
                 // Carried to the export so a routing record pairs with its turn by ONE identity
-                // (spec 3b1def9), and to the log line the support bundle exports.
+                // and to the log line the support bundle exports.
                 requestId = logicalRequestId,
                 transcript = input.routerTranscript,
             )
@@ -135,10 +149,7 @@ class LfmIntentRouter internal constructor(
             val routerText = input.routerTranscript
             var classifierLabel: String? = null
             try {
-                val prompt = LfmPrompt.render(
-                    transcript = routerText,
-                    history = dialogManager.promptHistory(),
-                )
+                val prompt = LfmPrompt.render(transcript = routerText)
                 val tokenized = base.timed(RouterStageDiagnostic.STAGE_TOKENIZE) {
                     val promptIds = inference.tokenize(prompt, addBos = false)
                         ?: return@timed null
@@ -176,42 +187,50 @@ class LfmIntentRouter internal constructor(
                     )
                 }
 
-                val prefill = LfmCallPrefill.render(tool, action)
-                val generated = base.timed(RouterStageDiagnostic.STAGE_GENERATE) {
-                    inference.generate(prefill)
-                } ?: return@withContext finish(
-                    base.fail(
-                        stage = RouterStageDiagnostic.STAGE_GENERATE,
-                        reason = RouterStageDiagnostic.REASON_GENERATE_FAILED,
-                        classifierLabel = label,
-                    ),
-                )
-                val repaired = base.timed(RouterStageDiagnostic.STAGE_PARSE_REPAIR) {
-                    SlotRepair.repair(
-                        raw = generated,
-                        utterance = routerText,
-                        tool = tool,
-                        action = action,
+                if (!LfmRoutingPolicy.isLocallySelectable(tool, action)) {
+                    // Out-of-policy label (cloud-only action, unknown tool, or internal
+                    // dialog_control): NEVER execute locally just because the installed
+                    // artifact emitted it. Defer to the cloud with the preserved SOURCE text —
+                    // routerText may be the English routing translation, so the request prefers
+                    // input.sourceTranscript and never adopts model-generated parameters. The
+                    // engine's CloudRoute path rebinds request/sourceLanguage from the same
+                    // input (VoiceAsrEngine), so no translated or model-authored text survives.
+                    Timber.i("[LfmRouter] label %s outside local policy; deferring to cloud", label)
+                    return@withContext finish(
+                        base.success(
+                            intent = VoiceIntent.CloudRoute(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                            ),
+                            classifierLabel = label,
+                        ),
                     )
-                } ?: return@withContext finish(
-                    base.fail(
-                        stage = RouterStageDiagnostic.STAGE_PARSE_REPAIR,
-                        reason = RouterStageDiagnostic.REASON_PARSE_OR_REPAIR_FAILED,
-                        classifierLabel = label,
-                    ),
-                )
+                }
+
+                val extracted = base.timed(RouterStageDiagnostic.STAGE_EXTRACT) {
+                    // Classify-then-extract: no sampler, no decode loop. Slot values come
+                    // from the transcript alone (recognition-pipeline.md, "Slot extraction").
+                    // Null is a slot FAILURE: the contract defers it to the cloud with the
+                    // preserved source transcript -- never no_match, never a defaulted local
+                    // execution.
+                    SlotExtractor.extract(tool = tool, action = action, utterance = routerText)
+                } ?: run {
+                    Timber.i("[LfmRouter] slot extraction failed for %s; deferring to cloud", label)
+                    return@withContext finish(
+                        base.success(
+                            intent = VoiceIntent.CloudRoute(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                            ),
+                            classifierLabel = label,
+                            failedStage = RouterStageDiagnostic.STAGE_EXTRACT,
+                            reason = RouterStageDiagnostic.REASON_SLOT_EXTRACTION_FAILED,
+                        ),
+                    )
+                }
 
                 val intent: VoiceIntent? = base.timed(RouterStageDiagnostic.STAGE_MAPPER_DIALOG) {
-                    if (repaired.name == "dialog_control") {
-                        dialogManager.resolve(
-                            transcript = routerText,
-                            generated = generated,
-                            call = repaired,
-                            admittedId = logicalRequestId,
-                        )
-                    } else {
-                        dialogManager.resolve(repaired, admittedId = logicalRequestId)
-                    }
+                    dialogManager.resolve(extracted, admittedId = logicalRequestId)
                 }
                 if (intent == null) {
                     return@withContext finish(
@@ -362,6 +381,8 @@ class LfmIntentRouter internal constructor(
         fun success(
             intent: VoiceIntent,
             classifierLabel: String,
+            failedStage: String? = null,
+            reason: String? = null,
         ): Routed = Routed(
             result = VoiceRecognizeResult(
                 intent = intent,
@@ -373,8 +394,8 @@ class LfmIntentRouter internal constructor(
                     translationKind = translationKind,
                     classifierLabel = classifierLabel,
                     finalOutcome = RouterStageDiagnostic.OUTCOME_INTENT,
-                    failedStage = null,
-                    reason = null,
+                    failedStage = failedStage,
+                    reason = reason,
                     stageLatencyMs = stageLatencyMs.toMap(),
                     totalLatencyMs = (monoMs() - startedAt).coerceAtLeast(0L),
                     requestId = requestId,

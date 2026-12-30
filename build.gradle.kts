@@ -75,31 +75,25 @@ dependencyAnalysis {
                 // Mockito Android is incorrectly reported
                 // We need it to run instrumentation tests that mock Android classes
                 exclude("org.mockito:mockito-android")
+                // Multiplatform artifact that the plugin only sees as its Android variant
+                exclude("sh.calvin.reorderable:reorderable")
+            }
+        }
+
+        // The Hilt Gradle plugin fails the build without hilt-android, even when no code uses it directly
+        listOf(
+            ":modules:services:coroutines",
+            ":modules:services:media-noop",
+            ":modules:services:payment",
+        ).forEach { path ->
+            project(path) {
+                onUnusedDependencies {
+                    exclude("com.google.dagger:hilt-android")
+                }
             }
         }
 
         project(":app") {
-            onIncorrectConfiguration {
-                severity("warn")
-                exclude("org.jetbrains.kotlin:kotlin-stdlib")
-            }
-        }
-
-        project(":wear") {
-            onIncorrectConfiguration {
-                severity("warn")
-                exclude("org.jetbrains.kotlin:kotlin-stdlib")
-            }
-        }
-
-        project(":automotive") {
-            onIncorrectConfiguration {
-                severity("warn")
-                exclude("org.jetbrains.kotlin:kotlin-stdlib")
-            }
-        }
-
-        project(":tv") {
             onIncorrectConfiguration {
                 severity("warn")
                 exclude("org.jetbrains.kotlin:kotlin-stdlib")
@@ -195,16 +189,6 @@ tasks.withType(SpotlessTask::class.java).configureEach {
 
 val javaTarget = JvmTarget.fromTarget(libs.versions.java.get())
 
-allprojects {
-    configurations.configureEach {
-        resolutionStrategy.eachDependency {
-            if (requested.name.startsWith("kotlin-stdlib")) {
-                useVersion(libs.versions.kotlin.asProvider().get())
-            }
-        }
-    }
-}
-
 subprojects {
     apply(plugin = rootProject.libs.plugins.dependency.analysis.get().pluginId)
 
@@ -213,9 +197,6 @@ subprojects {
             compilerOptions {
                 jvmTarget.set(javaTarget)
                 allWarningsAsErrors.set(true)
-                freeCompilerArgs.addAll(
-                    "-Xannotation-default-target=param-property",
-                )
                 optIn.addAll("kotlin.RequiresOptIn")
             }
         }
@@ -268,6 +249,19 @@ subprojects {
     }
 
     val canSignRelease = project.property("canSignRelease") == true
+
+    // The staging app is signed with the real staging key, so a build can install over an
+    // existing `fm.auris.debug` and keep its data. The key is never in the repo: the properties
+    // file path comes from `stagingSigningProperties`, set in `~/.gradle/gradle.properties` for a
+    // developer machine. Packaging the debug APK without it fails (see the guard) instead of
+    // producing a debug-key APK that Android refuses to install over the staging one.
+    //
+    // Only `:app` is the phone app that becomes the staging install. The other app modules keep
+    // the plain debug key, so they build on a machine without the staging key.
+    //
+    // Resolved once here: the configuration cache forbids reaching for `project` while a task
+    // runs, so the guard captures this value rather than looking it up again.
+    val stagingSigning = if (path == ":app") resolveStagingSigning(rootProject, project) else null
 
     plugins.withType<BasePlugin>().configureEach {
         configure<CommonExtension> {
@@ -329,11 +323,29 @@ subprojects {
             )
 
             signingConfigs {
-                maybeCreate("debug").apply {
+                // The plain debug key, kept under its own name so a build type that must NOT
+                // carry the staging signature can ask for it explicitly. `debugProd` shares
+                // `fm.auris.debug` with the staging app, so signing it with the staging key
+                // would let a production-API build install over the staging app unrefused.
+                maybeCreate("debugKey").apply {
                     storeFile = rootProject.file("debug.keystore")
                     storePassword = "debugkey"
                     keyAlias = "debugkey"
                     keyPassword = "debugkey"
+                }
+
+                maybeCreate("debug").apply {
+                    if (stagingSigning != null) {
+                        storeFile = stagingSigning.storeFile
+                        storePassword = stagingSigning.storePassword
+                        keyAlias = stagingSigning.keyAlias
+                        keyPassword = stagingSigning.keyPassword
+                    } else {
+                        storeFile = rootProject.file("debug.keystore")
+                        storePassword = "debugkey"
+                        keyAlias = "debugkey"
+                        keyPassword = "debugkey"
+                    }
                 }
 
                 if (canSignRelease) {
@@ -396,11 +408,41 @@ subprojects {
         }
     }
 
+    // The account session token only ever goes to a fixed Auris origin. A build type can add its
+    // own (a local gateway for a debug run); the type it is derived from still decides whether the
+    // shipping origin is on the list, so a debug override can widen it without ever narrowing it.
+    val aurisTokenOrigins = listOf("https://api.auris.fm")
+    val debugAurisTokenOrigins = aurisTokenOrigins + "https://api-staging.auris.fm"
+
+    // The Auris account API base, per build type (docs/specs/accounts.md#routes): staging for
+    // debug-family builds, production for anything that ships or talks to production.
+    val debugAurisAccountBase = "https://api-staging.auris.fm"
+    val prodAurisAccountBase = "https://api.auris.fm"
+
     plugins.withType<LibraryPlugin>().configureEach {
         configure<LibraryExtension> {
+            defaultConfig {
+                // Every build type must define both fields: the token interceptor and the account
+                // routes read them, so a missing type is a compile failure, not a silent host.
+                buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$debugAurisAccountBase\"")
+                buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${debugAurisTokenOrigins.joinToString(",")}\"")
+            }
             buildTypes {
+                debug {
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${debugAurisTokenOrigins.joinToString(",")}\"")
+                }
                 named("release") {
                     isMinifyEnabled = false
+                    buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$prodAurisAccountBase\"")
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
+                }
+                maybeCreate("debugProd").apply {
+                    buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$prodAurisAccountBase\"")
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
+                }
+                maybeCreate("prototype").apply {
+                    buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$prodAurisAccountBase\"")
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
                 }
             }
         }
@@ -412,6 +454,31 @@ subprojects {
     }
 
     plugins.withType<AppPlugin>().configureEach {
+        // Packaging the staging debug APK without the staging key would produce an APK that
+        // Android refuses to install over an existing staging app -- and getting past that
+        // means an uninstall, which wipes the user's data. So the debug APK is not packaged at
+        // all without the key.
+        //
+        // The check runs when the task EXECUTES, not while the project configures: CI runs
+        // `testDebugUnitTest` with no key, and failing at configuration would break every build
+        // there. CI never packages a debug APK, so it never reaches this.
+        if (path == ":app") {
+            val stagingKeySupplied = stagingSigning != null
+            // packageDebug writes the APK and bundleDebug the AAB, and each signs with the same
+            // `debug` config, so both need the guard: guarding only the APK would leave a bundle
+            // silently signed with the debug key. There is no separate sign task for an AAB in
+            // this AGP version -- bundleDebug does the signing itself.
+            tasks.matching { it.name == "packageDebug" || it.name == "bundleDebug" }.configureEach {
+                doFirst {
+                    check(stagingKeySupplied) {
+                        "the staging debug build needs the staging signing key: set " +
+                            "stagingSigningProperties in ~/.gradle/gradle.properties to the staging " +
+                            "properties file (or pass -PstagingSigningProperties=<path>)"
+                    }
+                }
+            }
+        }
+
         configure<ApplicationExtension> {
             defaultConfig.versionCode = project.property("versionCode") as Int
             defaultConfig.versionName = project.property("versionName") as String
@@ -425,11 +492,15 @@ subprojects {
                     signingConfig = signingConfigs.getByName("debug")
                 }
 
+                // debugProd talks to the production API while sharing `fm.auris.debug` with the
+                // staging app. Signed with the staging key it would install over that app without
+                // Android objecting, putting a production build where the staging one belongs.
+                // The plain debug key keeps them apart: Android refuses the install instead.
                 maybeCreate("debugProd").apply {
                     isDebuggable = true
                     applicationIdSuffix = ".debug"
 
-                    signingConfig = signingConfigs.getByName("debug")
+                    signingConfig = signingConfigs.getByName("debugKey")
                 }
 
                 maybeCreate("prototype").apply {
@@ -465,6 +536,19 @@ subprojects {
             }
         }
 
+        // Without the upload key a release build still succeeds, unsigned, and only fails once something uploads it.
+        // Prototype is deliberately unsigned (AGENTS.md): only the release packages are guarded.
+        tasks.matching { it.name.matches(Regex("packageRelease(Bundle)?")) }.configureEach {
+            doFirst {
+                if (!canSignRelease) {
+                    throw GradleException(
+                        "The upload keystore or its credentials are missing, so this release build would not be signed. " +
+                            "Please run `bundle exec fastlane run configure_apply` to apply secrets.",
+                    )
+                }
+            }
+        }
+
         // Set Gradle property 'au.com.shiftyjelly.pocketcasts.leakcanary=true' to enable Leak Canary.
         // You can do this using the gradle.properties file or any other available Gradle mechanism.
         // See: https://docs.gradle.org/current/userguide/build_environment.html#sec:project_properties
@@ -482,13 +566,70 @@ subprojects {
     }
 }
 
+/**
+ * TRUE when this build carries what the Sentry mapping upload needs.
+ *
+ * How the values reach the plugin (io.sentry.android.gradle 6.19.0), cited from its source:
+ * the extension's `authToken` is handed ONLY to the sentry-cli child process
+ * (SentryCliExecTask.setSentryAuthTokenEnv, SentryCliProvider.kt:257) — the Gradle JVM's
+ * SENTRY_AUTH_TOKEN is never read, and a blank extension field becomes `SENTRY_AUTH_TOKEN=""`.
+ * `org`/`project` come from the root extra properties `sentryOrg`/`sentryProject`
+ * (SentryPlugin.kt:53-55, 72-73) when the extension does not set them; in THIS build each
+ * module sets the extension's `projectName` from its own property (app:
+ * `sentryAndroidProject`, automotive: `sentryAutomotiveProject`, wear: `sentryWearProject`),
+ * so the root extra is unused. `sentry.properties` is only consulted for the CLI executable
+ * path.
+ *
+ * The credentials themselves come from ONE place: `secret.properties`, which
+ * dependencies.gradle.kts copies into the root project's extra properties (subproject
+ * findProperty sees those; probed empirically). The warning in each module and the upload
+ * itself must read THIS function, never re-derive it, or a skipped upload can go un-warned.
+ */
+fun sentryConfigurationState(project: Project): SentryConfigState {
+    val authToken = project.findProperty("sentryAuthToken")?.toString()
+    val org = project.findProperty("sentryOrg")?.toString()
+    val ci = System.getenv()["CI"].toBoolean()
+    val skip = project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+    val uploadEnabled = ci && !skip
+    val missing = buildList {
+        if (authToken.isNullOrBlank()) add("sentryAuthToken")
+        if (org.isNullOrBlank()) add("sentryOrg")
+    }
+    // A DELIBERATE skip is not a missing configuration: a local release build
+    // outside CI, or -PskipSentryProguardMappingUpload=true, means the upload is
+    // intended to be off. Reporting that as "configuration not found" is a
+    // false alarm; the reason is carried separately so the modules can say so.
+    val skipReason = when {
+        skip -> "skipSentryProguardMappingUpload"
+        !ci -> "CI"
+        else -> null
+    }
+    return SentryConfigState(uploadEnabled = uploadEnabled, missing = missing, skipReason = skipReason)
+}
+
+data class SentryConfigState(
+    val uploadEnabled: Boolean,
+    val missing: List<String>,
+    val skipReason: String? = null,
+) {
+    val wired: Boolean get() = uploadEnabled && missing.isEmpty()
+}
+
 fun Project.applyCommonSentryConfiguration() {
+    val state = sentryConfigurationState(this)
     extensions.getByType(SentryPluginExtension::class.java).apply {
         authToken = project.findProperty("sentryAuthToken")?.toString()
         org = project.findProperty("sentryOrg")?.toString()
 
-        val shouldUploadDebugFiles = System.getenv()["CI"].toBoolean() &&
-            !project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+        val shouldUploadDebugFiles = state.uploadEnabled
+        // The module warning guards must read THIS decision, not re-derive it
+        // (root's subprojects{} applies the plugin config before module scripts
+        // run, so the extra property is set by then). If the two drift, a
+        // skipped upload can go un-warned.
+        project.extra["aurisSentryUpload"] = shouldUploadDebugFiles
+        project.extra["aurisSentryWired"] = state.wired
+        project.extra["aurisSentryMissing"] = state.missing
+        project.extra["aurisSentrySkipReason"] = state.skipReason
         includeProguardMapping = shouldUploadDebugFiles
         includeSourceContext = shouldUploadDebugFiles
 
@@ -505,5 +646,40 @@ tasks.register("aggregatedLintRelease") {
     group = "verification"
     description = "Run Lint tasks for application modules"
 
-    dependsOn(":app:lintRelease", ":automotive:lintRelease", ":tv:lintRelease", ":wear:lintRelease")
+    dependsOn(":app:lintRelease")
+}
+
+/**
+ * The staging signing key, when the local properties file is supplied.
+ *
+ * Staging builds share the `debug` signing config, so a build signed with the repo's debug key
+ * cannot be installed over an existing staging app: Android rejects it with
+ * INSTALL_FAILED_UPDATE_INCOMPATIBLE and the only way in is an uninstall, which wipes the
+ * user's data. The staging key lives outside the repo; pass it for a local staging build with
+ * `-PstagingSigningProperties=<path>`. Nothing about the key is ever committed.
+ */
+data class StagingSigning(
+    val storeFile: java.io.File,
+    val storePassword: String,
+    val keyAlias: String,
+    val keyPassword: String,
+)
+
+/** Reads the staging properties file when its path is a Gradle property; otherwise null. */
+fun resolveStagingSigning(rootProject: Project, project: Project): StagingSigning? {
+    val path = project.findProperty("stagingSigningProperties") as String? ?: return null
+    val file = rootProject.file(path)
+    check(file.isFile) {
+        "stagingSigningProperties points at $path, which does not exist"
+    }
+    val properties = java.util.Properties().apply { file.inputStream().use { load(it) } }
+    fun required(name: String): String = requireNotNull(properties.getProperty(name)) {
+        "$path is missing $name"
+    }
+    return StagingSigning(
+        storeFile = rootProject.file(required("signingStagingKeyStoreFile")),
+        storePassword = required("signingStagingKeyStorePassword"),
+        keyAlias = required("signingStagingKeyAlias"),
+        keyPassword = required("signingStagingKeyPassword"),
+    )
 }

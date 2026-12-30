@@ -39,16 +39,16 @@ class SleepTimerSink @Inject constructor(
     override fun query(): VoiceResponse.Spoken {
         val state = sleepTimer.state
         return when {
-            !state.isSleepTimerRunning -> VoiceResponse.Spoken("No sleep timer active")
+            !state.isSleepTimerRunning -> VoiceResponse.Spoken("No sleep timer active", "en")
 
-            state.isSleepEndOfEpisodeRunning -> VoiceResponse.Spoken("${state.numberOfEpisodesLeft} episodes remaining")
+            state.isSleepEndOfEpisodeRunning -> VoiceResponse.Spoken("${state.numberOfEpisodesLeft} episodes remaining", "en")
 
-            state.isSleepEndOfChapterRunning -> VoiceResponse.Spoken("${state.numberOfChaptersLeft} chapters remaining")
+            state.isSleepEndOfChapterRunning -> VoiceResponse.Spoken("${state.numberOfChaptersLeft} chapters remaining", "en")
 
             else -> {
                 val secs = state.timeLeft.inWholeSeconds
                 val mins = secs / 60
-                VoiceResponse.Spoken("$mins minutes remaining")
+                VoiceResponse.Spoken("$mins minutes remaining", "en")
             }
         }
     }

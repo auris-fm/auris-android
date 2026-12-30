@@ -4,7 +4,20 @@ val versionCodeDifferenceBetweenAppAndAutomotive = 50000
 val versionCodeDifferenceBetweenAppAndWear = 50000 + versionCodeDifferenceBetweenAppAndAutomotive
 val versionCodeDifferenceBetweenAppAndTv = 50000 + versionCodeDifferenceBetweenAppAndWear
 
-val secretProperties = loadPropertiesFromFile(file("secret.properties"))
+// Upstream 8.26 reads secrets from the CI-decrypted directory; the auris lanes keep the
+// repo-root secret.properties convention (PR 173 release lane and the release-script
+// controls write there). NON-SIGNING keys come from the repo-root file ONLY: if the
+// whole decrypted file were a fallback, a build without the lane's file would
+// silently pick up upstream's Sentry DSNs and app keys. Only the signing keys
+// (signingKeyStoreFile/...) may fall back to the decrypted dir (its upload.jks).
+val rootSecretProperties = loadPropertiesFromFile(file("secret.properties"))
+val decryptedSecretProperties = loadPropertiesFromFile(
+    File(gradle.extra["decryptedSecretsDir"] as File, "secret.properties"),
+)
+val secretProperties = Properties().apply {
+    putAll(decryptedSecretProperties.filterKeys { it.toString().startsWith("signingKey") })
+    putAll(rootSecretProperties)
+}
 val versionProperties = loadPropertiesFromFile(file("version.properties"))
 
 fun loadPropertiesFromFile(file: File): Properties {
@@ -77,31 +90,24 @@ project.apply {
         set("compileSdkVersion", 37)
         set("testInstrumentationRunner", "androidx.test.runner.AndroidJUnitRunner")
 
-        // App Signing
-        var canSignRelease = false
-        // Check secret.properties for signing information
+        // App Signing. The lane (auris-release-aab.sh) writes signingKeyStoreFile +
+        // passwords into secret.properties and Gradle must read exactly that path;
+        // upstream 8.26's upload.jks in the decrypted dir stays as a fallback.
         val storeFilePath = secretProperties.getProperty("signingKeyStoreFile", null)
-        if (!storeFilePath.isNullOrBlank()) {
-            val storeFile = file(storeFilePath)
-            canSignRelease = storeFile.exists()
-            set("storeFile", storeFile)
-            set("storePassword", secretProperties.getProperty("signingKeyStorePassword", null))
-            set("keyAlias", secretProperties.getProperty("signingKeyAlias", null))
-            set("keyPassword", secretProperties.getProperty("signingKeyPassword", null))
-        }
-        // Next check Gradle properties such as local.properties or ~/.gradle/gradle.properties
-        if (!canSignRelease && project.hasProperty("signingKeyStoreFile")) {
-            val signingKeyStoreFile = project.property("signingKeyStoreFile").toString()
-            if (!signingKeyStoreFile.isNullOrBlank()) {
-                val storeFile = file(signingKeyStoreFile)
-                canSignRelease = storeFile.exists()
-                set("storeFile", storeFile)
-                set("storePassword", project.property("signingKeyStorePassword").toString())
-                set("keyAlias", project.property("signingKeyAlias").toString())
-                set("keyPassword", project.property("signingKeyPassword").toString())
-            }
-        }
+        val uploadKeystore = File(gradle.extra["decryptedSecretsDir"] as File, "upload.jks")
+        val uploadStorePassword = secretProperties.getProperty("signingKeyStorePassword")
+        val uploadKeyAlias = secretProperties.getProperty("signingKeyAlias")
+        val uploadKeyPassword = secretProperties.getProperty("signingKeyPassword")
+        val storeFile = storeFilePath?.takeIf { it.isNotBlank() }?.let { file(it) }?.takeIf { it.exists() } ?: uploadKeystore
+        val canSignRelease = storeFile.exists() &&
+            listOf(uploadStorePassword, uploadKeyAlias, uploadKeyPassword).none { it.isNullOrBlank() }
         set("canSignRelease", canSignRelease)
+        if (canSignRelease) {
+            set("storeFile", storeFile)
+            set("storePassword", uploadStorePassword)
+            set("keyAlias", uploadKeyAlias)
+            set("keyPassword", uploadKeyPassword)
+        }
 
         // Secrets
         set("settingsEncryptSecret", secretProperties.getProperty("pocketcastsSettingsEncryptSecret", ""))
@@ -120,6 +126,8 @@ project.apply {
         set("encryptionKey", secretProperties.getProperty("encryption_key", ""))
         set("appSecret", secretProperties.getProperty("app_secret", ""))
         set("metaAppId", secretProperties.getProperty("metaAppId", ""))
+        // Sentry release-lane credentials (see root build.gradle.kts aurisSentry* state machine):
+        // delivered to findProperty through these root extras, never through the environment.
         set("sentryAuthToken", secretProperties.getProperty("sentryAuthToken", ""))
         set("sentryOrg", secretProperties.getProperty("sentryOrg", ""))
         set("sentryAndroidProject", secretProperties.getProperty("sentryAndroidProject", ""))

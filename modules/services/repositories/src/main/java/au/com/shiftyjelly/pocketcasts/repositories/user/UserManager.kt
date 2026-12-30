@@ -6,12 +6,12 @@ import android.content.Context
 import au.com.shiftyjelly.pocketcasts.analytics.AccountStatusInfo
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.models.db.dao.PlaylistDao
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.repositories.chat.ChatManager
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSync
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationScheduler
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationSchedulerImpl.Companion.TAG_TRENDING_RECOMMENDATIONS
@@ -26,11 +26,14 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.utils.Optional
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.UserSignedOutEvent
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Flowable
@@ -74,6 +77,7 @@ class UserManagerImpl @Inject constructor(
     val subscriptionManager: SubscriptionManager,
     val podcastManager: PodcastManager,
     val userEpisodeManager: UserEpisodeManager,
+    private val beforeSignOutHooks: BeforeSignOutHooks,
     private val playlistDao: PlaylistDao,
     private val playlistsInitializer: DefaultPlaylistsInitializer,
     private val analyticsController: AnalyticsController,
@@ -81,9 +85,11 @@ class UserManagerImpl @Inject constructor(
     private val accountStatusInfo: AccountStatusInfo,
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val crashLogging: CrashLogging,
-    private val experimentProvider: ExperimentProvider,
     private val endOfYearSync: EndOfYearSync,
+    private val termsAcceptanceGate: TermsAcceptanceGate,
     private val notificationScheduler: NotificationScheduler,
+    private val whatsNewManager: Lazy<WhatsNewManager>,
+    private val chatManager: Lazy<ChatManager>,
 ) : UserManager,
     CoroutineScope {
 
@@ -135,10 +141,10 @@ class UserManagerImpl @Inject constructor(
                                 rxSingle { Optional.of(fetchSubscriptionForSignIn()) }
                             }
                         }
-                        .combineLatest(syncManager.emailFlowable())
-                        .map { (maybeSubscription, maybeEmail) ->
+                        .combineLatest(syncManager.emailFlow().map { it.orEmpty() }.asFlowable())
+                        .map { (maybeSubscription, email) ->
                             analyticsController.refreshMetadata()
-                            SignInState.SignedIn(email = maybeEmail.get() ?: "", subscription = maybeSubscription.get())
+                            SignInState.SignedIn(email = email, subscription = maybeSubscription.get())
                         }
                         .onErrorReturn {
                             Timber.e(it, "Error getting subscription state")
@@ -175,8 +181,16 @@ class UserManagerImpl @Inject constructor(
         if (isSigningOut) {
             LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Signing out")
             signOutJob = applicationScope.launch {
+                // BEFORE the account is removed (the sign-out ordering rule): the credential still exists here.
+                beforeSignOutHooks.runAll()
                 syncManager.signOut {
+                    whatsNewManager.get().forgetReadMessages()
+                    settings.showWhatsNewDot.reset()
                     settings.clearPlusPreferences()
+                    if (wasInitiatedByUser) {
+                        runCatching { chatManager.get().deleteAllChats() }
+                            .onFailure { LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, it, "Failed to delete episode chats on sign out") }
+                    }
 
                     userEpisodeManager.removeCloudStatusFromFiles(playbackManager)
 
@@ -191,9 +205,7 @@ class UserManagerImpl @Inject constructor(
                     analyticsController.clearAllData()
                     analyticsController.refreshMetadata()
 
-                    val anonId = accountStatusInfo.recreateAnonId()
-                    experimentProvider.refreshExperiments(anonId)
-
+                    accountStatusInfo.recreateAnonId()
                     settings.setEndOfYearShowModal(true)
                     endOfYearSync.reset()
                 }
@@ -201,6 +213,8 @@ class UserManagerImpl @Inject constructor(
             }
         }
         settings.setFullySignedOut(true)
+        // The account's terms state is the account's; the next sign-in is a new server answer.
+        termsAcceptanceGate.clear()
         if (isSigningOut && !wasInitiatedByUser) {
             _onServerSignOut.tryEmit(Unit)
         }

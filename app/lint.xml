@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- mipmap-anydpi-v26 is flagged obsolete because minSdk is 35, but the qualifier is
+     load-bearing here: modules/services/images ships ic_launcher in mipmap-anydpi-v26,
+     and an equally-qualified file from this source set is what outranks it. Plain
+     mipmap-anydpi would lose on every API >= 26, which is all of them. -->
+<lint>
+    <issue id="ObsoleteSdkInt" severity="ignore">
+        <ignore path="res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

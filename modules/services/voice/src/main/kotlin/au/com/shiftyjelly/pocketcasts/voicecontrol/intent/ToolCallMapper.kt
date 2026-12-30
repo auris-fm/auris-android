@@ -3,6 +3,10 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 import javax.inject.Inject
 import javax.inject.Singleton
 
+// Adjust delta magnitude bound (recognition-pipeline.md "Slot extraction"), a second safety net behind extraction.
+private const val VOLUME_DELTA_BOUND = 100.0
+private const val SPEED_DELTA_BOUND = 4.5
+
 @Singleton
 class ToolCallMapper @Inject constructor() {
 
@@ -31,7 +35,7 @@ class ToolCallMapper @Inject constructor() {
         "seek_relative" -> {
             // deltaSeconds: null when the request stated no amount — the sink
             // applies its own interval in direction. The direction comes from
-            // the tool call params (produced by the model or SlotRepair).
+            // the tool call params (extracted by SlotExtractor).
             val seconds = call.intParam("delta_seconds")
             val direction = call.params["direction"] as? String
             VoiceIntent.Playback.SeekRelative(seconds, direction)
@@ -54,7 +58,11 @@ class ToolCallMapper @Inject constructor() {
         }
 
         "adjust_speed" -> {
-            val delta = call.doubleParam("delta") ?: return null
+            // delta carries the direction; zero carries neither direction nor magnitude,
+            // so it is a slot failure — never a no-op reaching the sink.
+            val delta = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            // Finite check: NaN fails every comparison and would slip past the bound.
+            if (!delta.isFinite() || kotlin.math.abs(delta) > SPEED_DELTA_BOUND) return null
             VoiceIntent.Effects.AdjustSpeed(delta)
         }
 
@@ -68,7 +76,12 @@ class ToolCallMapper @Inject constructor() {
             VoiceIntent.Effects.SetVolumeBoost(enabled)
         }
 
-        "query_effects" -> VoiceIntent.Effects.QueryEffects
+        // `query_effects` is the name Android shipped to the on-device model before it was
+        // aligned with the canonical schema. The model's vocabulary lives in its weights, not in
+        // anything this repo controls, so a build whose model emits the old name would silently
+        // stop routing "what effects are on?". Accepting both costs nothing: the published name is
+        // derived from the INTENT, so either spelling still reports `effects.query`.
+        "query", "query_effects" -> VoiceIntent.Effects.QueryEffects
 
         else -> null
     }
@@ -80,8 +93,16 @@ class ToolCallMapper @Inject constructor() {
         }
 
         "adjust_volume" -> {
-            val delta = call.intParam("delta") ?: return null
-            VoiceIntent.Volume.AdjustVolume(delta)
+            // Zero check on the RAW number: intParam truncates, so a fractional 0.5 would
+            // otherwise read as a literal zero and be refused as a no-op. Volume integrality
+            // is validated BEFORE conversion: a fractional volume delta is refused, never
+            // truncated into a silent zero.
+            val raw = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            if (raw != raw.toLong().toDouble()) return null
+            // Shared delta limit applied to the final executable value, BEFORE Int narrowing:
+            // a produced 4294967297 must never narrow into a saturated executable integer.
+            if (kotlin.math.abs(raw) > VOLUME_DELTA_BOUND) return null
+            VoiceIntent.Volume.AdjustVolume(raw.toInt())
         }
 
         "query" -> VoiceIntent.Volume.Query
@@ -241,7 +262,6 @@ class ToolCallMapper @Inject constructor() {
         "subscription_count" -> VoiceIntent.StatsQuery.SubscriptionCount
         "unplayed_total" -> VoiceIntent.StatsQuery.UnplayedTotal
         "download_stats" -> VoiceIntent.StatsQuery.DownloadStats
-        "queue_total" -> VoiceIntent.StatsQuery.QueueTotal
         "new_episodes" -> VoiceIntent.StatsQuery.NewEpisodes(call.stringParam("timeframe"))
         "time_since_last_listen" -> VoiceIntent.StatsQuery.TimeSinceLastListen
         else -> null
@@ -250,11 +270,6 @@ class ToolCallMapper @Inject constructor() {
     private fun mapCloudRoute(action: String, call: ToolCall): VoiceIntent.CloudRoute? {
         if (action != "route") return null
         val request = call.stringParam("request") ?: return null
-        val tier = when (call.stringParam("tier")?.lowercase()) {
-            "free" -> VoiceIntent.CloudTier.Free
-            "premium" -> VoiceIntent.CloudTier.Premium
-            else -> VoiceIntent.CloudTier.Unknown
-        }
-        return VoiceIntent.CloudRoute(request, tier)
+        return VoiceIntent.CloudRoute(request)
     }
 }

@@ -4,10 +4,8 @@ import android.content.Context
 import android.media.AudioManager
 import android.os.PowerManager
 import android.speech.tts.TextToSpeech
-import android.telephony.TelephonyManager
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import au.com.shiftyjelly.pocketcasts.repositories.chromecast.CastManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.GoogleMlKitTranslator
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware
@@ -17,6 +15,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.AudioModeCallWatcher
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRule
@@ -27,14 +26,9 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCo
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.EmbeddingIntentMatcher
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.EntityExtractor
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.embedding.BpeTokenizer
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.embedding.EmbeddingEngine
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.embedding.JniEmbeddingEngine
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.embedding.TextTokenizer
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.entity.GrammarEntityExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.LfmIntentRouter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
@@ -70,6 +64,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidRouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisitionPlatform
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RoutedOutputPublicationAdapter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.AndroidPlatformTtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.OpenWakeWordDetector
@@ -80,9 +75,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import java.io.File
 import java.util.Locale
-import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 
@@ -106,7 +99,11 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindVoiceCloudRouteSink(impl: CloudRouteSink): VoiceCloudRouteSink
 
+    @Binds abstract fun bindCloudAnswerBargeIn(impl: CloudRouteSink): au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+
     @Binds abstract fun bindCloudRouteAnalytics(impl: TimberCloudRouteAnalytics): CloudRouteAnalytics
+
+    @Binds abstract fun bindSpeakerCheckAnalytics(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.TimberSpeakerCheckAnalytics): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics
 
     @Binds abstract fun bindPlaybackContextProvider(impl: PlaybackManagerPlaybackContextProvider): PlaybackContextProvider
 
@@ -118,11 +115,15 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindAudioRouteMonitor(impl: AndroidAudioRouteMonitor): AudioRouteMonitor
 
-    @Binds abstract fun bindTextTokenizer(impl: BpeTokenizer): TextTokenizer
+    @Binds abstract fun bindExternalMicrophoneStatus(impl: AndroidAudioRouteMonitor): au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 
-    @Binds abstract fun bindEmbeddingEngine(impl: JniEmbeddingEngine): EmbeddingEngine
+    @Binds abstract fun bindSetupWakeWordSignal(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 
-    @Binds abstract fun bindEntityExtractor(impl: GrammarEntityExtractor): EntityExtractor
+    @Binds abstract fun bindSetupDownloadStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupDownloadStatusRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
+
+    @Binds abstract fun bindSetupCaptureStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlCaptureStateHolder): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
+
+    @Binds abstract fun bindRoutedOutputPublication(impl: RoutedOutputPublicationAdapter): au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication
 
     @Binds abstract fun bindWakeWordDetector(impl: OpenWakeWordDetector): WakeWordDetector
 
@@ -130,23 +131,116 @@ abstract class VoiceControlModule {
 
     companion object {
         @Provides @Singleton
-        @Named("embeddingModel")
-        fun provideEmbeddingModelFile(manager: ModelManager): File = manager.embeddingModelFile
-
-        @Provides @Singleton
-        @Named("embeddingTokenizer")
-        fun provideEmbeddingTokenizerFile(manager: ModelManager): File = manager.tokenizerModelFile
-
-        @Provides @Singleton
         fun provideSpokenTemplateResolver(
             @ApplicationContext context: android.content.Context,
         ): au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver(context)
 
         @Provides @Singleton
-        fun provideDeviceProbe(): au.com.shiftyjelly.pocketcasts.voicecontrol.asr.DeviceProbe = au.com.shiftyjelly.pocketcasts.voicecontrol.asr.DeviceProbe()
-
-        @Provides @Singleton
         fun provideCurrentLocale(): () -> Locale = { Locale.getDefault() }
+
+        /**
+         * The dispatcher recognition runs on: IO, the engine scope's own dispatcher, so the
+         * recognition launch behaves exactly as before while tests can inject their own.
+         * Dagger does not apply Kotlin defaults, so this binding is required.
+         */
+        @Provides
+        fun provideVoiceRecognitionDispatcher(): kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
+
+        /**
+         * The guided-try startup collector's dispatcher (Default, as before),
+         * injectable so tests can drive the collector deterministically.
+         * Dagger does not apply Kotlin defaults, so this binding is required.
+         */
+        @Provides
+        @javax.inject.Named("guidedTryStartup")
+        fun provideGuidedTryStartupDispatcher(): kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default
+
+        /**
+         * The engine's teardown job list. UNSCOPED on purpose: each engine must own its own list,
+         * or two engines would see and remove each other's jobs. Dagger does not apply Kotlin
+         * defaults, so this binding is required for the app to build even though the constructor
+         * parameter has a default for Kotlin call sites.
+         */
+        @Provides
+        fun provideUnfinishedProcessingJobList(): java.util.concurrent.CopyOnWriteArrayList<kotlinx.coroutines.Job> = java.util.concurrent.CopyOnWriteArrayList()
+
+        /**
+         * One monotonic clock for every voice timing mark, including the early connection's 9s
+         * age, so stage differences are real quantities and the two clocks cannot disagree.
+         */
+        @Provides @Singleton
+        fun provideElapsedClockMs(): () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+        /**
+         * The production early-connection opener: one that actually dials the route socket.
+         *
+         * A default value on an `@Inject` constructor parameter does NOT satisfy Dagger, so
+         * without this binding the graph fails to build. It is a real opener rather than null
+         * because the early connection is the latency win task 81 exists for; the null path
+         * remains reachable by constructing the engine without Hilt in tests.
+         */
+        @Provides @Singleton
+        fun provideEarlyConnectionOpener(
+            cloudConfig: au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig,
+        ): au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener {
+            val sockets = au.com.shiftyjelly.pocketcasts.repositories.cloud.SocketOpeningEarlyConnections(
+                baseUrl = cloudConfig::baseUrl,
+                now = { android.os.SystemClock.elapsedRealtime() },
+            )
+            return sockets.opener
+        }
+
+        /**
+         * The current route's reported output latency, for the barge-in onset gate's delay
+         * anchor. Values are PROVISIONAL estimates per route class — no measured corpus in this
+         * repo — re-read on every window so a route change re-anchors without state.
+         */
+        @Provides @Singleton
+        fun provideRouteOutputLatencyMs(
+            audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs {
+            when (audioRouteMonitor.route.value) {
+                is au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.Headset -> 20L
+                au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.BluetoothA2dpOnly -> 150L
+                else -> null
+            }
+        }
+
+        /** The live capture input device id, for the mid-speech input-change discard. */
+        @Provides @Singleton
+        fun provideCaptureInputDeviceId(
+            audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidAudioRouteMonitor,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
+            audioRouteMonitor.captureInputDeviceId()
+        }
+
+        /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
+        @Provides @Singleton
+        fun provideOnsetReferenceProvider(
+            playbackBufferRecorder: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+            playbackBufferRecorder.renderedReference() ?: playbackBufferRecorder.window()
+        }
+
+        /**
+         * Places an in-progress utterance's sample on the monotonic clock the played reference's
+         * positions use: the capture stream's own getTimestamp observation, converted at the
+         * utterance onset's accounted stream position plus the sample offset. Null when either
+         * the observation or the onset accounting is absent — an absent binding stays absent.
+         */
+        @Provides @Singleton
+        fun provideUtteranceCaptureInstantMs(
+            captureHardware: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureClockUtteranceInstantMs(captureHardware)
+
+        /**
+         * The production reader for the utterance the native VAD is still accumulating, over the
+         * capture bridge the rest of the pipeline uses.
+         */
+        @Provides @Singleton
+        fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),
+        )
 
         @Provides @Singleton
         fun provideCaptureHardware(): CaptureHardware = OboeCaptureHardware()
@@ -163,25 +257,47 @@ abstract class VoiceControlModule {
         @Provides @Singleton
         fun provideDeviceSupportedCondition(): DeviceSupportedCondition = DeviceSupportedCondition()
 
+        /**
+         * The gate's `models_ready` rule, fed by [ModelDownloadController.state]: `Ready` allows
+         * listening, `Failed` blocks it, and a download that has not finished yet is not allowed
+         * (voice-control-core.md: voice stays blocked until the models are installed). The gate is
+         * what holds a start back while the download runs — and what starts voice when it lands.
+         * On onboarding step 3 the rule is `Allowed` without the models
+         * ([au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule]), and
+         * the service itself refuses a start without the verified models (`ensureModelsReady`).
+         */
         @Provides @Singleton
-        fun provideModelsReadyCondition(): ModelsReadyCondition = ModelsReadyCondition()
+        fun provideModelsReadyCondition(
+            modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController,
+            @ApplicationScope scope: CoroutineScope,
+        ): ModelsReadyCondition = ModelsReadyCondition.following(modelDownloadController.state, scope)
 
         @Provides @Singleton
-        @Suppress("DEPRECATION") // TelephonyManager.callState deprecated in API 31; CallStateCallback requires CALL_STATE permission
+        fun provideSetupAllowsListeningCondition(
+            settings: Settings,
+            syncManager: au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager,
+            @ApplicationScope scope: CoroutineScope,
+        ): SetupAllowsListeningCondition = SetupAllowsListeningCondition(
+            settings = settings,
+            // Setup is never presented to a signed-in user (SetupLaunch.shouldOpen), so a stored
+            // step left behind by one reads as finished and never blocks listening.
+            isLoggedIn = { syncManager.isLoggedIn() },
+            scope = scope,
+        )
+
+        @Provides @Singleton
         fun provideNotOnCallCondition(
             @ApplicationContext context: Context,
         ): NotOnCallCondition {
-            val inCall = try {
-                val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-                tm?.callState == TelephonyManager.CALL_STATE_OFFHOOK
-            } catch (e: SecurityException) {
-                false
-            }
+            // Initial posture from the audio mode: no permission needed, unlike the old
+            // TelephonyManager.callState read (see AudioModeCallWatcher).
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val inCall = AudioModeCallWatcher.isCall(am.mode)
             return NotOnCallCondition(isInCall = inCall)
         }
 
         @Provides @Singleton
-        fun provideNotCastingCondition(castManager: CastManager): NotCastingCondition = NotCastingCondition()
+        fun provideNotCastingCondition(): NotCastingCondition = NotCastingCondition()
 
         @Provides @Singleton
         fun provideBatteryOkCondition(
@@ -225,6 +341,7 @@ abstract class VoiceControlModule {
             settings: Settings,
             deviceSupported: DeviceSupportedCondition,
             modelsReady: ModelsReadyCondition,
+            setupAllowsListening: SetupAllowsListeningCondition,
             notOnCall: NotOnCallCondition,
             notCasting: NotCastingCondition,
             batteryOk: BatteryOkCondition,
@@ -236,7 +353,10 @@ abstract class VoiceControlModule {
                 // Setup group
                 EnabledByUserCondition(settings, scope),
                 deviceSupported,
-                modelsReady,
+                // The step-3 wake-word exception sits on the gate's `models_ready` rule, not on
+                // the readiness report itself (voice-control-core.md).
+                SetupModelsReadyRule(modelsReady, setupAllowsListening, scope),
+                setupAllowsListening,
                 // Conflicts group — the route does not gate voice control here. Capture eligibility
                 // is `MicExposure` in `ListeningModePolicy.resolve`: only `Isolated` permits capture,
                 // so `Exposed` (built-in) blocks as well as `NoMic`.
@@ -322,6 +442,31 @@ abstract class VoiceControlModule {
          */
         @Provides
         fun provideEnumeratedDeviceTypes(): (() -> AndroidAudioRouteMonitor.EnumeratedDevices)? = null
+
+        /**
+         * The same-speaker check during the follow-up window (recognition-pipeline.md,
+         * "Same-speaker check during grace"). DEBUG BUILDS ONLY: [SpeakerCheckFlag.enabled]
+         * is false in release, so a shipped app supplies null and the engine's null default
+         * is what runs — no check, no behaviour change. Without this binding Hilt would
+         * build a controller for every build (an @Inject constructor injects everywhere),
+         * which would turn an unvalidated threshold loose in release.
+         *
+         * Collaborators arrive on the constructor: the embedder and the model load are the
+         * download slice's seam (until that lands the embedder answers null, so every
+         * check reads Error and proceeds), and the counts go to [SpeakerCheckAnalytics].
+         */
+        @Provides
+        fun provideSpeakerCheck(
+            speakerCheckAnalytics: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? = if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
+                embed = { null },
+                loadModel = {},
+                analytics = speakerCheckAnalytics,
+            )
+        } else {
+            null
+        }
 
         /**
          * The live capture route, read from the capture stream's own device id. Provided rather than

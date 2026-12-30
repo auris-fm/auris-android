@@ -1,10 +1,12 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import okhttp3.OkHttpClient
+import timber.log.Timber
 
 /** The codecs this client can play, in preference order. */
 object CloudRouteCodecs {
@@ -41,6 +43,19 @@ class CloudTurnRoute(
     /** Socket seam: the unit suite has no WebSocket upgrade, so the transport is injectable. */
     private val transport: CloudTurnTransport? = null,
     private val observer: CloudTurnTransportObserver? = null,
+    /**
+     * Holds connections opened early, before the turn existed.
+     *
+     * Null disables adoption: every turn dials for itself, exactly as before this seam existed.
+     */
+    private val earlyConnections: EarlyConnectionOpener? = null,
+    /**
+     * Answers the user interrupted after their sockets had closed, reported with this turn's
+     * authentication frame (path 2 of the interruption contract). The caller owns the store and
+     * the drop rule; the route reads the supplier ONLY when it builds the auth frame — after the
+     * fail-closed token check — so a turn that fails before sending leaves the report pending.
+     */
+    private val pendingInterrupts: (() -> CloudTurnFrame.InterruptReport?)? = null,
 ) {
     fun route(turn: CloudRouteTurn): Flow<CloudRouteEvent> = flow {
         // Fail closed, and fail loudly: no token means no request is attempted.
@@ -57,6 +72,7 @@ class CloudTurnRoute(
             requestId = turn.requestId,
             request = turn.request,
             sourceLanguage = turn.sourceLanguage,
+            uiLanguage = turn.uiLanguage,
             context = turn.context,
             capabilities = turn.capabilities,
             codecs = CloudRouteCodecs.advertised,
@@ -66,8 +82,34 @@ class CloudTurnRoute(
             // whichever handle happened to be current.
             conversationId = turn.conversationId,
             conversationMode = turn.conversationMode,
+            interrupts = pendingInterrupts?.invoke(),
         )
-        val socket = transport ?: WebSocketCloudTurnTransport(baseUrl, okHttpClient, observer)
+        // Adopt the connection opened for THIS utterance, if one is still held and usable.
+        //
+        // Keyed on the turn's own identity, so a turn can never borrow a connection opened for
+        // another utterance. `takeFor` returns null when nothing was held, the handle belonged
+        // elsewhere, it was already spent, or it aged past the staleness bound -- and every one of
+        // those means the same thing here: dial for yourself. A stale handle is discarded silently,
+        // because falling back to a dial is not an error the user should ever see.
+        val adopted = earlyConnections?.let { opener ->
+            try {
+                opener.takeFor(turn.requestId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // An early connection is only ever an optimisation: if the opener misbehaves, the
+                // turn must still dial for itself rather than fail.
+                Timber.w(t, "Early connection could not be taken")
+                null
+            }
+        }
+        // Adoption lives on the concrete transport: it is the thing that owns a socket. The caller
+        // may supply the REAL transport itself (it must hold it, so a mid-turn interrupt can reach
+        // the live socket) — adoption then applies to it just as it would to one created here. A
+        // substitute transport dials its own way and adoption does not apply to it.
+        val socket = (transport ?: WebSocketCloudTurnTransport(baseUrl, okHttpClient, observer)).also {
+            if (adopted != null) (it as? WebSocketCloudTurnTransport)?.adopt(adopted)
+        }
         // Everything the socket reports is the turn's outcome — including a refused upgrade, which
         // arrives as `connection_lost` and ends the turn rather than being retried elsewhere.
         emitAll(socket.exchange(frame))

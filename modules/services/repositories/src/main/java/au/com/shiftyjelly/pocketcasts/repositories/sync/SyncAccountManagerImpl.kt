@@ -13,12 +13,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException
-import au.com.shiftyjelly.pocketcasts.utils.Optional
 import au.com.shiftyjelly.pocketcasts.utils.extensions.findParcelable
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.eventhorizon.SignInSourceType
-import io.reactivex.BackpressureStrategy
-import io.reactivex.Flowable
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -52,28 +49,16 @@ open class SyncAccountManagerImpl @Inject constructor(
             }
         }
         trySend(getEmail())
-        accountManager.addOnAccountsUpdatedListener(listener, null, true)
+        try {
+            accountManager.addOnAccountsUpdatedListener(listener, null, true)
+        } catch (e: Exception) {
+            // AccountManager stores the listener before the calls that can throw, so it stays registered unless we remove it here
+            accountManager.removeOnAccountsUpdatedListener(listener)
+            throw e
+        }
         awaitClose {
             accountManager.removeOnAccountsUpdatedListener(listener)
         }
-    }
-
-    override fun emailFlowable(): Flowable<Optional<String>> {
-        return Flowable.create({ emitter ->
-            try {
-                val listener = OnAccountsUpdateListener { accounts ->
-                    val email = accounts?.find { it.type == AccountConstants.ACCOUNT_TYPE }?.name
-                    emitter.onNext(Optional.of(email))
-                }
-                emitter.onNext(Optional.of(getEmail()))
-                accountManager.addOnAccountsUpdatedListener(listener, null, true)
-                emitter.setCancellable {
-                    accountManager.removeOnAccountsUpdatedListener(listener)
-                }
-            } catch (e: Exception) {
-                emitter.tryOnError(e)
-            }
-        }, BackpressureStrategy.BUFFER)
     }
 
     override fun getUuid(): String? = getAccount()?.let { account ->
@@ -136,6 +121,24 @@ open class SyncAccountManagerImpl @Inject constructor(
         accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, accessToken.value)
     }
 
+    override fun invalidateAccessToken(token: AccessToken) {
+        val account = getAccount() ?: return
+        // Compare-and-drop: only the token that got the 401 goes. A refresh that raced this call
+        // has already replaced the stored one, and dropping that would discard a live credential.
+        if (peekAccessToken(account)?.value != token.value) return
+        accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, token.value)
+    }
+
+    override fun invalidateSessionIfCurrent(refreshToken: RefreshToken) {
+        val account = getAccount() ?: return
+        val stored = getRefreshToken(account) ?: return
+        if (stored.value != refreshToken.value) return // already rotated away: keep the live session
+        peekAccessToken(account)?.let {
+            accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, it.value)
+        }
+        accountManager.setPassword(account, null)
+    }
+
     override fun getSignInType(account: Account): AccountConstants.SignInType {
         return AccountConstants.SignInType.fromString(accountManager.getUserData(account, AccountConstants.SIGN_IN_TYPE_KEY))
     }
@@ -153,11 +156,14 @@ open class SyncAccountManagerImpl @Inject constructor(
         val accountAdded = accountManager.addAccountExplicitly(account, refreshToken.value, userData)
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
 
-        // When the account was already added, set the sign in type to Tokens because the account
-        // does not seem to get updated with this from the userData in the addAccountExplicitly call
+        // When the account was already added, addAccountExplicitly kept the OLD password (the
+        // previous refresh token) and userdata. Write everything a fresh account gets.
         if (!accountAdded) {
-            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Account already added, setting sign in type to Tokens")
+            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Account already added, rewriting its credentials and marks")
+            accountManager.setPassword(account, refreshToken.value)
+            accountManager.setUserData(account, AccountConstants.UUID, uuid)
             accountManager.setUserData(account, AccountConstants.SIGN_IN_TYPE_KEY, AccountConstants.SignInType.Tokens.value)
+            accountManager.setUserData(account, AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
         }
     }
 

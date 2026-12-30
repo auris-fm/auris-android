@@ -12,7 +12,6 @@ import au.com.shiftyjelly.pocketcasts.models.type.AutoDownloadLimitSetting
 import au.com.shiftyjelly.pocketcasts.models.type.Membership
 import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortType
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
-import au.com.shiftyjelly.pocketcasts.preferences.model.AppIconSetting
 import au.com.shiftyjelly.pocketcasts.preferences.model.AppReviewReason
 import au.com.shiftyjelly.pocketcasts.preferences.model.ArtworkConfiguration
 import au.com.shiftyjelly.pocketcasts.preferences.model.AutoAddUpNextLimitBehaviour
@@ -29,9 +28,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.model.PodcastGridLayoutType
 import au.com.shiftyjelly.pocketcasts.preferences.model.SelectedPlaylist
 import au.com.shiftyjelly.pocketcasts.preferences.model.ShelfItem
 import au.com.shiftyjelly.pocketcasts.preferences.model.ThemeSetting
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.RemoteConfigFetchSettings
 import com.automattic.eventhorizon.UpNextSwipeActionType
 import com.automattic.eventhorizon.UploadedFilesSortType
-import io.reactivex.Observable
 import java.time.Instant
 import java.util.Date
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
-interface Settings {
+interface Settings : RemoteConfigFetchSettings {
 
     companion object {
         const val SERVER_MAIN_URL = BuildConfig.SERVER_MAIN_URL
@@ -52,9 +51,6 @@ interface Settings {
         const val SERVER_LIST_HOST = BuildConfig.SERVER_LIST_HOST
         const val SEARCH_API_URL = BuildConfig.SEARCH_API_URL
         const val WEB_FEEDS_API_URL = BuildConfig.WEB_FEEDS_API_URL
-        const val AURIS_GATEWAY_URL = BuildConfig.AURIS_GATEWAY_URL
-
-        const val WP_COM_API_URL = "https://public-api.wordpress.com"
 
         const val SHARING_SERVER_SECRET = BuildConfig.SHARING_SERVER_SECRET
         val SETTINGS_ENCRYPT_SECRET = BuildConfig.SETTINGS_ENCRYPT_SECRET.toCharArray()
@@ -62,8 +58,12 @@ interface Settings {
         const val GOOGLE_SIGN_IN_SERVER_CLIENT_ID = BuildConfig.GOOGLE_SIGN_IN_SERVER_CLIENT_ID
 
         const val INFO_LEARN_MORE_URL = "https://www.pocketcasts.com/plus/"
-        const val INFO_TOS_URL = "https://support.pocketcasts.com/article/terms-of-use-overview/"
-        const val INFO_PRIVACY_URL = "https://support.pocketcasts.com/article/privacy-policy/"
+
+        // Auris's own legal pages, not the inherited Pocket Casts support articles: those describe
+        // another product and another data policy. Every screen that opens these pages reads these
+        // two constants; until auris.fm's /terms and /privacy deploy, the links open the homepage.
+        const val INFO_TOS_URL = "https://auris.fm/terms"
+        const val INFO_PRIVACY_URL = "https://auris.fm/privacy"
         const val INFO_CANCEL_URL = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"
         const val INFO_FAQ_URL = "https://support.pocketcasts.com/android/?device=android"
         const val INFO_DOWNLOAD_AND_PLAYBACK_URL = "https://support.pocketcasts.com/knowledge-base/download-errors/"
@@ -129,9 +129,14 @@ interface Settings {
 
         const val AUTOMOTIVE_CONNECTED_TO_MEDIA_SESSION = "automotive_connected_to_media_session"
 
-        const val SHOW_REFERRALS_TOOLTIP = "show_referrals_tooltip"
-
         const val SHOW_UP_NEXT_SORT_DURATION_TOOLTIP = "show_up_next_sort_duration_tooltip"
+
+        const val SHOW_SMART_BOOKMARKS_TOOLTIP = "show_smart_bookmarks_tooltip"
+
+        const val SMART_BOOKMARKS_TOOLTIP_DISMISSED = "smart_bookmarks_tooltip_dismissed"
+        const val EPISODE_CHAT_TOOLTIP_DISMISSED = "episode_chat_tooltip_dismissed"
+        const val EPISODE_CHAT_BETA_SHEET_SEEN = "episode_chat_beta_sheet_seen"
+        const val EPISODE_CHAT_SURVEY_SEEN = "episode_chat_survey_seen"
     }
 
     enum class NotificationChannel(val id: String) {
@@ -297,8 +302,8 @@ interface Settings {
     val currentSessionId: String
     val sessionIds: List<String>
 
-    val selectPodcastSortTypeObservable: Observable<PodcastsSortType>
-    val multiSelectItemsObservable: Observable<List<String>>
+    val selectPodcastSortTypeFlow: StateFlow<PodcastsSortType>
+    val multiSelectItemsFlow: StateFlow<List<String>>
     val refreshStateFlow: StateFlow<RefreshState>
 
     val shelfItems: UserSetting<List<ShelfItem>>
@@ -306,7 +311,7 @@ interface Settings {
     val upNextShuffle: UserSetting<Boolean>
 
     fun getVersion(): String
-    fun getVersionCode(): Int
+    override fun getVersionCode(): Int
 
     val skipForwardInSecs: UserSetting<Int>
     val skipBackInSecs: UserSetting<Int>
@@ -391,6 +396,7 @@ interface Settings {
     val keepScreenAwake: UserSetting<Boolean>
     val openPlayerAutomatically: UserSetting<Boolean>
     val showGeneratedChapters: UserSetting<Boolean>
+    val showWhatsNewDot: UserSetting<Boolean>
 
     val autoDownloadUnmeteredOnly: UserSetting<Boolean>
     val autoDownloadOnlyWhenCharging: UserSetting<Boolean>
@@ -408,6 +414,7 @@ interface Settings {
 
     val podcastBadgeType: UserSetting<BadgeType>
     val podcastGridLayout: UserSetting<PodcastGridLayoutType>
+    val hidePlayedPodcasts: UserSetting<Boolean>
 
     fun getNotificationLastSeen(): Date?
     fun setNotificationLastSeen(lastSeen: Date?)
@@ -457,7 +464,38 @@ interface Settings {
     val headphoneControlsPreviousAction: UserSetting<HeadphoneAction>
     val headphoneControlsPlayBookmarkConfirmationSound: UserSetting<Boolean>
     val voiceControlUserDisabled: UserSetting<Boolean>
-    val voiceControlSetupCompleted: UserSetting<Boolean>
+
+    /** The user declined the microphone request at least once (a decline that set
+     *  the rationale true). Persisted so it survives screen rebuilds and is shared
+     *  with the intro's step 3. Never set by a Back dismissal (rationale stays false). */
+    val voiceControlMicDeclinedOnce: UserSetting<Boolean>
+
+    /** A voice language the user chose in the intro's offer on a phone whose own
+     *  language has no voice support (an ISO 639-1 base language, empty = none).
+     *  Persisted so the chosen language's models are the ones selected and
+     *  downloaded from then on. */
+    val voiceLanguageOverride: UserSetting<String>
+
+    /** The setup flow's current step (a step name), or empty when the
+     *  flow has not started or is done. Persisted so leaving the app mid-flow
+     *  resumes at the same step on the next launch. */
+    val onboardingSetupStep: UserSetting<String>
+
+    /** Whether the setup flow is finished (the player was reached). */
+    val onboardingSetupDone: UserSetting<Boolean>
+
+    /** Whether the setup opening already played once; it plays only once per install. */
+    val onboardingSetupOpeningPlayed: UserSetting<Boolean>
+
+    /** Whether the guided first try was already offered (Onboarding: it is
+     *  offered once, and can be dismissed). */
+    val onboardingGuidedTryOffered: UserSetting<Boolean>
+
+    /** Whether the "voice is ready" notification already posted. Separate from
+     *  [onboardingGuidedTryOffered]: the notification says only that voice is
+     *  ready — it spends nothing, and the offer is spent only when the sheet
+     *  actually shows at a playback start. */
+    val onboardingGuidedTryVoiceReadyNotified: UserSetting<Boolean>
 
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long
@@ -542,6 +580,12 @@ interface Settings {
     fun hasCompletedOnboarding(): Boolean
     fun setHasDoneInitialOnboarding()
 
+    /**
+     * Developer replay: forget completion, the setup resume point and the opening, so setup
+     * opens at step 1 again with the account untouched. The developer menu's item calls this.
+     */
+    fun resetOnboardingForReplay()
+
     val customMediaActionsVisibility: UserSetting<Boolean>
     val nextPreviousTrackSkipButtons: UserSetting<Boolean>
 
@@ -569,10 +613,6 @@ interface Settings {
     val darkThemePreference: UserSetting<ThemeSetting>
     val lightThemePreference: UserSetting<ThemeSetting>
     val useSystemTheme: UserSetting<Boolean>
-
-    // It would be better to have this be a UserSetting<AppIconType>, but that
-    // is not easy due to the way our modules are structured.
-    val appIcon: UserSetting<AppIconSetting>
 
     val episodeBookmarksSortType: UserSetting<BookmarksSortTypeDefault>
     val playerBookmarksSortType: UserSetting<BookmarksSortTypeDefault>
@@ -602,7 +642,15 @@ interface Settings {
     fun automotiveConnectedToMediaSession(): Boolean
     fun setAutomotiveConnectedToMediaSession(isLoaded: Boolean)
 
-    val showReferralsTooltip: UserSetting<Boolean>
+    val showSmartBookmarksTooltip: UserSetting<Boolean>
+
+    val smartBookmarksTooltipDismissed: UserSetting<Boolean>
+
+    val episodeChatTooltipDismissed: UserSetting<Boolean>
+
+    val episodeChatBetaSheetSeen: UserSetting<Boolean>
+
+    val episodeChatSurveySeen: UserSetting<Boolean>
 
     val showUpNextSortDurationTooltip: UserSetting<Boolean>
 
@@ -613,6 +661,11 @@ interface Settings {
     val showReferralWelcome: UserSetting<Boolean>
 
     val lastEoySyncTimestamp: UserSetting<Instant>
+
+    val lastEoySyncYear: UserSetting<Int>
+
+    /** Whether the Playback 2026 announcement sheet has been shown. It is shown once. */
+    val playback2026SheetShown: UserSetting<Boolean>
 
     val useRealTimeForPlaybackRemaingTime: UserSetting<Boolean>
 

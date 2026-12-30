@@ -29,7 +29,7 @@ class EchoReferenceObservationTest {
         val observations = mutableListOf<EchoReferenceObservation>()
 
         flow {
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = nowMs))
             recorder.write(source, admission = admission)
             assertTrue("the recorder must first contain real signal", recorder.reference().samples.any { it != 0f })
             delay(25)
@@ -47,7 +47,7 @@ class EchoReferenceObservationTest {
         val paired = observations.single()
         assertNull("the intended interval needs its live reference, not the later zeroed array", paired.unusableReason())
         assertArrayEquals(source, paired.reference.samples, 0f)
-        assertEquals("native onset/end exclude the segment's padding and drain", 4_800, paired.speech.size)
+        assertEquals("native onset/end exclude the segment's pre-roll and trailing silence", 4_800, paired.speech.size)
         assertArrayEquals(source.copyOfRange(24_000, 28_800), paired.speech, 0.0001f)
         assertTrue(PlaybackCrossCorrelator().isPlaybackBleed(paired.speech, paired.reference))
     }
@@ -120,10 +120,10 @@ class EchoReferenceObservationTest {
         val speech = segment(source.copyOfRange(1_000, 3_000))
 
         flow {
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = 0L))
             emit(speech)
             reference = PlaybackReference(FloatArray(8_000), 16_000, null)
-            emit(VoiceSegmenterResult.SpeechStarted)
+            emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = 1_000L))
             delay(25)
             emit(speech)
         }.collectEchoObservations({ reference }, observations::add)

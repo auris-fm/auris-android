@@ -5,7 +5,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import au.com.shiftyjelly.pocketcasts.account.onboarding.import.OnboardingImportFlow.importFlowGraph
-import au.com.shiftyjelly.pocketcasts.account.onboarding.recommendations.OnboardingRecommendationsFlow.onboardingRecommendationsFlowGraph
 import au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade.OnboardingFlowRoutes
 import au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade.OnboardingFlowRoutes.flowGraph
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingUpgradeFeaturesState
@@ -91,6 +90,11 @@ private fun Content(
                 }
             }
 
+            is OnboardingFlow.DeviceApproval, is OnboardingFlow.EpisodeChatSignIn -> exitOnboarding(OnboardingExitInfo.Simple)
+
+            // Sign-in on the account step of first-run setup → into the app (no upsell).
+            is OnboardingFlow.InitialOnboarding -> exitOnboarding(OnboardingExitInfo.IntoApp)
+
             else -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
         }
     }
@@ -108,19 +112,6 @@ private fun Content(
 
     NavHost(navController, rootDestination) {
         importFlowGraph(theme, navController, flow, onUpdateSystemBars)
-
-        onboardingRecommendationsFlowGraph(
-            theme,
-            flow = flow,
-            onBackPress = {
-                navController.popBackStack()
-            },
-            onComplete = {
-                navController.navigate(OnboardingFlowRoutes.ROUTE_SIGN_UP)
-            },
-            navController = navController,
-            onUpdateSystemBars = onUpdateSystemBars,
-        )
 
         flowGraph(
             theme = theme,
@@ -144,18 +135,14 @@ private fun onLoginToExistingAccount(
     exitOnboarding: (OnboardingExitInfo) -> Unit,
     navController: NavHostController,
 ) {
+    val directExit = loginToExistingAccountExitInfo(flow)
+    if (directExit != null) {
+        exitOnboarding(directExit)
+        return
+    }
+
+    // Upgrade flows navigate to the upsell instead of exiting.
     when (flow) {
-        is OnboardingFlow.AccountEncouragement,
-        is OnboardingFlow.InitialOnboarding,
-        is OnboardingFlow.LoggedOut,
-        is OnboardingFlow.EngageSdk,
-        -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
-
-        is OnboardingFlow.ReferralLoginOrSignUp -> exitOnboarding(OnboardingExitInfo.Simple)
-
-        // this should never happens, login is not initiated from welcome screen
-        is OnboardingFlow.Welcome -> Unit
-
         is OnboardingFlow.PlusAccountUpgrade,
         is OnboardingFlow.PatronAccountUpgrade,
         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
@@ -177,13 +164,39 @@ private fun onLoginToExistingAccount(
                 exitOnboarding(exitInfo)
             }
         }
+
+        // this should never happen, login is not initiated from welcome screen
+        else -> Unit
     }
+}
+
+/** Where signing in to an EXISTING account leaves the onboarding. The account step
+ *  of first-run setup (`InitialOnboarding`) goes into the app (like the
+ *  new-account path); the other direct flows keep their upsell or simple
+ *  exits. Returns null for the upgrade flows, which navigate to the upsell
+ *  instead of exiting. */
+internal fun loginToExistingAccountExitInfo(flow: OnboardingFlow): OnboardingExitInfo? = when (flow) {
+    is OnboardingFlow.AccountEncouragement,
+    is OnboardingFlow.LoggedOut,
+    is OnboardingFlow.EngageSdk,
+    -> OnboardingExitInfo.ShowPlusPromotion
+
+    // Sign-in on the account step of first-run setup → into the app (no upsell).
+    is OnboardingFlow.InitialOnboarding -> OnboardingExitInfo.IntoApp
+
+    is OnboardingFlow.ReferralLoginOrSignUp,
+    is OnboardingFlow.DeviceApproval,
+    is OnboardingFlow.EpisodeChatSignIn,
+    -> OnboardingExitInfo.Simple
+
+    else -> null
 }
 
 val forcedPurchaseSources = listOf(
     OnboardingUpgradeSource.BLOGS,
     OnboardingUpgradeSource.BOOKMARKS,
     OnboardingUpgradeSource.BOOKMARKS_SHELF_ACTION,
+    OnboardingUpgradeSource.GENERATED_CHAPTERS,
     OnboardingUpgradeSource.GENERATED_TRANSCRIPTS,
     OnboardingUpgradeSource.SKIP_CHAPTERS,
     OnboardingUpgradeSource.SUGGESTED_FOLDERS,

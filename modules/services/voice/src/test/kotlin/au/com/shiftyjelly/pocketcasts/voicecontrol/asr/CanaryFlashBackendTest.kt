@@ -42,7 +42,7 @@ class CanaryFlashBackendTest {
     @Test
     fun loadedDeSessionKeepsDeLabelAfterLocaleChangesToFr() {
         val locale = AtomicReference(Locale.GERMAN)
-        val backend = CanaryFlashBackend(currentLocale = { locale.get() })
+        val backend = CanaryFlashBackend(voiceLanguage = VoiceLanguage(currentLocale = { locale.get() }, languageOverride = { "" }))
         backend.bindLoadedSourceLanguageForTest("de")
 
         locale.set(Locale.FRENCH)
@@ -57,8 +57,24 @@ class CanaryFlashBackendTest {
     }
 
     @Test
+    fun chosenVoiceLanguageIsTheCanarySourceLanguageOnAnEnglishPhone() {
+        val backend = CanaryFlashBackend(
+            voiceLanguage = VoiceLanguage(currentLocale = { Locale.ENGLISH }, languageOverride = { "de" }),
+        )
+        assertEquals("de", backend.canarySourceLanguage())
+    }
+
+    @Test
+    fun withoutAChosenLanguageThePhoneLocaleIsTheCanarySourceLanguage() {
+        val backend = CanaryFlashBackend(
+            voiceLanguage = VoiceLanguage(currentLocale = { Locale.FRENCH }, languageOverride = { "" }),
+        )
+        assertEquals("fr", backend.canarySourceLanguage())
+    }
+
+    @Test
     fun releaseClearsLoadedSourceLanguage() {
-        val backend = CanaryFlashBackend(currentLocale = { Locale.GERMAN })
+        val backend = CanaryFlashBackend(voiceLanguage = VoiceLanguage(currentLocale = { Locale.GERMAN }, languageOverride = { "" }))
         backend.bindLoadedSourceLanguageForTest("de")
         assertEquals("de", backend.loadedSourceLanguage())
 

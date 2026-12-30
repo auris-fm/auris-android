@@ -41,12 +41,13 @@ class GatewayUrlProviderTest {
     }
 
     @Test
-    fun `uses build-time gateway default when cutover active`() {
+    fun `a configured gateway leaves every Pocket Casts host direct`() {
         val gateway = provider(buildDefault = "https://gateway.staging.example.com")
 
+        // isCutoverActive still describes whether a gateway is CONFIGURED, because CloudConfig
+        // needs it for Auris /api/v1. It no longer means any Pocket Casts host is remapped.
         assertTrue(gateway.isCutoverActive())
-        assertEquals("https://gateway.staging.example.com", gateway.serverApiUrl())
-        // Single-upstream gateway cannot serve refresh/static; keep them direct.
+        assertEquals(Settings.SERVER_API_URL, gateway.serverApiUrl())
         assertEquals(Settings.SERVER_MAIN_URL, gateway.serverMainUrl())
         assertEquals(Settings.SERVER_STATIC_URL, gateway.serverStaticUrl())
         assertEquals(Settings.SEARCH_API_URL, gateway.searchApiUrl())
@@ -59,7 +60,8 @@ class GatewayUrlProviderTest {
         prefs.edit().putString(KEY_BASE_URL, "https://override.example.com").apply()
 
         assertEquals("https://override.example.com", gateway.configuredGatewayUrl())
-        assertEquals("https://override.example.com", gateway.serverApiUrl())
+        // The override still points Auris calls somewhere; it must not move the sync base.
+        assertEquals(Settings.SERVER_API_URL, gateway.serverApiUrl())
         assertEquals(Settings.SERVER_MAIN_URL, gateway.serverMainUrl())
     }
 
@@ -73,7 +75,7 @@ class GatewayUrlProviderTest {
     }
 
     @Test
-    fun `kill switch restores direct upstream even when gateway URL configured`() {
+    fun `kill switch still reports itself, and changes nothing about the sync base`() {
         val gateway = provider(buildDefault = "https://gateway.staging.example.com")
         prefs.edit()
             .putBoolean(KEY_DIRECT_UPSTREAM, true)
@@ -94,5 +96,14 @@ class GatewayUrlProviderTest {
 
         assertFalse(gateway.isCutoverActive())
         assertEquals(Settings.SERVER_CACHE_URL, gateway.serverCacheUrl())
+    }
+
+    // The case that catches the bug: a staging build is the only build whose gateway URL has a
+    // real default, so it is the only one where the remap ran on a shipped configuration.
+    @Test
+    fun `a staging build's sync base stays on the Pocket Casts API`() {
+        val gateway = provider(buildDefault = "https://api-staging.auris.fm")
+
+        assertEquals(Settings.SERVER_API_URL, gateway.serverApiUrl())
     }
 }

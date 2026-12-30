@@ -15,7 +15,7 @@ import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import kotlinx.coroutines.runBlocking
 
 /**
- * Refreshes the access token for the Pocket Casts account. Each app supplies the sign in screen for its form factor.
+ * Refreshes the access token for the Auris account. Each app supplies the sign in screen for its form factor.
  */
 class PocketCastsAccountAuthenticator(
     private val context: Context,

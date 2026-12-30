@@ -11,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsPlaybackIncompleteException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,11 +32,9 @@ class VoiceControlServiceRenderTest {
     fun `the service arms its failure handling before rendering`() = runTest {
         val earconPlayer = mock(EarconPlayer::class.java)
         val renderer = AudioFeedbackRenderer(earconPlayer, noopTts())
-        val service = VoiceControlService().apply {
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             audioFeedbackRenderer = renderer
-            voicePlaybackIntentExecutor = mock(VoicePlaybackIntentExecutor::class.java).also { executor ->
-                whenever(executor.execute(org.mockito.kotlin.any(), org.mockito.kotlin.any())).thenReturn(VoiceResponse.Silent)
-            }
+            voicePlaybackIntentExecutor = StubVoiceExecutor()
         }
         try {
             service.renderWithFailureHandling(noopIntent())
@@ -64,26 +61,21 @@ class VoiceControlServiceRenderTest {
 
     private fun cloudIntent(): VoiceIntent = VoiceIntent.CloudRoute(
         request = "summarize this episode",
-        tier = VoiceIntent.CloudTier.Premium,
     )
 
     @Test
     fun `the executor writes the REQUEST-OWNED outcome the caller minted`() = runTest {
-        // @spec: the value must belong to the REQUEST, not to a slot on the executor. The caller mints
+        // : the value must belong to the REQUEST, not to a slot on the executor. The caller mints
         // the holder and passes it in, so two concurrent turns cannot race for one field -- and this case
         // reads back the holder the CALLER would read.
         val earconPlayer = mock(EarconPlayer::class.java)
         val renderer = AudioFeedbackRenderer(earconPlayer, noopTts())
-        val service = VoiceControlService().apply {
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             audioFeedbackRenderer = renderer
-            voicePlaybackIntentExecutor = mock(VoicePlaybackIntentExecutor::class.java).also { executor ->
-                whenever(executor.execute(org.mockito.kotlin.any(), org.mockito.kotlin.any()))
-                    .thenAnswer { invocation ->
-                        // The production write: the executor fills the caller's holder.
-                        invocation.getArgument<VoicePlaybackIntentExecutor.TurnOutcome>(1).action =
-                            CloudRouteActionOutcome.Unknown
-                        VoiceResponse.Silent
-                    }
+            voicePlaybackIntentExecutor = StubVoiceExecutor { _, outcome, _ ->
+                // The production write: the executor fills the caller's holder.
+                outcome.action = CloudRouteActionOutcome.Unknown
+                VoiceResponse.Silent
             }
         }
         val outcome = VoicePlaybackIntentExecutor.TurnOutcome()
@@ -104,11 +96,13 @@ class VoiceControlServiceRenderTest {
     fun `a cancelled command gives no feedback and does not renew grace`() = runTest {
         val earconPlayer = mock(EarconPlayer::class.java)
         val renderer = AudioFeedbackRenderer(earconPlayer, noopTts())
-        val executor = mock(VoicePlaybackIntentExecutor::class.java)
-        whenever(executor.execute(org.mockito.kotlin.any(), org.mockito.kotlin.any()))
-            .thenThrow(kotlinx.coroutines.CancellationException("caller withdrew"))
+        var executed = false
+        val executor = StubVoiceExecutor { _, _, _ ->
+            executed = true
+            throw kotlinx.coroutines.CancellationException("caller withdrew")
+        }
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
-        val service = VoiceControlService().apply {
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             audioFeedbackRenderer = renderer
             voicePlaybackIntentExecutor = executor
             gracePeriodSignal = signal
@@ -118,9 +112,14 @@ class VoiceControlServiceRenderTest {
         val captured = signal.currentGeneration
         val timerBefore = signal.timerJobForTest()
         try {
-            service.handleIntentForTest(VoiceIntent.Playback.Pause)
-            awaitRealTime { org.mockito.Mockito.mockingDetails(executor).invocations.size >= 1 }
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            // The cancellation catch under test lives in renderWithFailureHandling; the dispatcher
+            // Seam is not part of this boundary and the service is stood up without one.
+            val result = runCatching { service.renderWithFailureHandling(VoiceIntent.Playback.Pause) }
+            org.junit.Assert.assertTrue(
+                "cancellation must propagate out of the service, not be swallowed: " + result,
+                result.exceptionOrNull() is kotlinx.coroutines.CancellationException,
+            )
+            org.junit.Assert.assertTrue("the executor must have run", executed)
 
             // No feedback: cancellation is the caller withdrawing, not a failure to report.
             verify(earconPlayer, org.mockito.Mockito.never()).play(EarconId.ERROR)
@@ -135,7 +134,7 @@ class VoiceControlServiceRenderTest {
     /**
      * A normal service stop must not permanently disable feedback on the next start.
      *
-     * @spec's requirement, and it is user-facing: `VoiceControlService` releases the renderer on every
+     *requirement, and it is user-facing: `VoiceControlService` releases the renderer on every
      * stop while the renderer is a Hilt `@Singleton`, so a single one-way flag meant the SECOND session
      * had no feedback at all -- silently. Service destruction also ends a session, not the singleton.
      */
@@ -209,15 +208,37 @@ class VoiceControlServiceRenderTest {
         verify(earconPlayer, org.mockito.Mockito.never()).play(EarconId.ERROR)
     }
 
-    /** Poll on real time: the service's scope dispatches off the test scheduler. */
-    private suspend fun awaitRealTime(
-        timeoutMs: Long = 5_000,
-        condition: () -> Boolean,
-    ) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return
-            Thread.sleep(20)
+    @Test
+    fun `the dispatcher seam renders a spoken response in the response's own language`() = runTest {
+        // The dispatcher's render lambda used to call the renderer with no language, so any line
+        // rendered through it — a cloud refusal in Chinese — reached TTS as "en". The response now
+        // carries its language, so this path speaks Chinese in a Chinese voice.
+        val earconPlayer = mock(EarconPlayer::class.java)
+        val tts = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.FakeTtsEngine()
+        val renderer = AudioFeedbackRenderer(earconPlayer, tts)
+        val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
+        signal.onWakeWordDetected()
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+            audioFeedbackRenderer = renderer
+            gracePeriodSignal = signal
+            intentDispatcher = VoiceIntentDispatcher()
+            voiceAsrEngine = dagger.Lazy { mock(au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine::class.java) }
+            voicePlaybackIntentExecutor = StubVoiceExecutor { _, _, _ -> VoiceResponse.Spoken("抱歉，我没能完成这个请求。", "zh") }
+        }
+        try {
+            service.handleIntentForTest(VoiceIntent.Playback.Pause)
+
+            // The dispatcher runs on the service's Main scope and the renderer renders on Main
+            // too, so Robolectric's looper has to be pumped while the scan runs off-thread.
+            awaitWedgeGuarded(
+                what = "the renderer to speak the response",
+                pump = { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() },
+                condition = { tts.lastSpokenLanguage != null },
+            )
+            assertEquals("抱歉，我没能完成这个请求。", tts.lastSpokenText)
+            assertEquals("zh", tts.lastSpokenLanguage)
+        } finally {
+            renderer.release()
         }
     }
 }

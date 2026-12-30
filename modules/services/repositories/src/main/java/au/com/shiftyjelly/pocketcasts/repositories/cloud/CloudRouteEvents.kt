@@ -10,6 +10,27 @@ import okio.Buffer
  * a line prefix; the existing [CloudRouteJson] adapters do the decoding.
  */
 internal object CloudRouteEvents {
+
+    /** The protocol's `type` discriminators — the only values a log may carry. */
+    private val KNOWN_TYPES = setOf("connected", "action", "result", "pending_resolution", "done", "error")
+
+    /**
+     * The frame's `type` discriminator, mapped to a known protocol token. A
+     * failed decode can still name the frame's kind, but the persisted log
+     * must never carry arbitrary frame text: anything outside the protocol
+     * vocabulary collapses to a fixed marker.
+     */
+    fun typeOf(text: String): String? = runCatching {
+        val json = JsonReader.of(Buffer().writeUtf8(text))
+        json.beginObject()
+        var type: String? = null
+        while (json.hasNext()) {
+            if (json.selectName(TYPE_OPTIONS) == 0) type = json.nextString() else json.skipValue()
+        }
+        json.endObject()
+        type?.takeIf { it in KNOWN_TYPES } ?: "unrecognized"
+    }.getOrNull()
+
     @Suppress("UNCHECKED_CAST") // The flexible map adapter yields Any? for the nested params map.
     fun decode(text: String): CloudRouteEvent? {
         val json = runCatching { JsonReader.of(Buffer().writeUtf8(text)) }.getOrNull() ?: return null
@@ -81,8 +102,9 @@ internal object CloudRouteEvents {
         (value is Number && value.toDouble().isFinite() && value.toDouble() in 0.0..Int.MAX_VALUE.toDouble() && value.toDouble() == value.toInt().toDouble())
 
     /**
-     * Return the JSON frame without its `type` discriminator so adapters that do not expect
-     * `type` can parse the remaining fields cleanly.
+     * Re-encode the JSON frame member by member (escaping strings as it goes) so adapters can
+     * parse it. Every member is kept, including the `type` discriminator; adapters ignore members
+     * they do not declare.
      */
     private fun peel(text: String): String {
         val trimmed = text.trim()

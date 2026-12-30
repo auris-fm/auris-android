@@ -1,3 +1,9 @@
+import java.io.ByteArrayOutputStream
+import javax.inject.Inject
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.process.ExecOperations
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.parcelize)
@@ -9,6 +15,8 @@ plugins {
 }
 
 sentry {
+    // Project slug from secret.properties via the root extras (never hard-coded: the
+    // release lane picks the per-flavor project from the same file as the auth token).
     projectName = project.findProperty("sentryAndroidProject")?.toString()
 }
 
@@ -37,26 +45,70 @@ android {
         compose = true
     }
 
+    // AGP 9.5 registers the Compose Preview runfiles task (generate*ComposePreviewRunfiles)
+    // for every variant and REFUSES task creation unless every variant has unit tests that
+    // include Android resources; with the configuration cache on (the default) even a bare
+    // `./gradlew :app:tasks` failed. Release unit tests are off by default, so they are
+    // enabled here to satisfy the task registration (never run by any lane).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+        }
+    }
+
     buildTypes {
         named("debug") {
-            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_radioactive"
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
             // Disable JNI check overhead so native inference runs at release speed.
             isJniDebuggable = false
+
+            // The source commit every debug-log batch carries (docs/specs/debug-log-upload.md,
+            // Identity). One field, on the ONE module and variant that reads it, so no other
+            // module's BuildConfig recompiles per commit. A ValueSource, so a new HEAD invalidates the configuration
+            // cache instead of freezing an older SHA. Blank without a git checkout.
+            buildConfigField(
+                "String",
+                "AURIS_COMMIT",
+                "\"" + providers.of(HeadCommitValueSource::class) {}.get().trim() + "\"",
+            )
         }
 
         named("debugProd") {
-            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_3"
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         }
 
         maybeCreate("prototype").apply {
-            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_prototype"
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         }
 
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
-            if (project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()) {
-                println("WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.")
+            // ONE decision, made once in root build.gradle.kts: the plugin's credentials come
+            // from secret.properties (copied into the root extras by dependencies.gradle.kts),
+            // and the upload runs only when CI is set and the skip flag is off. Re-deriving any
+            // part of that here is how the warning and the upload drifted apart before; this
+            // reads the root's answer, adds this module's own slug, and says exactly which
+            // pieces are missing. A DELIBERATE skip (local build outside CI, or the skip
+            // flag) is reported as skipped, never as missing configuration.
+            val appSlugBlank = project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()
+            @Suppress("UNCHECKED_CAST")
+            val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                listOfNotNull(if (appSlugBlank) "sentryAndroidProject" else null)
+            val skipReason = project.extra["aurisSentrySkipReason"] as? String
+            when {
+                missing.isNotEmpty() -> println(
+                    "WARNING: Sentry configuration not found (missing: ${missing.joinToString(", ")}). " +
+                        "The ProGuard mapping files won't be uploaded.",
+                )
+                skipReason != null -> println(
+                    "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
+                )
             }
         }
     }
@@ -83,11 +135,14 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.core)
-    implementation(libs.coroutines.reactive)
     implementation(libs.coroutines.rx2)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
-    implementation(libs.datastore)?.because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+    constraints {
+        implementation(libs.datastore) {
+            because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+        }
+    }
     implementation(libs.encryptedlogging)
     implementation(libs.firebase.config)
     implementation(libs.fragment.ktx)
@@ -97,7 +152,6 @@ dependencies {
     implementation(libs.horologist.datalayer)
     implementation(libs.lifecycle.reactivestreams.ktx)
     implementation(libs.material)
-    implementation(libs.media3.extractor)
     implementation(libs.moshi)
     implementation(libs.okhttp)
     implementation(libs.play.cast)
@@ -147,20 +201,33 @@ dependencies {
 
     debugProdImplementation(libs.compose.ui.tooling)
 
+    testImplementation(libs.androidx.test.core)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.turbine)
+    // The staging-variant artifact check reads the merged resources and BuildConfig of the
+    // variant under test (docs/specs/build-variants.md, Tests).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    // The staging debug-log transport test asserts the real request carries no
+    // Authorization header (docs/specs/debug-log-upload.md).
+    testImplementation(libs.okHttp.mockwebserver)
+    // MainActivity is an @AndroidEntryPoint: the foreground terms notice wiring is
+    // exercised against the real activity under Robolectric with Hilt's test application.
+    testImplementation(libs.dagger.hilt.android.testing)
+    kspTest(libs.dagger.hilt.compiler)
+    testImplementation(libs.work.test)
 
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)
 
-    androidTestImplementation(libs.androidx.preference.ktx)
-    androidTestImplementation(libs.androidx.recyclerview)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
+    // Auris device tests use GrantPermissionRule (mic permission gates).
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.lifecycle.process)
@@ -170,7 +237,7 @@ dependencies {
     androidTestImplementation(libs.coroutines.test)
     androidTestImplementation(libs.jsonassert)
     androidTestImplementation(libs.junit)
-    androidTestImplementation(libs.hilt.navigation.compose)
+    androidTestImplementation(libs.hilt.lifecycle.viewmodel.compose)
     androidTestImplementation(libs.mockito.android)
     androidTestImplementation(libs.mockito.core)
     androidTestImplementation(libs.mockito.kotlin)
@@ -186,4 +253,24 @@ dependencies {
 
     androidTestImplementation(projects.modules.services.sharedtest)
     androidTestImplementation(projects.modules.services.analytics.testing)
+}
+
+/** The source commit, computed at execution time so the configuration cache stays honest. */
+abstract class HeadCommitValueSource : ValueSource<String, ValueSourceParameters.None> {
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    override fun obtain(): String {
+        val output = ByteArrayOutputStream()
+        try {
+            execOperations.exec {
+                commandLine("git", "rev-parse", "--short", "HEAD")
+                standardOutput = output
+                isIgnoreExitValue = true
+            }
+        } catch (t: Exception) {
+            return ""
+        }
+        return output.toString().trim()
+    }
 }

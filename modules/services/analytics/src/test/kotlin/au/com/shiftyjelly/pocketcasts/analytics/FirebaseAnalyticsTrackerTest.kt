@@ -12,8 +12,11 @@ import com.automattic.eventhorizon.UpNextSourceType
 import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.LinkedBlockingQueue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +25,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.RobolectricTestRunner
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class FirebaseAnalyticsTrackerTest {
     companion object {
@@ -33,11 +37,14 @@ class FirebaseAnalyticsTrackerTest {
 
     private val firebaseAnalytics = TestFirebaseWrapper()
 
+    private val enabledSetting = TestSetting(true)
+
     private val tracker = FirebaseAnalyticsTracker(
         firebaseAnalytics = firebaseAnalytics,
         settings = mock {
-            on { collectAnalytics } doReturn TestSetting(true)
+            on { collectAnalytics } doReturn enabledSetting
         },
+        trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
     )
 
     @Test
@@ -126,6 +133,62 @@ class FirebaseAnalyticsTrackerTest {
         assertBundle(event.params!!, listOf("list_id" to LIST_ID, "list_datetime" to LIST_DATETIME))
     }
 
+    @Test
+    fun `the sdk follows the stored value at startup`() {
+        val enabled = TestSetting(false)
+        FirebaseAnalyticsTracker(
+            firebaseAnalytics = firebaseAnalytics,
+            settings = mock {
+                on { collectAnalytics } doReturn enabled
+            },
+            trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        // The manifest leaves automatic collection off, so whatever the stored preference
+        // says has to be handed to the SDK, not only checked on our own events.
+        assertEquals(
+            "with usage analytics off, the SDK must not collect at all",
+            false,
+            firebaseAnalytics.collectionEnabled,
+        )
+
+        enabled.changeTo(true)
+
+        assertEquals(
+            "with usage analytics on the stored value reaches the SDK without a manual push",
+            true,
+            firebaseAnalytics.collectionEnabled,
+        )
+    }
+
+    @Test
+    fun `the sdk never collects on a consent the reset has cleared`() {
+        // The upgrade case: an earlier release stored on-by-default consent. The one-time
+        // reset runs where the setting is built, so the tracker's first sight of it is
+        // already off — the SDK is never handed the stale true, not even for a moment.
+        val stored = TestSetting(false)
+        // A wrapper of its own: the class-level one already has the other tests' values.
+        val wrapper = TestFirebaseWrapper()
+        FirebaseAnalyticsTracker(
+            firebaseAnalytics = wrapper,
+            settings = mock {
+                on { collectAnalytics } doReturn stored
+            },
+            trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+
+        assertEquals(
+            "the SDK must be off from the first value it is given",
+            false,
+            wrapper.collectionEnabled,
+        )
+        assertEquals(
+            "and the stale true must never have reached it",
+            listOf(false),
+            wrapper.collectionHistory,
+        )
+    }
+
     private fun assertBundle(bundle: Bundle, parameters: List<Pair<String, String>>) {
         assertEquals(bundle.size(), parameters.size)
         parameters.forEach { (key, value) ->
@@ -139,6 +202,17 @@ private class TestFirebaseWrapper :
         firebaseAnalytics = mock(),
     ) {
     private val events = LinkedBlockingQueue<FirebaseEvent>()
+
+    var collectionEnabled: Boolean? = null
+        private set
+
+    /** Every value the tracker has handed the SDK, in order. */
+    val collectionHistory = mutableListOf<Boolean>()
+
+    override fun setCollectionEnabled(enabled: Boolean) {
+        collectionEnabled = enabled
+        collectionHistory += enabled
+    }
 
     fun isEmpty() = events.isEmpty()
 
@@ -162,6 +236,10 @@ private class TestSetting<T>(
     initialValue: T,
 ) : ReadWriteSetting<T> {
     private val stateFlow = MutableStateFlow(initialValue)
+
+    fun changeTo(newValue: T) {
+        stateFlow.value = newValue
+    }
 
     override val value: T
         get() = stateFlow.value

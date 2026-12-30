@@ -287,9 +287,10 @@ adb shell run-as <applicationId> cat /data/data/<applicationId>/shared_prefs/aur
 - `direct_upstream` — the local kill switch (`GatewayUrlProvider.isDirectUpstreamForced()`;
   the cloud path is active when cutover is on, i.e. this is `false`).
 
-Staging's gateway serves the app's ordinary API paths as well as the cloud route. The
-`auris-edge-turn` Cloudflare Worker serves **only** the cloud routes and 404s everything else,
-so pointing an app's base URL at the Worker breaks sign-in before a turn can run.
+No gateway serves the app's ordinary API paths: Pocket Casts hosts are always called
+directly (see `GatewayUrlProvider`). The `auris-edge-turn` Cloudflare Worker serves
+**only** the cloud routes and 404s everything else, so pointing an app's Pocket Casts
+base URL at a gateway or the Worker breaks sync before a turn can run.
 
 ## Where the contract lives
 
@@ -318,4 +319,4 @@ Applies to all Auris repos; canonical text lives in core's `CLAUDE.md`.
 
 ## PR review discipline
 
-Before any PR merges, **every review comment on it must be addressed** — either fixed in code or rejected with a written reason. Deferral to follow-up tickets is only for comments irrelevant to the PR's changes; anything relevant is handled or rejected-with-reason, never parked. No comment is skipped silently. Addressing comments is **continuous while the PR is open**: keep checking for new comments and handle each as it lands — not a single round. Applies to all Auris repos; canonical text lives in core's CLAUDE.md. The final merge decision is always the owner's (@merlinran).
+Before any PR merges, **every review comment on it must be addressed** — either fixed in code or rejected with a written reason. Deferral to follow-up tickets is only for comments irrelevant to the PR's changes; anything relevant is handled or rejected-with-reason, never parked. No comment is skipped silently. Addressing comments is **continuous while the PR is open**: keep checking for new comments and handle each as it lands — not a single round. Applies to all Auris repos; canonical text lives in core's CLAUDE.md. The final merge decision is always the owner's.

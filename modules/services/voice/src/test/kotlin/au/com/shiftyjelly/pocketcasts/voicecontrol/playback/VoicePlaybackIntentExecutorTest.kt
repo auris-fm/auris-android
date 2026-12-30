@@ -1,12 +1,18 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStateMachine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.mockito.Mockito
+import org.mockito.kotlin.doReturn
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class VoicePlaybackIntentExecutorTest {
 
     @get:Rule
@@ -31,7 +39,160 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.Pause)
 
         assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
-        assertEquals(listOf("pause"), sinks.playback.calls)
+        assertEquals(listOf("pause"), sinks.fakePlayback.calls)
+    }
+
+    private val pausedState = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED, positionMs = 10_000)
+    private val playingState = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING, positionMs = 10_000)
+    private fun pausedAt(pos: Int) = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED, positionMs = pos)
+    private fun playingAt(pos: Int) = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING, positionMs = pos)
+
+    @Test
+    fun `a pause whose player state lands AFTER the sink returns still confirms the pause line`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent() // let the subscription land before the emission
+
+        // Production order: the player applies the paused state asynchronously
+        // after the sink call returned — the arm-window form raced on this.
+        sinks.fakePlayback.onCall = {
+            if (it == "pause") {
+                // Queued, so it applies only after the sink call returned.
+                backgroundScope.launch { sinks.playbackState.value = pausedState }
+            }
+        }
+
+        executor.execute(VoiceIntent.Playback.Pause)
+        testScheduler.runCurrent()
+
+        assertEquals(listOf(GuidedTryStateMachine.Command.Pause), commands)
+    }
+
+    @Test
+    fun `a state the player already applied inside the call confirms the pause line`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // The player applies the state synchronously inside the sink call.
+        sinks.fakePlayback.onCall = {
+            if (it == "pause") {
+                sinks.playbackState.value = pausedState
+            }
+        }
+
+        executor.execute(VoiceIntent.Playback.Pause)
+        testScheduler.runCurrent()
+
+        assertEquals(listOf(GuidedTryStateMachine.Command.Pause), commands)
+    }
+
+    @Test
+    fun `a pause on an already-paused player confirms nothing and leaves nothing armed`() = runTest {
+        // A local voice command runs under a DUCK, not a pause, so an
+        // already-paused player here means the listener paused it before
+        // speaking: nothing the command did, so the line stays unticked.
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // No transition exists: the player was already paused and stays there.
+        sinks.playbackState.value = pausedState
+
+        executor.execute(VoiceIntent.Playback.Pause)
+        testScheduler.advanceTimeBy(GuidedTryObserver.CONFIRM_TIMEOUT_MS)
+        testScheduler.runCurrent()
+
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+    }
+
+    @Test
+    fun `a failed pause does not confirm the pause line`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent() // let the subscription land before the emission
+        // The pause itself fails: the recognition matched, but nothing was
+        // paused, so the try must not confirm.
+        var threw: Throwable? = null
+        sinks.fakePlayback.onCall = { if (it == "pause") threw = IllegalStateException("pause failed") }
+        launch { executor.execute(VoiceIntent.Playback.Pause) }
+        // let the dispatch start and hit the throwing pause
+        Thread.sleep(100)
+        threw?.let { throw it }
+
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+    }
+
+    @Test
+    fun `a tap or a seek with no voice command ticks nothing`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // Player state changes with no command running: nothing waits for it,
+        // so nothing confirms. Only the executor's own command path confirms.
+        sinks.playbackState.value = pausedAt(40_000)
+        testScheduler.runCurrent()
+
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+    }
+
+    @Test
+    fun `a resume confirms the play line and a stated 30-second skip confirms the skip line`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // The player starts paused (a resume needs the paused->playing
+        // transition), then applies each effect asynchronously after the call.
+        sinks.playbackState.value = pausedState
+        var position = 10_000
+        sinks.fakePlayback.onCall = { call ->
+            // Queued, so each state applies only after its sink call returned.
+            backgroundScope.launch {
+                when (call) {
+                    "resume" -> sinks.playbackState.value = playingAt(position)
+
+                    "skipForward" -> {
+                        position += 30_000
+                        sinks.playbackState.value = playingAt(position)
+                    }
+                }
+            }
+        }
+
+        executor.execute(VoiceIntent.Playback.Resume)
+        testScheduler.runCurrent()
+        executor.execute(VoiceIntent.Playback.SeekRelative(deltaSeconds = 30, direction = "forward"))
+        testScheduler.runCurrent()
+        executor.execute(VoiceIntent.Playback.SeekRelative(deltaSeconds = 15, direction = "forward"))
+        testScheduler.advanceTimeBy(GuidedTryObserver.CONFIRM_TIMEOUT_MS)
+        testScheduler.runCurrent()
+
+        // The 15-second jump is not armed (only a stated 30-second jump is the
+        // sheet's line).
+        assertEquals(
+            listOf(GuidedTryStateMachine.Command.Play, GuidedTryStateMachine.Command.SkipAhead),
+            commands,
+        )
     }
 
     @Test
@@ -42,7 +203,7 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.Resume)
 
         assertEquals(VoiceResponse.Silent, response)
-        assertEquals(listOf("resume"), sinks.playback.calls)
+        assertEquals(listOf("resume"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -53,7 +214,7 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.SeekRelative(30))
 
         assertEquals(VoiceResponse.Silent, response)
-        assertEquals(listOf("skipForward:30"), sinks.playback.calls)
+        assertEquals(listOf("skipForward:30"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -64,7 +225,7 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.SeekRelative(-10))
 
         assertEquals(VoiceResponse.Silent, response)
-        assertEquals(listOf("skipBackward:10"), sinks.playback.calls)
+        assertEquals(listOf("skipBackward:10"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -78,7 +239,7 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.SeekRelative(null, "backward"))
 
         assertEquals(VoiceResponse.Silent, response)
-        assertEquals(listOf("skipBackward:null"), sinks.playback.calls)
+        assertEquals(listOf("skipBackward:null"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -89,7 +250,7 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.SeekRelative(null, null))
 
         assertEquals(VoiceResponse.Silent, response)
-        assertEquals(listOf("skipForward:null"), sinks.playback.calls)
+        assertEquals(listOf("skipForward:null"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -99,19 +260,12 @@ class VoicePlaybackIntentExecutorTest {
         // instruction: "5 s before the end" is not "the beginning". The duration is what makes the
         // offset resolvable, so it is supplied and must be used.
         val sinks = FakeSinks()
-        org.mockito.kotlin.whenever(sinks.playbackManager.getCurrentEpisode()).thenReturn(
-            au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode(
-                uuid = "episode-id",
-                publishedDate = java.util.Date(),
-                podcastUuid = "podcast-id",
-                duration = 1800.0,
-            ),
-        )
+        org.mockito.kotlin.whenever(sinks.playbackContextMonitor.episodeDurationSeconds()).thenReturn(1800)
 
         val response = sinks.executor().execute(VoiceIntent.Playback.SeekAbsolute(-5))
 
         assertEquals(VoiceResponse.Silent, response)
-        assertEquals(listOf("seekTo:1795"), sinks.playback.calls)
+        assertEquals(listOf("seekTo:1795"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -122,7 +276,7 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(VoiceIntent.Playback.NextEpisode)
 
         assertEquals(VoiceResponse.Earcon(EarconId.NEXT_EPISODE), response)
-        assertEquals(listOf("nextEpisode"), sinks.playback.calls)
+        assertEquals(listOf("nextEpisode"), sinks.fakePlayback.calls)
     }
 
     @Test
@@ -214,8 +368,100 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
+    fun `a cloud dispatch cancelled mid-turn keeps the record for the sink's own end`() = runTest {
+        // Once the dispatch call is made the SINK owns the record's end — even when that call is
+        // cancelled mid-turn. The executor's finally must not publish a cancelled turn as
+        // ActionFailed ahead of the sink's own cancelled finish, so after cancellation the record
+        // is still live, and finishing it cancelled is the sink's job.
+        val dispatchStarted = CompletableDeferred<Unit>()
+        val hangingSink = object : VoiceCloudRouteSink by FakeCloudRouteSink() {
+            override suspend fun dispatchPreparedReporting(
+                prepared: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn,
+                isRetry: Boolean,
+                onHold: ((VoiceActionOutcome) -> Unit)?,
+            ): CloudTurnResult {
+                dispatchStarted.complete(Unit)
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { }
+                throw IllegalStateException("unreachable: cancelled before resume")
+            }
+        }
+        val executor = FakeSinks(cloudRouteOverride = hangingSink).executor()
+        val requestId = "cancel-test-request"
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.registerFor(
+            requestId,
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord(requestId),
+        )
+
+        val job = launch {
+            executor.execute(
+                VoiceIntent.CloudRoute(request = "question"),
+                timingRequestId = requestId,
+            )
+        }
+        dispatchStarted.await()
+        job.cancelAndJoin()
+
+        assertTrue(
+            "a cancelled dispatch belongs to the sink: the executor must not finish the record itself",
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(requestId),
+        )
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.unregister(requestId)
+    }
+
+    @Test
+    fun `a refused cloud turn before the sink leaves no live timing entry`() = runTest {
+        // A cloud dispatch refused BEFORE the sink (here: a retry of an unknown logical request)
+        // never opens a route, so the sink's own end-of-turn finish never runs. The executor must
+        // finish the record itself, or the registry keeps one live entry per dropped turn.
+        //
+        // AND THE OUTCOME MUST SAY CANCELLED, NOT FAILED. Nothing was attempted on this turn, so a
+        // failed-action outcome would tell a support bundle an action ran and failed when the app
+        // simply declined to route it. The sink records cancelled for the same never-routed case.
+        val lines = mutableListOf<String>()
+        val originalSink = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.sink
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.sink = { _, message ->
+            synchronized(lines) { lines += message }
+        }
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        val requestId = "leak-test-request"
+        // The turn reached its acoustic end before dispatch, as a real one does: the table renders
+        // one line per recorded stage, so a record with no marks would publish an empty block.
+        val record = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord(requestId)
+        record.mark(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.AcousticEnd,
+            1_000L,
+        )
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.registerFor(requestId, record)
+
+        val response = executor.execute(
+            VoiceIntent.CloudRoute(
+                request = "question",
+                logicalRequestId = "never-prepared",
+                isRetry = true,
+            ),
+            timingRequestId = requestId,
+        )
+
+        assertEquals(VoiceResponse.Silent, response)
+        assertFalse(
+            "a turn refused before the sink must not keep a live timing entry",
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(requestId),
+        )
+        val text = synchronized(lines) { lines.toList() }.joinToString("\n")
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.sink = originalSink
+        assertTrue("the refused turn must still publish its table: '$text'", text.contains(requestId))
+        assertFalse(
+            "a turn that never routed did not attempt an action, so it must not be reported as a " +
+                "failed one: '$text'",
+            text.contains("action_failed"),
+        )
+        assertTrue("a declined turn is cancelled: '$text'", text.contains("cancelled"))
+    }
+
+    @Test
     fun `a refused cloud turn does not renew the grace window`() = runTest {
-        // Reviewer9489ae5a / spec f02f8dae: a limit REFUSAL reaches DONE-with-error — the turn did
+        // A limit refusal reaches done-with-error — the turn did
         // nothing for the user, so it must NOT earn the recognition renewal. The old code read only
         // the ACTION outcome (None) and treated it as recognized, extending the window on a refusal.
         val sinks = FakeSinks()
@@ -223,8 +469,8 @@ class VoicePlaybackIntentExecutorTest {
         val executor = sinks.executor(signal)
         signal.onWakeWordDetected()
         val window = signal.capturedGeneration()
-        sinks.cloudRoute.firstDispatchResult = CloudTurnResult(
-            feedback = VoiceResponse.Spoken("You have reached your Auris free daily limit."),
+        sinks.fakeCloudRoute.firstDispatchResult = CloudTurnResult(
+            feedback = VoiceResponse.Spoken("You have reached your Auris free daily limit.", "en"),
             action = CloudRouteActionOutcome.None,
             succeeded = false,
         )
@@ -235,7 +481,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -253,8 +498,8 @@ class VoicePlaybackIntentExecutorTest {
         val executor = sinks.executor(signal)
         signal.onWakeWordDetected()
         val window = signal.capturedGeneration()
-        sinks.cloudRoute.firstDispatchResult = CloudTurnResult(
-            feedback = VoiceResponse.Spoken("Here is your answer."),
+        sinks.fakeCloudRoute.firstDispatchResult = CloudTurnResult(
+            feedback = VoiceResponse.Spoken("Here is your answer.", "en"),
             action = CloudRouteActionOutcome.None,
             succeeded = true,
         )
@@ -263,7 +508,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -319,7 +563,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what did he just say",
-                tier = VoiceIntent.CloudTier.Premium,
                 context = PlaybackContext(
                     episodeId = "episode-A",
                     podcastId = "podcast-A",
@@ -330,7 +573,7 @@ class VoicePlaybackIntentExecutorTest {
             ),
         )
 
-        val frame = outgoingFrameOf(sinks.cloudRoute.preparedTurns.single())
+        val frame = outgoingFrameOf(sinks.fakeCloudRoute.preparedTurns.single())
         assertEquals("the frame names the episode heard at utterance start", "episode-A", frame.context.episodeId)
         assertEquals("with the position the speaker heard", 120_000L, frame.context.clientPositionMs)
         assertEquals("and the reference position mapped for THAT moment", 118_000L, frame.context.referencePositionMs)
@@ -359,7 +602,6 @@ class VoicePlaybackIntentExecutorTest {
 
         val intent = VoiceIntent.CloudRoute(
             request = "summarize this chapter",
-            tier = VoiceIntent.CloudTier.Premium,
             context = PlaybackContext(
                 episodeId = "episode-A",
                 podcastId = "podcast-A",
@@ -372,9 +614,9 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(intent)
         executor.execute(intent) // retry: resolves the retained turn
 
-        assertEquals("two attempts dispatched", 2, sinks.cloudRoute.preparedDispatches.size)
-        val firstFrame = outgoingFrameOf(sinks.cloudRoute.preparedDispatches[0])
-        val retryFrame = outgoingFrameOf(sinks.cloudRoute.preparedDispatches[1])
+        assertEquals("two attempts dispatched", 2, sinks.fakeCloudRoute.preparedDispatches.size)
+        val firstFrame = outgoingFrameOf(sinks.fakeCloudRoute.preparedDispatches[0])
+        val retryFrame = outgoingFrameOf(sinks.fakeCloudRoute.preparedDispatches[1])
         assertEquals("the retry's frame carries the same episode", firstFrame.context, retryFrame.context)
         assertEquals("episode-A", retryFrame.context.episodeId)
         assertEquals(120_000L, retryFrame.context.clientPositionMs)
@@ -399,12 +641,11 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what should I listen to",
-                tier = VoiceIntent.CloudTier.Premium,
                 context = PlaybackContext(),
             ),
         )
 
-        val frame = outgoingFrameOf(sinks.cloudRoute.preparedTurns.single())
+        val frame = outgoingFrameOf(sinks.fakeCloudRoute.preparedTurns.single())
         assertNull("no episode on the wire", frame.context.episodeId)
         assertNull("no podcast", frame.context.podcastId)
         assertNull("no client position -- nothing is playing to have one", frame.context.clientPositionMs)
@@ -429,7 +670,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what am I hearing",
-                tier = VoiceIntent.CloudTier.Premium,
                 context = PlaybackContext(
                     episodeId = "episode-A",
                     podcastId = "podcast-A",
@@ -439,7 +679,7 @@ class VoicePlaybackIntentExecutorTest {
             ),
         )
 
-        val frame = outgoingFrameOf(sinks.cloudRoute.preparedTurns.single())
+        val frame = outgoingFrameOf(sinks.fakeCloudRoute.preparedTurns.single())
         assertEquals("episode-A", frame.context.episodeId)
         assertEquals(120_000L, frame.context.clientPositionMs)
         assertEquals(118_000L, frame.context.referencePositionMs)
@@ -463,13 +703,12 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what should I listen to",
-                tier = VoiceIntent.CloudTier.Premium,
                 // Captured at utterance start: nothing was playing.
                 context = PlaybackContext(),
             ),
         )
 
-        val prepared = sinks.cloudRoute.preparedTurns.single()
+        val prepared = sinks.fakeCloudRoute.preparedTurns.single()
         assertEquals(
             "the turn reports no episode, because none was playing when the utterance began",
             null,
@@ -503,11 +742,10 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "play something",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
         )
 
-        val prepared = sinks.cloudRoute.preparedTurns.single()
+        val prepared = sinks.fakeCloudRoute.preparedTurns.single()
         assertEquals("episode-live", prepared.context.episodeId)
         assertEquals(42_000L, prepared.context.clientPositionMs)
         assertEquals("the fallback is the only path that reads live", 1, sinks.playbackContext.calls)
@@ -543,12 +781,11 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what did they just say",
-                tier = VoiceIntent.CloudTier.Premium,
                 context = spokenUnder,
             ),
         )
 
-        val prepared = sinks.cloudRoute.preparedTurns.single()
+        val prepared = sinks.fakeCloudRoute.preparedTurns.single()
         assertEquals(
             "the episode is the one playing when the utterance started",
             "episode-A",
@@ -573,7 +810,7 @@ class VoicePlaybackIntentExecutorTest {
 
     @Test
     fun `a dispatched turn carries its own window stamp, so a fresh wake creates`() = runTest {
-        // @reviewer's bound-path case: the STAMP ON THE INTENT is the captured origin. A fresh wake
+        // bound-path case: the stamp on the intent is the captured origin. A fresh wake
         // must create even while the previous conversation is still live, and a follow-up stamped with
         // the same window must resume it.
         val sinks = FakeSinks()
@@ -585,35 +822,33 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "first",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = firstWindow,
             ),
         )
         assertEquals(
             "a wake-stamped dispatch creates",
             true,
-            sinks.cloudRoute.wakeOrigins.last(),
+            sinks.fakeCloudRoute.wakeOrigins.last(),
         )
-        assertEquals(firstWindow, sinks.cloudRoute.capturedOrigins.last())
+        assertEquals(firstWindow, sinks.fakeCloudRoute.capturedOrigins.last())
 
         // A follow-up in the SAME window: not wake-originated, so it resumes.
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "follow-up",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = firstWindow,
             ),
         )
         assertEquals(
             "and a follow-up carries the same captured window",
             firstWindow,
-            sinks.cloudRoute.capturedOrigins.last(),
+            sinks.fakeCloudRoute.capturedOrigins.last(),
         )
     }
 
     @Test
     fun `a turn stamped with a superseded window never reaches transport`() = runTest {
-        // @reviewer's stale-origin case: an intent captured before a successor wake must not dispatch
+        // stale-origin case: an intent captured before a successor wake must not dispatch
         // under the successor's window, and must not mutate the successor's playback either.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
@@ -626,37 +861,35 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "successor",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
             ),
         )
-        val callsAfterSuccessor = sinks.playback.calls.toList()
+        val callsAfterSuccessor = sinks.fakePlayback.calls.toList()
 
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "late old",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = staleStamp,
             ),
         )
 
         assertEquals(
             "only the successor reached transport -- the stale dispatch was refused BEFORE preparing " +
-                "(prepared=${sinks.cloudRoute.preparedTurns.map { it.request }} " +
-                "dispatched=${sinks.cloudRoute.preparedDispatches.map { it.request }})",
+                "(prepared=${sinks.fakeCloudRoute.preparedTurns.map { it.request }} " +
+                "dispatched=${sinks.fakeCloudRoute.preparedDispatches.map { it.request }})",
             listOf("successor"),
-            sinks.cloudRoute.preparedDispatches.map { it.request },
+            sinks.fakeCloudRoute.preparedDispatches.map { it.request },
         )
         assertEquals(
             "and the stale dispatch did not mutate the successor's playback",
             callsAfterSuccessor,
-            sinks.playback.calls,
+            sinks.fakePlayback.calls,
         )
     }
 
     @Test
     fun `a wake-free follow-up in the same window does not inherit the wake's flag`() = runTest {
-        // @spec's correction: the wake selection belongs to EACH REQUEST. The window is opened by a
+        // correction: the wake selection belongs to each request. The window is opened by a
         // wake, but only the wake's own request begins a conversation; a follow-up in the same window
         // continues it. Reading "this window was opened by a wake" for the follow-up made every
         // follow-up look like a fresh user act.
@@ -670,63 +903,61 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "the wake's own question",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
         assertTrue(
             "the wake's OWN request begins the conversation",
-            sinks.cloudRoute.wakeOrigins.last(),
+            sinks.fakeCloudRoute.wakeOrigins.last(),
         )
 
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "a follow-up in the same window",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
         assertFalse(
             "and a follow-up in that window must NOT be marked as a wake request " +
-                "(wakeOrigins=${sinks.cloudRoute.wakeOrigins})",
-            sinks.cloudRoute.wakeOrigins.last(),
+                "(wakeOrigins=${sinks.fakeCloudRoute.wakeOrigins})",
+            sinks.fakeCloudRoute.wakeOrigins.last(),
         )
     }
 
     @Test
-    fun `a privacy-closed window is not current even at a matching generation`() = runTest {
-        // @spec's third correction: currentness must reject a closed window, not just compare numbers.
-        // A privacy close means nothing keeps listening, so a request whose window was closed must not
-        // be admitted simply because its generation still matches.
+    fun `a capture-disallowed window is not current even at a matching generation`() = runTest {
+        // Currentness rejects a closed window. The only closes that admit an in-flight retry are
+        // the ones that never happen: with capture still allowed (backgrounded, screen off) the
+        // foreground monitor no longer closes the window at all, so any close the executor sees
+        // here had capture go disallowed. The test is pinned on the capture-disallowed close.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
         val executor = sinks.executor(signal)
 
         signal.onWakeWordDetected()
         val window = signal.capturedGeneration()
-        signal.onAppBackgrounded() // the privacy close invalidates the window
+        signal.onCaptureDisallowed() // capture disallowed invalidates the window
 
         assertFalse(
-            "a closed window must not read as current",
+            "a capture-disallowed window must not read as current",
             signal.isCurrent(window),
         )
 
         executor.execute(
             VoiceIntent.CloudRoute(
-                request = "after backgrounding",
-                tier = VoiceIntent.CloudTier.Premium,
+                request = "after capture disallowed",
                 windowGeneration = window,
             ),
         )
         assertTrue(
-            "so the dispatch does not reach transport (calls=${sinks.cloudRoute.calls})",
-            sinks.cloudRoute.calls.isEmpty(),
+            "so the dispatch does not reach transport (calls=${sinks.fakeCloudRoute.calls})",
+            sinks.fakeCloudRoute.calls.isEmpty(),
         )
     }
 
     @Test
     fun `a retry of the same utterance reuses the turn the first dispatch prepared`() = runTest {
-        // @spec's production-retention requirement: preparation and retention happen in the EXECUTOR,
+        // production-retention requirement: preparation and retention happen in the EXECUTOR,
         // so the retry path is reachable without a caller populating the intent. A branch only a test
         // can reach would leave retention unimplemented.
         val sinks = FakeSinks()
@@ -737,14 +968,13 @@ class VoicePlaybackIntentExecutorTest {
 
         val intent = VoiceIntent.CloudRoute(
             request = "a question worth retrying",
-            tier = VoiceIntent.CloudTier.Premium,
             windowGeneration = window,
             logicalRequestId = "logical-1",
         )
 
         // First attempt: the executor prepares and retains.
         executor.execute(intent)
-        assertEquals("one turn prepared", 1, sinks.cloudRoute.preparedTurns.size)
+        assertEquals("one turn prepared", 1, sinks.fakeCloudRoute.preparedTurns.size)
 
         // RETRY of the same utterance, with NO prepared turn on the intent: the executor must find the
         // one it retained.
@@ -752,26 +982,26 @@ class VoicePlaybackIntentExecutorTest {
 
         assertEquals(
             "the retry did NOT prepare a second turn (prepared=" +
-                "${sinks.cloudRoute.preparedTurns.map { it.requestId }})",
+                "${sinks.fakeCloudRoute.preparedTurns.map { it.requestId }})",
             1,
-            sinks.cloudRoute.preparedTurns.size,
+            sinks.fakeCloudRoute.preparedTurns.size,
         )
-        assertEquals("two attempts dispatched", 2, sinks.cloudRoute.preparedDispatches.size)
+        assertEquals("two attempts dispatched", 2, sinks.fakeCloudRoute.preparedDispatches.size)
         assertEquals(
             "and both carried the SAME request ID",
-            sinks.cloudRoute.preparedDispatches[0].requestId,
-            sinks.cloudRoute.preparedDispatches[1].requestId,
+            sinks.fakeCloudRoute.preparedDispatches[0].requestId,
+            sinks.fakeCloudRoute.preparedDispatches[1].requestId,
         )
         assertEquals(
             "and the same conversation handle",
-            sinks.cloudRoute.preparedDispatches[0].conversationId,
-            sinks.cloudRoute.preparedDispatches[1].conversationId,
+            sinks.fakeCloudRoute.preparedDispatches[0].conversationId,
+            sinks.fakeCloudRoute.preparedDispatches[1].conversationId,
         )
     }
 
     @Test
     fun `two same-text user acts a fresh wake apart both dispatch and both create`() = runTest {
-        // @reviewer's bound-path case, whose failure motivated the logical identity: two separate user
+        // bound-path case, whose failure motivated the logical identity: two separate user
         // acts saying the SAME words, each under its own wake. Each must dispatch, and each must be its
         // own CREATE with its own request ID and handle -- neither an omission nor a shared turn.
         val sinks = FakeSinks()
@@ -782,7 +1012,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what time is it",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
             ),
         )
@@ -790,32 +1019,31 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what time is it",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
             ),
         )
 
         assertEquals(
             "both user acts dispatched, not one (dispatched=" +
-                "${sinks.cloudRoute.preparedDispatches.map { it.requestId }})",
+                "${sinks.fakeCloudRoute.preparedDispatches.map { it.requestId }})",
             2,
-            sinks.cloudRoute.preparedDispatches.size,
+            sinks.fakeCloudRoute.preparedDispatches.size,
         )
         assertNotEquals(
             "distinct user acts need distinct request IDs",
-            sinks.cloudRoute.preparedDispatches[0].requestId,
-            sinks.cloudRoute.preparedDispatches[1].requestId,
+            sinks.fakeCloudRoute.preparedDispatches[0].requestId,
+            sinks.fakeCloudRoute.preparedDispatches[1].requestId,
         )
         assertNotEquals(
             "and distinct conversations, since each is its own CREATE",
-            sinks.cloudRoute.preparedDispatches[0].conversationId,
-            sinks.cloudRoute.preparedDispatches[1].conversationId,
+            sinks.fakeCloudRoute.preparedDispatches[0].conversationId,
+            sinks.fakeCloudRoute.preparedDispatches[1].conversationId,
         )
     }
 
     @Test
     fun `a retry of a turn prepared under an older window is refused after a successor opens`() = runTest {
-        // @reviewer's regression: prepare under generation 1, open generation 2, then retry the SAME
+        // regression: prepare under generation 1, open generation 2, then retry the SAME
         // logical request with the new dispatch's stamp. The RETENTION lookup returns the OLD turn, so
         // validating the incoming stamp passes while the turn being sent belongs to a superseded window.
         // The check must run on the TURN's own captured origin.
@@ -828,12 +1056,11 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared under window 1",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = first,
                 logicalRequestId = "logical-1",
             ),
         )
-        val dispatchesAfterFirst = sinks.cloudRoute.preparedDispatches.size
+        val dispatchesAfterFirst = sinks.fakeCloudRoute.preparedDispatches.size
 
         // A SUCCESSOR window opens.
         signal.onWakeWordDetected()
@@ -844,7 +1071,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared under window 1",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = successor,
                 logicalRequestId = "logical-1",
                 isRetry = true,
@@ -853,15 +1079,15 @@ class VoicePlaybackIntentExecutorTest {
 
         assertEquals(
             "a retry of a turn from a superseded window must not dispatch, whatever stamp it carries " +
-                "(dispatches=${sinks.cloudRoute.preparedDispatches.size})",
+                "(dispatches=${sinks.fakeCloudRoute.preparedDispatches.size})",
             dispatchesAfterFirst,
-            sinks.cloudRoute.preparedDispatches.size,
+            sinks.fakeCloudRoute.preparedDispatches.size,
         )
     }
 
     @Test
     fun `a retry retired BETWEEN the executor's guards and preparation is refused, not recreated`() = runTest {
-        // @reviewer's dispatch-seam control. The executor's entry guards run first and then the sink
+        // dispatch-seam control. The executor's entry guards run first and then the sink
         // prepares; a retirement landing BETWEEN them used to be invisible, because the executor did not
         // forward the retry flag -- so the sink saw a request it had never seen and MINTED A NEW ONE,
         // sending a fresh conversation for a request the user meant to retry. The refusal exists, but a
@@ -876,25 +1102,23 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepare me",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-seam",
                 isRetry = false,
             ),
         )
-        assertEquals("the first attempt prepared", 1, sinks.cloudRoute.preparedTurns.size)
+        assertEquals("the first attempt prepared", 1, sinks.fakeCloudRoute.preparedTurns.size)
 
         // The retirement lands AT THE SEAM. The executor's guards are entry checks on a state read once:
         // a retirement arriving after them but before preparation is exactly the gap, so the hook fires
         // from the PREPARATION path where the second call's preparation begins.
-        sinks.cloudRoute.onPrepareSeam = { sinks.cloudRoute.forgetRetained("logical-seam") }
+        sinks.fakeCloudRoute.onPrepareSeam = { sinks.fakeCloudRoute.forgetRetained("logical-seam") }
         // Fires only on the RETRY: the first attempt legitimately prepares.
-        sinks.cloudRoute.forgetAfterFirstPrepare = "logical-seam"
+        sinks.fakeCloudRoute.forgetAfterFirstPrepare = "logical-seam"
 
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepare me",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-seam",
                 isRetry = true,
@@ -903,21 +1127,21 @@ class VoicePlaybackIntentExecutorTest {
 
         assertEquals(
             "a retry retired at the seam must NOT be prepared afresh " +
-                "(prepared=${sinks.cloudRoute.preparedTurns.size})",
+                "(prepared=${sinks.fakeCloudRoute.preparedTurns.size})",
             1,
-            sinks.cloudRoute.preparedTurns.size,
+            sinks.fakeCloudRoute.preparedTurns.size,
         )
         assertEquals(
             "and nothing may be dispatched for it " +
-                "(dispatched=${sinks.cloudRoute.preparedDispatches.size})",
+                "(dispatched=${sinks.fakeCloudRoute.preparedDispatches.size})",
             1,
-            sinks.cloudRoute.preparedDispatches.size,
+            sinks.fakeCloudRoute.preparedDispatches.size,
         )
     }
 
     @Test
     fun `a retry naming an UNKNOWN logical request is refused rather than treated as new input`() = runTest {
-        // @spec's unknown-retry refusal: a retry whose identity was never prepared is not a retry of
+        // unknown-retry refusal: a retry whose identity was never prepared is not a retry of
         // anything. Treating it as new input would create a conversation for a request whose own
         // identity is unresolvable -- the substitution this mechanism exists to prevent.
         val sinks = FakeSinks()
@@ -928,7 +1152,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "never prepared",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "never-prepared",
                 isRetry = true,
@@ -937,9 +1160,9 @@ class VoicePlaybackIntentExecutorTest {
 
         assertTrue(
             "an unknown retry reaches neither preparation nor transport " +
-                "(prepared=${sinks.cloudRoute.preparedTurns.size} " +
-                "dispatched=${sinks.cloudRoute.preparedDispatches.size})",
-            sinks.cloudRoute.preparedTurns.isEmpty() && sinks.cloudRoute.preparedDispatches.isEmpty(),
+                "(prepared=${sinks.fakeCloudRoute.preparedTurns.size} " +
+                "dispatched=${sinks.fakeCloudRoute.preparedDispatches.size})",
+            sinks.fakeCloudRoute.preparedTurns.isEmpty() && sinks.fakeCloudRoute.preparedDispatches.isEmpty(),
         )
     }
 
@@ -955,19 +1178,18 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "first attempt",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "fresh-request",
             ),
         )
 
-        assertEquals("a first attempt prepares normally", 1, sinks.cloudRoute.preparedTurns.size)
-        assertEquals("and dispatches", 1, sinks.cloudRoute.preparedDispatches.size)
+        assertEquals("a first attempt prepares normally", 1, sinks.fakeCloudRoute.preparedTurns.size)
+        assertEquals("and dispatches", 1, sinks.fakeCloudRoute.preparedDispatches.size)
     }
 
     @Test
     fun `a retry of an EARLIER logical request still finds its own turn after a later one`() = runTest {
-        // @reviewer's retired-ID case: executing logical A, then B, then retrying A must reuse A's turn.
+        // retired-ID case: executing logical A, then B, then retrying A must reuse A's turn.
         // With a single retention slot, B OVERWROTE A, so the retry of A found nothing and created a
         // THIRD wire request for a logical request that already had one.
         val sinks = FakeSinks()
@@ -979,7 +1201,6 @@ class VoicePlaybackIntentExecutorTest {
         suspend fun dispatch(logical: String) = executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question $logical",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = logical,
             ),
@@ -987,17 +1208,17 @@ class VoicePlaybackIntentExecutorTest {
 
         dispatch("A")
         dispatch("B")
-        val preparedAfterAB = sinks.cloudRoute.preparedTurns.size
+        val preparedAfterAB = sinks.fakeCloudRoute.preparedTurns.size
         dispatch("A") // the retry of the EARLIER one
 
         assertEquals(
             "the retry of A did not prepare a third turn " +
-                "(prepared=${sinks.cloudRoute.preparedTurns.map { it.requestId }})",
+                "(prepared=${sinks.fakeCloudRoute.preparedTurns.map { it.requestId }})",
             preparedAfterAB,
-            sinks.cloudRoute.preparedTurns.size,
+            sinks.fakeCloudRoute.preparedTurns.size,
         )
         // The fake carries the logical id in the request text, so the filter matches on the prefix.
-        val dispatchedA = sinks.cloudRoute.preparedDispatches.filter { it.request.startsWith("question A") }
+        val dispatchedA = sinks.fakeCloudRoute.preparedDispatches.filter { it.request.startsWith("question A") }
         assertEquals("A was dispatched twice, once initially and once as a retry", 2, dispatchedA.size)
         assertEquals(
             "and both carried A's OWN request ID",
@@ -1021,7 +1242,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-1",
             ),
@@ -1030,7 +1250,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "could you summarise it",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-1",
             ),
@@ -1038,20 +1257,20 @@ class VoicePlaybackIntentExecutorTest {
 
         assertEquals(
             "the same logical request does not prepare twice, whatever words it is retried with " +
-                "(ids=${sinks.cloudRoute.preparedTurns.map { it.requestId }})",
+                "(ids=${sinks.fakeCloudRoute.preparedTurns.map { it.requestId }})",
             1,
-            sinks.cloudRoute.preparedTurns.size,
+            sinks.fakeCloudRoute.preparedTurns.size,
         )
         assertEquals(
             "and the retry reuses the request ID the first attempt fixed",
-            sinks.cloudRoute.preparedTurns.single().requestId,
-            sinks.cloudRoute.preparedDispatches.last().requestId,
+            sinks.fakeCloudRoute.preparedTurns.single().requestId,
+            sinks.fakeCloudRoute.preparedDispatches.last().requestId,
         )
     }
 
     @Test
     fun `two distinct user acts saying the same words prepare separate requests`() = runTest {
-        // @spec's key correction: IDENTICAL WORDS ARE NOT THE SAME REQUEST. Two separate user acts can
+        // key correction: identical words are not the same request. Two separate user acts can
         // say the same thing, and each needs its own request ID and its own CREATE/RESUME decision
         // under its own origin. Keying retention on the request text would have merged them.
         val sinks = FakeSinks()
@@ -1062,7 +1281,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "play the latest episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "act-1",
             ),
@@ -1072,21 +1290,20 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "play the latest episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "act-2",
             ),
         )
 
         assertEquals(
-            "each user act prepared its OWN turn (ids=${sinks.cloudRoute.preparedTurns.map { it.requestId }})",
+            "each user act prepared its OWN turn (ids=${sinks.fakeCloudRoute.preparedTurns.map { it.requestId }})",
             2,
-            sinks.cloudRoute.preparedTurns.size,
+            sinks.fakeCloudRoute.preparedTurns.size,
         )
         assertNotEquals(
             "with a distinct request ID",
-            sinks.cloudRoute.preparedTurns[0].requestId,
-            sinks.cloudRoute.preparedTurns[1].requestId,
+            sinks.fakeCloudRoute.preparedTurns[0].requestId,
+            sinks.fakeCloudRoute.preparedTurns[1].requestId,
         )
     }
 
@@ -1101,7 +1318,6 @@ class VoicePlaybackIntentExecutorTest {
 
         val intent = VoiceIntent.CloudRoute(
             request = "the same words twice",
-            tier = VoiceIntent.CloudTier.Premium,
             windowGeneration = signal.capturedGeneration(),
         )
         executor.execute(intent)
@@ -1109,15 +1325,15 @@ class VoicePlaybackIntentExecutorTest {
 
         assertEquals(
             "with no logical identity each dispatch prepares its own turn " +
-                "(ids=${sinks.cloudRoute.preparedTurns.map { it.requestId }})",
+                "(ids=${sinks.fakeCloudRoute.preparedTurns.map { it.requestId }})",
             2,
-            sinks.cloudRoute.preparedTurns.size,
+            sinks.fakeCloudRoute.preparedTurns.size,
         )
     }
 
     @Test
     fun `a dispatch carrying a prepared turn goes through the retry path, not fresh preparation`() = runTest {
-        // @reviewer's missing production caller: the executor must carry and dispatch a prepared
+        // missing production caller: the executor must carry and dispatch a prepared
         // turn, so a controller retry reuses its identity instead of preparing a new request.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
@@ -1137,27 +1353,27 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared request",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 preparedTurn = prepared,
             ),
         )
 
         assertEquals(
-            "the prepared turn was dispatched through the retry path (calls=${sinks.cloudRoute.calls})",
+            "the prepared turn was dispatched through the retry path (calls=${sinks.fakeCloudRoute.calls})",
             listOf(prepared),
-            sinks.cloudRoute.preparedDispatches,
+            sinks.fakeCloudRoute.preparedDispatches,
         )
         assertTrue(
             "and NOT re-prepared as a fresh request",
-            sinks.cloudRoute.calls.none { it.startsWith("routeToCloud:") },
+            sinks.fakeCloudRoute.calls.none { it.startsWith("routeToCloud:") },
         )
     }
 
     @Test
-    fun `a prepared retry whose window was closed by privacy is refused before dispatch`() = runTest {
-        // The privacy half belongs to the caller: the sink cannot observe the grace signal, so the
-        // executor refuses a closed window for a retry exactly as it does for a first attempt.
+    fun `a prepared retry whose window was closed by capture disallowed is refused before dispatch`() = runTest {
+        // The refusal half belongs to the caller: the sink cannot observe the grace signal, so the
+        // executor refuses a window closed by CAPTURE BECOMING DISALLOWED exactly as it does for a
+        // first attempt. A backgrounded close is NOT this case -- see the test after this one.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
         val executor = sinks.executor(signal)
@@ -1172,27 +1388,26 @@ class VoicePlaybackIntentExecutorTest {
             conversationMode = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudConversationMode.Create,
             capturedOrigin = window,
         )
-        signal.onAppBackgrounded() // the privacy close invalidates the window
+        signal.onCaptureDisallowed() // capture disallowed invalidates the window
 
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared request",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 preparedTurn = prepared,
             ),
         )
 
         assertTrue(
-            "a retry under a closed window must not reach the sink " +
-                "(dispatches=${sinks.cloudRoute.preparedDispatches})",
-            sinks.cloudRoute.preparedDispatches.isEmpty(),
+            "a retry under a capture-disallowed window must not reach the sink " +
+                "(dispatches=${sinks.fakeCloudRoute.preparedDispatches})",
+            sinks.fakeCloudRoute.preparedDispatches.isEmpty(),
         )
     }
 
     @Test
     fun `the abandonment binding releases a retained turn and clears on teardown`() = runTest {
-        // @spec's production composition call, with its lifetime: the binding must CONNECT abandonment
+        // production composition call, with its lifetime: the binding must CONNECT abandonment
         // to the retention release, and must be REMOVABLE so a session's end does not leave the manager
         // reporting into a sink whose session is over.
         val sinks = FakeSinks()
@@ -1203,7 +1418,7 @@ class VoicePlaybackIntentExecutorTest {
 
         // Connected: the bound callback reaches the SINK's release, which is the production effect.
         val released = mutableListOf<String>()
-        sinks.cloudRoute.onForget = { released += it }
+        sinks.fakeCloudRoute.onForget = { released += it }
         executor.bindDialogAbandonment(manager)
         assertNotNull(
             "the binding connects the manager to the release",
@@ -1241,7 +1456,6 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
         )
 
@@ -1250,7 +1464,7 @@ class VoicePlaybackIntentExecutorTest {
             "the turn is prepared once and dispatched through the retry path, so a first attempt and a " +
                 "retry take the same route",
             listOf("prepareTurn:summarize this episode", "dispatchPrepared:summarize this episode"),
-            sinks.cloudRoute.calls,
+            sinks.fakeCloudRoute.calls,
         )
     }
 
@@ -1260,7 +1474,7 @@ class VoicePlaybackIntentExecutorTest {
         // passed while reading nothing would need the executor to invent a value -- which it cannot, as
         // the fake's default is the opposite of what this asserts.
         val sinks = FakeSinks()
-        sinks.cloudRoute.actionOutcome = CloudRouteActionOutcome.Unknown
+        sinks.fakeCloudRoute.actionOutcome = CloudRouteActionOutcome.Unknown
 
         val executor = sinks.executor()
         // THE REQUEST OWNS THE OUTCOME, so the case mints what the caller would mint and reads THAT.
@@ -1268,7 +1482,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
             outcome,
         )
@@ -1283,14 +1496,13 @@ class VoicePlaybackIntentExecutorTest {
     @Test
     fun `a confirmed action is recorded as confirmed`() = runTest {
         val sinks = FakeSinks()
-        sinks.cloudRoute.actionOutcome = CloudRouteActionOutcome.Confirmed
+        sinks.fakeCloudRoute.actionOutcome = CloudRouteActionOutcome.Confirmed
 
         val executor = sinks.executor()
         val outcome = VoicePlaybackIntentExecutor.TurnOutcome()
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
             outcome,
         )
@@ -1315,7 +1527,7 @@ class VoicePlaybackIntentExecutorTest {
     fun `the user's command is recorded before the action runs`() = runTest {
         val order = mutableListOf<String>()
         val sinks = FakeSinks()
-        sinks.playback.onCall = { order += "playback:$it" }
+        sinks.fakePlayback.onCall = { order += "playback:$it" }
         Mockito.doAnswer { order += "noteUserPlaybackCommand" }
             .`when`(sinks.playbackManager).noteUserPlaybackCommand()
         val executor = sinks.executor()
@@ -1348,11 +1560,10 @@ class VoicePlaybackIntentExecutorTest {
         val generation = signal.currentGeneration
 
         // The app is backgrounded while the cloud turn is still in flight.
-        sinks.cloudRoute.whileInFlight = { signal.onAppBackgrounded() }
+        sinks.fakeCloudRoute.whileInFlight = { signal.onAppBackgrounded() }
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what did the guests say about sleep and memory",
-                tier = VoiceIntent.CloudTier.Unknown,
                 windowGeneration = generation,
                 origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
             ),
@@ -1372,11 +1583,10 @@ class VoicePlaybackIntentExecutorTest {
 
         signal.onWakeWordDetected()
         val generation = signal.currentGeneration
-        sinks.cloudRoute.whileInFlight = { signal.onAppBackgrounded() }
+        sinks.fakeCloudRoute.whileInFlight = { signal.onAppBackgrounded() }
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 // The router chose this one; the rule has to hold for it too.
                 windowGeneration = generation,
             ),
@@ -1395,7 +1605,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.currentGeneration,
             ),
         )
@@ -1410,7 +1619,7 @@ class VoicePlaybackIntentExecutorTest {
 
         val response = executor.execute(VoiceIntent.PlaybackQuery.WhatsPlaying)
 
-        assertEquals(VoiceResponse.Spoken("whats playing"), response)
+        assertEquals(VoiceResponse.Spoken("whats playing", "en"), response)
     }
 
     @Test
@@ -1431,25 +1640,225 @@ class VoicePlaybackIntentExecutorTest {
 
         val response = executor.execute(VoiceIntent.StatsQuery.ListeningStreak)
 
-        assertEquals(VoiceResponse.Spoken("streak"), response)
+        assertEquals(VoiceResponse.Spoken("streak", "en"), response)
     }
 
-    private class FakeSinks {
-        val playback = FakePlaybackSink()
+    // The presentation/outcome separation: identical presentation must
+    // Not imply an identical result. These controls read the facts the sinks report, never the
+    // Responses they render.
+    @Test
+    fun `clear reports dispatch while rendering the same CONFIRM_REQUIRED earcon`() = runTest {
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        val facts = mutableListOf<VoiceActionOutcome>()
+
+        val response = executor.execute(VoiceIntent.Queue.Clear, onOutcome = { facts += it })
+
+        // The fake renders success; the production sink renders CONFIRM_REQUIRED after the same
+        // Dispatch. Either way the earcon is presentation and the fact below is the outcome.
+        assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
+        // ..while the reported fact says the clear was requested.
+        // Dispatched is not a result: the executor also records the
+        // Primary unknown, so an auxiliary or later fact cannot lift this into success.
+        assertEquals(listOf<VoiceActionOutcome>(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), facts)
+    }
+
+    @Test
+    fun `pause reports dispatch even though its earcon says success`() = runTest {
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        val facts = mutableListOf<VoiceActionOutcome>()
+
+        val response = executor.execute(VoiceIntent.Playback.Pause, onOutcome = { facts += it })
+
+        assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
+        // A success earcon is not evidence of completion: the sink call returning is dispatch only.
+        // Dispatched is not a result: the executor also records the
+        // Primary unknown, so an auxiliary or later fact cannot lift this into success.
+        assertEquals(listOf<VoiceActionOutcome>(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), facts)
+    }
+
+    @Test
+    fun `resume reports dispatch although it renders Silent`() = runTest {
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        val facts = mutableListOf<VoiceActionOutcome>()
+
+        val response = executor.execute(VoiceIntent.Playback.Resume, onOutcome = { facts += it })
+
+        assertEquals(VoiceResponse.Silent, response)
+        // Dispatched is not a result: the executor also records the
+        // Primary unknown, so an auxiliary or later fact cannot lift this into success.
+        assertEquals(listOf<VoiceActionOutcome>(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), facts)
+    }
+
+    @Test
+    fun `overlapping executions each deliver facts to their OWN reporter and never cross`() {
+        // The service-shaped concurrency control: two overlapping execute()
+        // Calls, each with its own invocation-local reporter. The shared-slot design let one
+        // Dispatch overwrite or clear the other's callback; the parameter design cannot. The
+        // Executor serializes actions (one sink in flight), so each dispatch's facts land only
+        // In that dispatch's list — here proven by both lists seeing exactly their own calls.
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        val aFacts = mutableListOf<VoiceActionOutcome>()
+        val bFacts = mutableListOf<VoiceActionOutcome>()
+        val latch = java.util.concurrent.CountDownLatch(2)
+        val a = Thread {
+            kotlinx.coroutines.runBlocking {
+                executor.execute(VoiceIntent.Playback.Pause, onOutcome = { aFacts += it })
+            }
+            latch.countDown()
+        }
+        val b = Thread {
+            kotlinx.coroutines.runBlocking {
+                executor.execute(VoiceIntent.Playback.Resume, onOutcome = { bFacts += it })
+            }
+            latch.countDown()
+        }
+        a.start()
+        b.start()
+        assertTrue(latch.await(10, java.util.concurrent.TimeUnit.SECONDS))
+
+        assertEquals(listOf(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), aFacts)
+        assertEquals(listOf(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), bFacts)
+    }
+
+    @Test
+    fun `a held cloud stream does not block a pause from entering`() {
+        // The barge-in control: the executor must not serialize
+        // Unrelated voice work — a second turn, pause or stop cannot wait for a long-lived cloud
+        // Stream. A held routeToCloud runs on its own thread; a Pause dispatched meanwhile must
+        // Complete while the cloud turn is still held.
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        val cloudHeld = java.util.concurrent.CountDownLatch(1)
+        val releaseCloud = java.util.concurrent.CountDownLatch(1)
+        sinks.fakeCloudRoute.whileInFlight = {
+            cloudHeld.countDown()
+            releaseCloud.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val cloudThread = Thread {
+            kotlinx.coroutines.runBlocking { executor.execute(VoiceIntent.CloudRoute(request = "q", context = PlaybackContext())) }
+        }
+        cloudThread.start()
+        assertTrue(cloudHeld.await(10, java.util.concurrent.TimeUnit.SECONDS))
+
+        val pauseFacts = mutableListOf<VoiceActionOutcome>()
+        val pauseDone = java.util.concurrent.CountDownLatch(1)
+        var pauseCompleted = false
+        val pauseThread = Thread {
+            kotlinx.coroutines.runBlocking {
+                executor.execute(VoiceIntent.Playback.Pause, onOutcome = { pauseFacts += it })
+                pauseCompleted = true
+                pauseDone.countDown()
+            }
+        }
+        pauseThread.start()
+        val enteredWhileHeld = pauseDone.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        releaseCloud.countDown()
+        cloudThread.join(10_000)
+        pauseThread.join(10_000)
+
+        assertTrue("pause must enter while the cloud stream is held", enteredWhileHeld)
+        assertTrue(pauseCompleted)
+        assertEquals(listOf(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), pauseFacts)
+    }
+
+    // The hold pause is the production auxiliary reporter now: it reports a real observation on
+    // the per-call channel, and that fact is AUXILIARY, never the turn's action result.
+    @Suppress("DEPRECATION")
+    @Test
+    fun `the hold pause reports an auxiliary fact on the per-call channel`() {
+        val context = Mockito.mock(android.content.Context::class.java)
+        val audioManager = Mockito.mock(android.media.AudioManager::class.java)
+        Mockito.`when`(context.getSystemService(android.media.AudioManager::class.java)).thenReturn(audioManager)
+        Mockito.`when`(audioManager.mode).thenReturn(android.media.AudioManager.MODE_NORMAL)
+        val playbackManager = Mockito.mock(au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager::class.java)
+        val sink = PlaybackManagerPlaybackSink(playbackManager, context)
+        val facts = mutableListOf<VoiceActionOutcome>()
+
+        val response = kotlinx.coroutines.runBlocking { sink.pauseAsHold { facts += it } }
+
+        assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
+        assertEquals(
+            listOf<VoiceActionOutcome>(VoiceActionOutcome.AuxiliaryPerformed("answer_hold")),
+            facts,
+        )
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `a REAL cloud turn whose duck is granted still records its own action as unobserved`() = kotlinx.coroutines.runBlocking {
+        // The actual executor path: no injected facts. A real
+        // PlaybackManagerPlaybackSink duck grants focus (auxiliary success) and the executor's own
+        // Execute() decides what to report. Before the primary/auxiliary split, that grant set the
+        // "a fact was reported" flag and suppressed the unknown, so the invocation aggregated to
+        // Success even though the turn never said what IT did.
+        val context = Mockito.mock(android.content.Context::class.java)
+        val audioManager = Mockito.mock(android.media.AudioManager::class.java)
+        Mockito.`when`(context.getSystemService(android.media.AudioManager::class.java)).thenReturn(audioManager)
+        Mockito.`when`(audioManager.mode).thenReturn(android.media.AudioManager.MODE_NORMAL)
+        Mockito.`when`(audioManager.requestAudioFocus(org.mockito.kotlin.any(), org.mockito.kotlin.any(), org.mockito.kotlin.any()))
+            .thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val playback = PlaybackManagerPlaybackSink(
+            org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager>(),
+            context,
+        )
+        val sinks = FakeSinks(playbackOverride = playback).withRealCloudRoute(playback)
+        val facts = mutableListOf<VoiceActionOutcome>()
+
+        // A REAL cloud turn: the production sink reaches its focus branch and reports the grant.
+        sinks.executor().execute(VoiceIntent.CloudRoute(request = "play something"), onOutcome = { facts += it })
+
+        // The duck's grant IS observed...
+        assertTrue(
+            "the auxiliary grant must be reported",
+            facts.any { it is VoiceActionOutcome.AuxiliaryPerformed },
+        )
+        // ..and the turn's own action is still explicitly unobserved.
+        assertTrue(
+            "an auxiliary success must NOT suppress the primary unknown; facts were $facts",
+            facts.contains(VoiceActionOutcome.NotObserved),
+        )
+    }
+
+    private class FakeSinks(
+        private val playbackOverride: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackSink? = null,
+        cloudRouteOverride: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceCloudRouteSink? = null,
+    ) {
+        val fakePlayback = FakePlaybackSink()
+        val playback: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackSink = playbackOverride ?: fakePlayback
         val effects = FakeEffectsSink()
         val volume = FakeVolumeSink()
         val sleep = FakeSleepSink()
         val chapter = FakeChapterSink()
         val bookmark = FakeBookmarkSink()
-        val cloudRoute = FakeCloudRouteSink()
+        val fakeCloudRoute = FakeCloudRouteSink()
+        val cloudRoute: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceCloudRouteSink = cloudRouteOverride ?: fakeCloudRoute
         val playbackContext = FakePlaybackContextProvider()
         val queue = FakeQueueSink()
         val playbackQuery = FakePlaybackQuerySink()
         val statsQuery = FakeStatsQuerySink()
 
-        val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager = org.mockito.kotlin.mock()
+        val playbackState = MutableStateFlow(
+            au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
+                state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+                positionMs = 10_000,
+            ),
+        )
+        val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager = org.mockito.kotlin.mock {
+            on { playbackStateFlow } doReturn playbackState
+        }
 
-        fun executor(signal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()) = VoicePlaybackIntentExecutor(
+        val playbackContextMonitor: PlaybackContextMonitor = org.mockito.kotlin.mock()
+
+        fun withRealCloudRoute(playbackSink: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackManagerPlaybackSink): FakeSinks = FakeSinks(playbackOverride = playbackSink, cloudRouteOverride = RealCloudRouteSink(playbackSink))
+
+        fun executor(
+            signal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(),
+            guidedTryObserver: GuidedTryObserver = GuidedTryObserver(),
+        ) = VoicePlaybackIntentExecutor(
             playbackSink = playback,
             effectsSink = effects,
             volumeSink = volume,
@@ -1462,7 +1871,9 @@ class VoicePlaybackIntentExecutorTest {
             playbackQuerySink = playbackQuery,
             statsQuerySink = statsQuery,
             gracePeriodSignal = signal,
+            guidedTryObserver = guidedTryObserver,
             playbackManager = playbackManager,
+            playbackContextMonitor = playbackContextMonitor,
         )
     }
 
@@ -1481,7 +1892,7 @@ class VoicePlaybackIntentExecutorTest {
             return VoiceResponse.Silent
         }
 
-        override suspend fun pauseAsHold(): VoiceResponse = pause()
+        override suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = pause()
         override suspend fun pause(): VoiceResponse {
             calls += "pause"
             onCall?.invoke("pause")
@@ -1489,10 +1900,12 @@ class VoicePlaybackIntentExecutorTest {
         }
         override suspend fun resume(expectedEpisodeId: String?): EpisodeOperationResult {
             calls += "resume"
+            onCall?.invoke("resume")
             return EpisodeOperationResult.Accepted(episodeId = expectedEpisodeId, preActionPositionMs = null)
         }
         override suspend fun skipForward(seconds: Int?, expectedEpisodeId: String?): EpisodeOperationResult {
             calls += "skipForward:$seconds"
+            onCall?.invoke("skipForward")
             return EpisodeOperationResult.Accepted(episodeId = expectedEpisodeId, preActionPositionMs = null)
         }
         override suspend fun skipBackward(seconds: Int?, expectedEpisodeId: String?): EpisodeOperationResult {
@@ -1538,7 +1951,7 @@ class VoicePlaybackIntentExecutorTest {
             calls += "setVolumeBoost:$enabled"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun queryEffects(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun queryEffects(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeVolumeSink : VoiceVolumeSink {
@@ -1551,7 +1964,7 @@ class VoicePlaybackIntentExecutorTest {
             calls += "adjustVolume:$delta"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeSleepSink : VoiceSleepSink {
@@ -1576,7 +1989,7 @@ class VoicePlaybackIntentExecutorTest {
             calls += "cancel"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeChapterSink : VoiceChapterSink {
@@ -1597,10 +2010,10 @@ class VoicePlaybackIntentExecutorTest {
             calls += "openLink:$index"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryCurrent(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryNext(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryCurrent(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryNext(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeBookmarkSink : VoiceBookmarkSink {
@@ -1625,9 +2038,9 @@ class VoicePlaybackIntentExecutorTest {
             calls += "deleteAll"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryNearby(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryNearby(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeCloudRouteSink : VoiceCloudRouteSink {
@@ -1673,10 +2086,6 @@ class VoicePlaybackIntentExecutorTest {
         /** Invoked when the production release path forgets a request, so a case can observe it. */
         var onForget: ((String) -> Unit)? = null
 
-        override fun onRetentionReleased(consumer: (logicalRequestId: String) -> Unit) {
-            // Retained for symmetry with the production interface; the fake has no store to release.
-        }
-
         override fun forgetRetained(logicalRequestId: String) {
             // ACTUALLY FORGET, not just report: a fake that only notified left the entry in its store,
             // so a retry the production release had retired still resolved here -- the fake would have
@@ -1705,7 +2114,6 @@ class VoicePlaybackIntentExecutorTest {
 
         override suspend fun prepareTurn(
             request: String,
-            tier: VoiceIntent.CloudTier,
             context: PlaybackContext,
             isLiveGraceTurn: Boolean,
             capturedOrigin: Long?,
@@ -1715,6 +2123,8 @@ class VoicePlaybackIntentExecutorTest {
             isRetry: Boolean,
             sourceLanguage: String?,
             snapshotCaptured: Boolean,
+            speechStartedAtMs: Long?,
+            captureId: java.util.UUID?,
         ): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn? {
             onPrepareSeam?.invoke()
             // RETIRE AT THE SEAM, once, on the retry: a retirement landing after the executor's guards
@@ -1785,18 +2195,19 @@ class VoicePlaybackIntentExecutorTest {
             )
         }
 
-        override suspend fun routeToCloud(
+        override suspend fun routeToCloudWithHint(
             request: String,
-            tier: VoiceIntent.CloudTier,
             context: PlaybackContext,
+            hint: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteHint,
             isLiveGraceTurn: Boolean,
             capturedOrigin: Long?,
             isWakeOriginated: Boolean,
             admitted: String?,
             snapshotCaptured: Boolean,
+            speechStartedAtMs: Long?,
         ): CloudTurnResult {
             snapshotCapturedFlags += snapshotCaptured
-            calls += "routeToCloud:$request:${tier.name}"
+            calls += "routeToCloudWithHint:$request"
             graceFlags += isLiveGraceTurn
             capturedOrigins += capturedOrigin
             wakeOrigins += isWakeOriginated
@@ -1804,6 +2215,53 @@ class VoicePlaybackIntentExecutorTest {
                 feedback = VoiceResponse.Silent,
                 action = actionOutcome,
             )
+        }
+
+        override suspend fun routeToCloud(
+            request: String,
+            context: PlaybackContext,
+            isLiveGraceTurn: Boolean,
+            capturedOrigin: Long?,
+            isWakeOriginated: Boolean,
+            admitted: String?,
+            snapshotCaptured: Boolean,
+            speechStartedAtMs: Long?,
+        ): CloudTurnResult {
+            calls += "routeToCloud:$request"
+            graceFlags += isLiveGraceTurn
+            capturedOrigins += capturedOrigin
+            wakeOrigins += isWakeOriginated
+            return CloudTurnResult(
+                feedback = VoiceResponse.Silent,
+                action = actionOutcome,
+            )
+        }
+    }
+
+    private class RealCloudRouteSink(private val playback: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackManagerPlaybackSink) : ObservingCloudRouteTestAdapter() {
+        val calls = mutableListOf<String>()
+
+        /** The executor's auxiliary channel, handed down through the dispatch path. */
+        var onHold: ((VoiceActionOutcome) -> Unit)? = null
+
+        override suspend fun dispatchPreparedReporting(
+            prepared: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn,
+            isRetry: Boolean,
+            onHold: ((VoiceActionOutcome) -> Unit)?,
+        ): CloudTurnResult {
+            this.onHold = onHold
+            return super.dispatchPreparedReporting(prepared, isRetry, onHold)
+        }
+
+        override suspend fun reportRoute(
+            request: String,
+            context: PlaybackContext,
+        ): VoiceResponse {
+            calls += "routeToCloud"
+            // The SAME decision production makes: pause on the turn's own behalf, reporting the
+            // hold's auxiliary fact through the executor's per-call channel.
+            playback.pauseAsHold(onHold)
+            return VoiceResponse.Silent
         }
     }
 
@@ -1853,53 +2311,52 @@ class VoicePlaybackIntentExecutorTest {
         }
         override fun queryContents(): VoiceResponse.Spoken {
             calls += "queryContents"
-            return VoiceResponse.Spoken("queue query")
+            return VoiceResponse.Spoken("queue query", "en")
         }
         override fun queryNext(): VoiceResponse.Spoken {
             calls += "queryNext"
-            return VoiceResponse.Spoken("queue next")
+            return VoiceResponse.Spoken("queue next", "en")
         }
         override fun queryLength(): VoiceResponse.Spoken {
             calls += "queryLength"
-            return VoiceResponse.Spoken("queue length")
+            return VoiceResponse.Spoken("queue length", "en")
         }
         override suspend fun queryIsQueued(episode: String): VoiceResponse.Spoken {
             calls += "queryIsQueued:$episode"
-            return VoiceResponse.Spoken("queue check")
+            return VoiceResponse.Spoken("queue check", "en")
         }
     }
 
     private class FakePlaybackQuerySink : VoicePlaybackQuerySink {
-        override fun whatsPlaying(): VoiceResponse.Spoken = VoiceResponse.Spoken("whats playing")
-        override fun position(): VoiceResponse.Spoken = VoiceResponse.Spoken("position")
-        override fun timeRemaining(): VoiceResponse.Spoken = VoiceResponse.Spoken("time remaining")
-        override fun currentPodcast(): VoiceResponse.Spoken = VoiceResponse.Spoken("podcast")
-        override fun episodeDuration(): VoiceResponse.Spoken = VoiceResponse.Spoken("duration")
-        override fun publishDate(): VoiceResponse.Spoken = VoiceResponse.Spoken("date")
-        override fun episodeDescription(): VoiceResponse.Spoken = VoiceResponse.Spoken("description")
-        override fun downloadStatus(): VoiceResponse.Spoken = VoiceResponse.Spoken("status")
-        override fun episodeTitle(): VoiceResponse.Spoken = VoiceResponse.Spoken("title")
+        override fun whatsPlaying(): VoiceResponse.Spoken = VoiceResponse.Spoken("whats playing", "en")
+        override fun position(): VoiceResponse.Spoken = VoiceResponse.Spoken("position", "en")
+        override fun timeRemaining(): VoiceResponse.Spoken = VoiceResponse.Spoken("time remaining", "en")
+        override fun currentPodcast(): VoiceResponse.Spoken = VoiceResponse.Spoken("podcast", "en")
+        override fun episodeDuration(): VoiceResponse.Spoken = VoiceResponse.Spoken("duration", "en")
+        override fun publishDate(): VoiceResponse.Spoken = VoiceResponse.Spoken("date", "en")
+        override fun episodeDescription(): VoiceResponse.Spoken = VoiceResponse.Spoken("description", "en")
+        override fun downloadStatus(): VoiceResponse.Spoken = VoiceResponse.Spoken("status", "en")
+        override fun episodeTitle(): VoiceResponse.Spoken = VoiceResponse.Spoken("title", "en")
     }
 
     private class FakeStatsQuerySink : VoiceStatsQuerySink {
-        override fun listeningTime(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("time")
-        override fun topPodcasts(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("top")
-        override fun episodesFinished(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("finished")
-        override fun listeningStreak(): VoiceResponse.Spoken = VoiceResponse.Spoken("streak")
-        override fun subscriptionCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("subs")
-        override fun unplayedTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("unplayed")
-        override fun downloadStats(): VoiceResponse.Spoken = VoiceResponse.Spoken("downloads")
-        override fun queueTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("queue")
-        override fun newEpisodes(timeframe: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("new")
-        override fun timeSinceLastListen(): VoiceResponse.Spoken = VoiceResponse.Spoken("last")
+        override fun listeningTime(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("time", "en")
+        override fun topPodcasts(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("top", "en")
+        override fun episodesFinished(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("finished", "en")
+        override fun listeningStreak(): VoiceResponse.Spoken = VoiceResponse.Spoken("streak", "en")
+        override fun subscriptionCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("subs", "en")
+        override fun unplayedTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("unplayed", "en")
+        override fun downloadStats(): VoiceResponse.Spoken = VoiceResponse.Spoken("downloads", "en")
+        override fun newEpisodes(timeframe: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("new", "en")
+        override fun timeSinceLastListen(): VoiceResponse.Spoken = VoiceResponse.Spoken("last", "en")
     }
 
     @Test
     fun `an Unknown cloud outcome does not reset inactivity at the recognizing site`() = runTest {
-        // @reviewer's finding: the EXECUTOR recognized unconditionally, BEFORE any caller could check --
+        // finding: the executor recognized unconditionally, before any caller could check --
         // so a guard added downstream was defeated by this very call. The guard belongs where the act is.
         val sinks = FakeSinks()
-        sinks.cloudRoute.actionOutcome = CloudRouteActionOutcome.Unknown
+        sinks.fakeCloudRoute.actionOutcome = CloudRouteActionOutcome.Unknown
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
         val executor = sinks.executor(signal)
 
@@ -1910,7 +2367,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -1922,7 +2378,7 @@ class VoicePlaybackIntentExecutorTest {
     fun `a Confirmed cloud outcome resets inactivity`() = runTest {
         // THE CONTROL, so the case is decided by the OUTCOME rather than by recognition never happening.
         val sinks = FakeSinks()
-        sinks.cloudRoute.actionOutcome = CloudRouteActionOutcome.Confirmed
+        sinks.fakeCloudRoute.actionOutcome = CloudRouteActionOutcome.Confirmed
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
         val executor = sinks.executor(signal)
 
@@ -1933,11 +2389,96 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
 
         org.junit.Assert.assertNotSame("a confirmed action resets inactivity", timerBefore, signal.timerJobForTest())
+    }
+
+    @Test
+    fun `a local action marks the live turn's timing table when the id is supplied`() = runTest {
+        // The executor stamps the mark with the RECORD's own clock; the test pins that clock so
+        // the stage's lag against the acoustic-end baseline is an exact quantity, not a mock
+        // artifact. The executor must never read a second clock of its own.
+        val savedClock = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos = { 1_250_000_000L }
+        val admittedId = "local-timing-id"
+        val record = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord(admittedId)
+        record.mark(au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.AcousticEnd, 1_000_000_000L)
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.registerFor(admittedId, record)
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        try {
+            executor.execute(VoiceIntent.Playback.Pause, timingRequestId = admittedId)
+        } finally {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.unregister(admittedId)
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos = savedClock
+        }
+        assertEquals(
+            "the mark is the record clock's instant, against the acoustic-end baseline",
+            250L,
+            record.stageMs(au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.LocalActionExecuted),
+        )
+        assertEquals(listOf("pause"), sinks.fakePlayback.calls)
+    }
+
+    @Test
+    fun `the local action stage is marked after the action runs, not at entry`() = runTest {
+        // THE FIRST OBSERVATION WINS: a stage marked at entry would freeze the instant
+        // BEFORE the action ran and the post-action mark would be silently dropped, so the table
+        // would understate every local turn. The fake sink ADVANCES the record clock while it
+        // runs, so only a post-action mark can carry the advanced instant.
+        val clock = longArrayOf(1_000_000_000L)
+        val savedClock = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos = { clock[0] }
+        val admittedId = "local-order-id"
+        val record = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord(admittedId)
+        record.mark(au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.AcousticEnd, clock[0])
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.registerFor(admittedId, record)
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        sinks.fakePlayback.onCall = { clock[0] += 5_000_000L }
+        try {
+            executor.execute(VoiceIntent.Playback.Pause, timingRequestId = admittedId)
+        } finally {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.unregister(admittedId)
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos = savedClock
+        }
+        assertEquals(
+            "only a mark taken after the action can see the clock the action advanced",
+            5L,
+            record.stageMs(au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.LocalActionExecuted),
+        )
+    }
+
+    @Test
+    fun `a local action with no timing id leaves the table untouched`() = runTest {
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        // No record registered under any id the executor could reach; the executor itself must
+        // not throw or mint one.
+        val response = executor.execute(VoiceIntent.Playback.Pause)
+        assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
+        assertEquals(listOf("pause"), sinks.fakePlayback.calls)
+    }
+
+    @Test
+    fun `a cloud turn's execution does not mark the local action stage`() = runTest {
+        val admittedId = "cloud-timing-id"
+        val record = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord(admittedId)
+        record.mark(au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.AcousticEnd, 1_000L)
+        au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.registerFor(admittedId, record)
+        val sinks = FakeSinks()
+        val executor = sinks.executor()
+        try {
+            executor.execute(VoiceIntent.CloudRoute(request = "q", logicalRequestId = admittedId), timingRequestId = admittedId)
+        } finally {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.unregister(admittedId)
+        }
+        assertNull(
+            "a cloud action's timing belongs to the sink, not the executor",
+            record.stageMs(au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.LocalActionExecuted),
+        )
     }
 }

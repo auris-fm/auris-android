@@ -67,6 +67,12 @@ internal object OboeNative {
      */
     external fun nativeCaptureClock(): LongArray
 
+    /** See [NativeVadProcessor.getInInProgressOrigin]; zeros when absent. */
+    external fun nativeGetInProgressOrigin(generation: Long, out: LongArray)
+
+    /** See [NativeVadProcessor.getInInProgressRange]; 0 when inactive, stale or out of range. */
+    external fun nativeGetInProgressRange(generation: Long, fromSample: Int, out: ShortArray): Int
+
     /**
      * Whether libonnxruntime.so is already loaded in this process. Lets a test assert that capture
      * succeeds without wake/embedding/transcriber setup having run first.
@@ -78,14 +84,27 @@ internal object OboeNative {
 
     /**
      * Aggregate detector diagnosis, or null when diagnostics are off. Order matches the native
-     * contract: rms x1000, score x1000, speechFrames, silentFrames, drainRemaining, then gatePassed,
+     * contract: rms x1000, score x1000, speechFrames, silentFrames, then gatePassed,
      * isSpeech and speechActive as 0/1. Aggregates only; no audio crosses this boundary.
      */
     external fun nativeGetVadDiagnostics(): LongArray
     external fun nativeSetVadDiagnosticsEnabled(enabled: Boolean)
-    external fun nativeWaitForVadEvent(timeoutMs: Int): Int
+    external fun nativeWaitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int
     external fun nativeGetSpeechPcm(buffer: ShortArray): Int
+
+    /** Ranged copy-out: fills [out] from native speech at offset [fromSample]; returns written. */
+    external fun nativeGetSpeechPcmRange(out: ShortArray, fromSample: Int): Int
     external fun nativeGetSpeechPcmSize(): Int
+
+    /**
+     * ONE call returns the coherent in-progress snapshot: PCM copied into [buffer], and
+     * [header] = [generation, onsetSample, sizeSamples]. Returns how many samples were copied;
+     * 0 when no utterance is in progress.
+     */
+    external fun nativeGetInProgressSnapshot(buffer: ShortArray, header: LongArray): Int
+
+    /** The in-progress utterance length at which the cutoff event (4) fires once, in samples. 0 disables. */
+    external fun nativeSetEarlyWakeCutoff(samples: Int)
     external fun nativeGetSpeechOnsetSample(): Int
     external fun nativeGetSpeechEndSample(): Int
 
@@ -116,18 +135,57 @@ interface CaptureHardware {
 
     fun isCapturing(): Boolean
 
-    fun waitForVadEvent(timeoutMs: Int): Int
+    fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int
 
     fun getSpeechPcm(buffer: ShortArray): Int
+
+    /**
+     * Copies speech samples starting at native offset [fromSample] into [out] (exact reserved
+     * size). Returns the number of samples written; allocates NOTHING on the native side beyond
+     * the direct GetShortArrayElements copy into [out].
+     */
+    fun getSpeechPcmRange(out: ShortArray, fromSample: Int): Int
 
     fun getSpeechPcmSize(): Int
 
     fun getSpeechOnsetSample(): Int
 
+    /** See [OboeNative.nativeGetInProgressSnapshot]: one locked call for generation, onset, size and PCM. */
+    fun getInProgressSnapshot(buffer: ShortArray, header: LongArray): Int
+
+    /** See [OboeNative.nativeSetEarlyWakeCutoff]. */
+    fun setEarlyWakeCutoff(samples: Int)
+
     fun getSpeechEndSample(): Int
 
     /** See [OboeNative.nativeGetSpeechEndStreamPosition]. */
     fun getSpeechEndStreamPosition(): Long
+
+    /** See [OboeNative.nativeGetFramesConsumed]. */
+    fun getFramesConsumed(): Long
+
+    /**
+     * The latest capture-clock observation (`getTimestamp`): `[framePosition, timestampNs,
+     * sampleRate, observable]`, or null when the stream reports none. Read on demand so any
+     * consumer can place a stream position on the monotonic clock.
+     */
+    fun getCaptureClock(): LongArray? = null
+
+    /**
+     * The ABSOLUTE stream frame of the ACTIVE utterance's retained-buffer sample 0 (pre-roll
+     * included) for [utteranceGeneration], as `[generation, originFrame]`, or null when inactive,
+     * stale, or the capture accounting is not continuous. Null stays null: an absent origin must
+     * never become stream start.
+     */
+    fun getInProgressOrigin(utteranceGeneration: Long): LongArray? = null
+
+    /**
+     * A cursor read of the ACTIVE utterance's retained PCM from [fromSample] into [out], valid
+     * only for [utteranceGeneration]. Returns the number of samples copied; 0 when inactive,
+     * stale, or out of range. The caller decides what it has processed, so no fixed prefix can
+     * freeze under a long utterance.
+     */
+    fun getInProgressRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int = 0
 }
 
 /** The production [CaptureHardware], delegating to the JNI bridge. */
@@ -139,12 +197,23 @@ class OboeCaptureHardware : CaptureHardware {
     override fun startInputStream(): Boolean = OboeNative.nativeStartInputStream()
     override fun closeInputCapture() = OboeNative.nativeCloseInputCapture()
     override fun isCapturing(): Boolean = OboeNative.nativeIsCapturing()
-    override fun waitForVadEvent(timeoutMs: Int): Int = OboeNative.nativeWaitForVadEvent(timeoutMs)
+    override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int = OboeNative.nativeWaitForVadEvent(timeoutMs, generationOut, raisedAtMsOut)
     override fun getSpeechPcm(buffer: ShortArray): Int = OboeNative.nativeGetSpeechPcm(buffer)
+    override fun getSpeechPcmRange(out: ShortArray, fromSample: Int): Int = OboeNative.nativeGetSpeechPcmRange(out, fromSample)
     override fun getSpeechPcmSize(): Int = OboeNative.nativeGetSpeechPcmSize()
     override fun getSpeechOnsetSample(): Int = OboeNative.nativeGetSpeechOnsetSample()
+    override fun getInProgressSnapshot(buffer: ShortArray, header: LongArray): Int = OboeNative.nativeGetInProgressSnapshot(buffer, header)
+    override fun setEarlyWakeCutoff(samples: Int) = OboeNative.nativeSetEarlyWakeCutoff(samples)
     override fun getSpeechEndSample(): Int = OboeNative.nativeGetSpeechEndSample()
     override fun getSpeechEndStreamPosition(): Long = OboeNative.nativeGetSpeechEndStreamPosition()
+    override fun getFramesConsumed(): Long = OboeNative.nativeGetFramesConsumed()
+    override fun getCaptureClock(): LongArray? = OboeNative.nativeCaptureClock()
+    override fun getInProgressRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int = OboeNative.nativeGetInProgressRange(utteranceGeneration, fromSample, out)
+    override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? {
+        val out = LongArray(2)
+        OboeNative.nativeGetInProgressOrigin(utteranceGeneration, out)
+        return out.takeIf { it[1] > 0L }
+    }
 }
 
 /** Configuration constants shared between Kotlin capture loop and native code. */
@@ -152,6 +221,23 @@ internal object OboeConfig {
     const val SAMPLE_RATE_HZ = 16_000
     const val CHANNELS = 1
     const val FRAMES_PER_POLL = 1024 // 64ms at 16kHz
+
+    /**
+     * How often the liveness check reads the consumed-frame counter while no event arrives. This is
+     * also the window each read covers, so the accumulated stall is a whole number of these windows.
+     */
+    const val LIVENESS_POLL_MS = 500L
+
+    /**
+     * How long capture may run without the native VAD consuming a single frame before the stream is
+     * treated as dead: five polling windows, so the check fires on the fifth consecutive read that
+     * saw no progress. The VAD consumes audio in [FRAMES_PER_POLL]-frame chunks (one 64 ms chunk at
+     * 16 kHz), so a single polling window holds about eight of them, not one; the liveness read
+     * samples the consumed-frame counter once per window whatever the chunk cadence. A stream that
+     * delivers nothing for this long is not merely quiet, it is not delivering at all — silence
+     * still reaches the VAD, only a dead or disconnected stream does not.
+     */
+    const val STARVED_AFTER_MS = LIVENESS_POLL_MS * 5
 }
 
 /**
@@ -193,7 +279,12 @@ internal class OboeCaptureEngine(
      * microphone is selected, so capture must never begin here. Returns false when no confirmed
      * stream is active or the VAD pipeline could not start.
      */
-    fun attachCapture(): Boolean = hardware.startCaptureAndVad(OboeConfig.SAMPLE_RATE_HZ, OboeConfig.CHANNELS, assetManager)
+    fun attachCapture(): Boolean {
+        // Configure the native cutoff so the VAD publishes the early-wake event at the same length
+        // the wake scorer would need: one constant, one side of the boundary.
+        hardware.setEarlyWakeCutoff(au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.EarlyWakeScore.CUTOFF_SAMPLES)
+        return hardware.startCaptureAndVad(OboeConfig.SAMPLE_RATE_HZ, OboeConfig.CHANNELS, assetManager)
+    }
 
     /**
      * Consumes VAD events from an attached capture; [attachCapture] must have returned true
@@ -202,9 +293,31 @@ internal class OboeCaptureEngine(
      */
     fun captureEvents(): Flow<VoiceSegmenterResult> = flow {
         try {
+            // Liveness: a stream can stay "running" while delivering nothing at all — an AirPods mic
+            // route that closed, an AAudio disconnect the platform did not report. Silence still
+            // reaches the VAD (it consumes a frame every 64 ms whatever the input), so a consumed
+            // count that does not move while events keep timing out means the stream is starved, not
+            // quiet. Its end is surfaced as the same termination a stopped stream produces, so the
+            // service's existing restart path is what reacts; nothing new is started here.
+            var framesAtLastLivenessCheck = hardware.getFramesConsumed()
+            var msSinceFramesMoved = 0L
             while (currentCoroutineContext().isActive && !disposed) {
-                when (val event = hardware.waitForVadEvent(500)) {
-                    1 -> emit(VoiceSegmenterResult.SpeechStarted)
+                // Every event carries the generation of the utterance it belongs to, read by the
+                // native pop under the same lock that installed its payload.
+                val generationOut = LongArray(1)
+                val raisedAtMsOut = LongArray(1)
+                when (val event = hardware.waitForVadEvent(OboeConfig.LIVENESS_POLL_MS.toInt(), generationOut, raisedAtMsOut)) {
+                    1 -> emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = raisedAtMsOut[0]))
+
+                    // The early-wake cutoff: the in-progress utterance passed the wake window's
+                    // length, so the engine can score the wake word while the user is still speaking.
+                    // The generation travels with the event: a cutoff for a finished utterance is
+                    // dropped by the engine, not scored against the utterance now in progress.
+                    4 -> emit(VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = generationOut[0]))
+
+                    // The first silent frame after speech: where an early connection opens, outside
+                    // the grace window.
+                    3 -> emit(VoiceSegmenterResult.TrailingSilenceBegan)
 
                     2 -> {
                         val totalSamples = hardware.getSpeechPcmSize()
@@ -232,13 +345,13 @@ internal class OboeCaptureEngine(
                                 }
                                 // The segment's own instant on the capture clock, read HERE rather
                                 // than where the frames are judged: this is the moment the stream
-                                // reports the segment as complete, and the drain loop is the thread
+                                // reports the segment as complete, and the delivery loop is the thread
                                 // the platform documents as safe for the timestamp call. Reading it
                                 // later would fold in the queueing between the two points and place
                                 // the segment at a time it was already delivered, not captured.
                                 val clock = OboeNative.nativeCaptureClock()
                                 // The segment's end as the VAD accounted it when it finalized the
-                                // segment: absolute consumed-stream samples, immune to the drain
+                                // segment: absolute consumed-stream samples, immune to the delivery
                                 // delay between that moment and this timestamp read. This is the
                                 // anchor the onset time is derived from; the clock only supplies
                                 // the instant it is converted against.
@@ -254,13 +367,37 @@ internal class OboeCaptureEngine(
                                         speechEndSample = speechEndSample,
                                         captureClock = clock,
                                         segmentEndStreamPosition = segmentEnd,
+                                        // The end event's own generation: native installed THIS
+                                        // event's completed snapshot at the pop, so the PCM,
+                                        // onset, end and accounting fields all belong to it.
+                                        utteranceGeneration = generationOut[0],
                                     ),
                                 )
                             }
                         }
                     }
 
-                    0 -> { /* timeout */ }
+                    // Nothing to report: the VAD saw no event in this window. Check liveness on the
+                    // same cadence, since a starved stream produces no event at all and would
+                    // otherwise wait here forever while the app believes it is listening.
+                    0 -> {
+                        val consumed = hardware.getFramesConsumed()
+                        if (consumed > framesAtLastLivenessCheck) {
+                            framesAtLastLivenessCheck = consumed
+                            msSinceFramesMoved = 0
+                        } else {
+                            msSinceFramesMoved += OboeConfig.LIVENESS_POLL_MS
+                            if (msSinceFramesMoved >= OboeConfig.STARVED_AFTER_MS) {
+                                Timber.e(
+                                    "[VoiceCapture] mic_stream_starved: no frames consumed for %d ms; ending capture",
+                                    msSinceFramesMoved,
+                                )
+                                // End the collection the same way a stopped stream does; the
+                                // service's restart budget and recovery path decide what happens.
+                                break
+                            }
+                        }
+                    }
 
                     // An ordinary end: the stream was stopped.
                     -1 -> break

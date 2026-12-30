@@ -55,6 +55,18 @@ class DeepLinkFactoryTest {
     }
 
     @Test
+    fun changeBookmarkTitleFromEpisode() {
+        val intent = Intent()
+            .setAction("INTENT_OPEN_APP_CHANGE_BOOKMARK_TITLE")
+            .putExtra("bookmark_uuid", "bookmark-id")
+            .putExtra("bookmark_from_episode", true)
+
+        val deepLink = factory.create(intent)
+
+        assertEquals(ChangeBookmarkTitleDeepLink("bookmark-id", fromEpisode = true), deepLink)
+    }
+
+    @Test
     fun changeBookmarkTitleWithoutBookmarkUuid() {
         val intent = Intent()
             .setAction("INTENT_OPEN_APP_CHANGE_BOOKMARK_TITLE")
@@ -1126,6 +1138,39 @@ class DeepLinkFactoryTest {
     }
 
     @Test
+    fun pairDevice() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("https://pocketcasts.com/pair?user_code=ABCD12"))
+
+        val deepLink = factory.create(intent)
+
+        assertEquals(PairDeviceDeepLink(userCode = "ABCD12"), deepLink)
+    }
+
+    @Test
+    fun pairDeviceStagingHost() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("https://pocketcasts.net/pair?user_code=ABCD12"))
+
+        val deepLink = factory.create(intent)
+
+        assertEquals(PairDeviceDeepLink(userCode = "ABCD12"), deepLink)
+    }
+
+    @Test
+    fun pairDeviceWithoutUserCodeIsNotPairing() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("https://pocketcasts.com/pair"))
+
+        val deepLink = factory.create(intent)
+
+        assertNull(deepLink)
+    }
+
+    @Test
     fun referralDeepLink() {
         val intent = Intent()
             .setAction(ACTION_VIEW)
@@ -1156,6 +1201,50 @@ class DeepLinkFactoryTest {
         val deepLink = factory.create(intent)
 
         assertEquals(SmartFoldersDeepLink, deepLink)
+    }
+
+    @Test
+    fun showPlayback() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("pktc://profile/playback"))
+
+        val deepLink = factory.create(intent)
+
+        assertEquals(ShowPlaybackDeepLink, deepLink)
+    }
+
+    @Test
+    fun showPlaybackWebLink() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("https://pocketcasts.com/playback"))
+
+        val deepLink = factory.create(intent)
+
+        assertEquals(ShowPlaybackDeepLink, deepLink)
+    }
+
+    @Test
+    fun showPlaybackStagingWebLink() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("https://pocketcasts.net/playback"))
+
+        val deepLink = factory.create(intent)
+
+        assertEquals(ShowPlaybackDeepLink, deepLink)
+    }
+
+    @Test
+    fun showPlaybackWithOtherPath() {
+        val intent = Intent()
+            .setAction(ACTION_VIEW)
+            .setData(Uri.parse("pktc://profile/other"))
+
+        val deepLink = factory.create(intent)
+
+        assertNull(deepLink)
     }
 
     @Test

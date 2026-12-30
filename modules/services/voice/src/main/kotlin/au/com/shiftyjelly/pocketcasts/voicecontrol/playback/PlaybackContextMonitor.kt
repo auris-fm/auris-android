@@ -38,6 +38,20 @@ class PlaybackContextMonitor @javax.inject.Inject constructor(
         .stateIn(scope, SharingStarted.Eagerly, PlaybackContext.Inactive)
 
     /**
+     * True when the host app (Auris) is actively playing audio. Used by
+     * [OtherAppPlayingCondition], together with a short time-bounded recency window,
+     * to distinguish the host's own audio from another app's during a play/pause/route
+     * transition (see voice-control-core).
+     *
+     * DECLARED BEFORE THE INIT BLOCK: the init watcher reads this on a Dispatchers.Default
+     * worker that can interleave with construction, so a declaration after init would race
+     * the property's own initializer and NPE on a null read (seen on the CI fork).
+     */
+    val isHostAudioActive: StateFlow<Boolean> = context.map {
+        it is PlaybackContext.Active && it.isPlaying
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    /**
      * How many play/pause/stop commands the playback layer has seen, including
      * this app's own. Read synchronously rather than through a flow: a caller
      * compares it before and after its own command, and a `stateIn` value can
@@ -47,6 +61,19 @@ class PlaybackContextMonitor @javax.inject.Inject constructor(
 
     /** The current episode's duration in seconds, for resolving a negative absolute position. */
     fun episodeDurationSeconds(): Int = playbackManager.getCurrentEpisode()?.duration?.toInt() ?: 0
+
+    /**
+     * Where the player actually is, in milliseconds, for a correction that must measure at the live
+     * playhead rather than at the position it asked for. Null when no episode is loaded: the caller
+     * skips that poll rather than measuring at a position playback has already left.
+     */
+    suspend fun currentPlaybackPositionMs(): Int? {
+        val episode = playbackManager.getCurrentEpisode() ?: return null
+        return playbackManager.getCurrentTimeMs(episode).takeIf { it >= 0 }
+    }
+
+    /** Emits on every user-initiated seek or skip, so pending corrections can stand down. */
+    val userSeeks: kotlinx.coroutines.flow.Flow<Unit> get() = playbackManager.userSeeks
 
     /**
      * True when a privacy event closed the window. Read by the cloud turn so it does not restore a
@@ -107,16 +134,6 @@ class PlaybackContextMonitor @javax.inject.Inject constructor(
         // own pause reaches the player through the same VOICE_COMMANDS tag, and a voice-path skip or
         // next-episode carries it too, so the tag says nothing about whose stop this was.
         !causedByVoiceHold
-
-    /**
-     * True when the host app (Pocket Casts) is actively playing audio. Used by
-     * [OtherAppPlayingCondition], together with a short time-bounded recency window,
-     * to distinguish the host's own audio from another app's during a play/pause/route
-     * transition (see voice-control-core).
-     */
-    val isHostAudioActive: StateFlow<Boolean> = context.map {
-        it is PlaybackContext.Active && it.isPlaying
-    }.stateIn(scope, SharingStarted.Eagerly, false)
 
     private fun toPlaybackContext(playbackState: PlaybackState): PlaybackContext {
         val currentEpisodeUuid = playbackState.episodeUuid

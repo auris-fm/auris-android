@@ -38,8 +38,6 @@ class RouteAcquisitionTest {
         var streamStartResult = true
         var closeCalls = 0
         val deviceTypes = mutableMapOf<Int, Int>()
-        var currentAudioMode = AudioManager.MODE_IN_COMMUNICATION
-        val modeSets = mutableListOf<Int>()
 
         /** Ordered record of routing / mode calls, so ordering can be asserted. */
         val events = mutableListOf<String>()
@@ -75,13 +73,7 @@ class RouteAcquisitionTest {
 
         override fun deviceType(deviceId: Int): Int? = deviceTypes[deviceId]
 
-        override fun audioMode(): Int = currentAudioMode
-
-        override fun setAudioMode(mode: Int) {
-            currentAudioMode = mode
-            modeSets += mode
-            events += "mode=$mode"
-        }
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream(): Int {
             openCalls++
@@ -93,7 +85,9 @@ class RouteAcquisitionTest {
             return streamStartResult
         }
 
-        override fun closeInputStream() {
+        override fun openStreamGeneration(): Long? = null
+
+        override fun closeInputStream(generation: Long?) {
             closeCalls++
         }
     }
@@ -137,11 +131,10 @@ class RouteAcquisitionTest {
     }
 
     @Test
-    fun `classic acquisition sets the normal audio mode before SCO and restores it on release`() = runTest {
-        // HFP establishment needs the normal audio mode on some devices; this is the mode
-        // handling that used to live in awaitBluetoothSco, scoped here to acquisition.
+    fun `acquisition and release never write the audio mode`() = runTest {
+        // The NotOnCall gate reads call state from the audio mode, so route acquisition must
+        // leave it alone entirely — whether a call, a ring, or nothing is active.
         val platform = FakePlatform().apply {
-            currentAudioMode = AudioManager.MODE_IN_COMMUNICATION
             scoOn = true
             openedDeviceId = 32
             deviceTypes[32] = AudioDeviceInfo.TYPE_BLUETOOTH_SCO
@@ -154,19 +147,11 @@ class RouteAcquisitionTest {
         )
 
         assertEquals(AcquisitionResult.Acquired(32), result)
-        // The normal mode must be set before startBluetoothSco(), not after it.
-        assertEquals(
-            listOf("mode=" + AudioManager.MODE_NORMAL, "startSco"),
-            platform.events.take(2),
-        )
+        assertFalse(platform.events.any { it.startsWith("mode=") })
 
         acquisition.release()
 
-        assertEquals(
-            "the previous mode must be restored on release",
-            AudioManager.MODE_IN_COMMUNICATION,
-            platform.currentAudioMode,
-        )
+        assertFalse(platform.events.any { it.startsWith("mode=") })
     }
 
     // ── BLE (LE Audio) ──────────────────────────────────────────────────
@@ -196,6 +181,48 @@ class RouteAcquisitionTest {
 
         assertEquals(AcquisitionResult.Acquired(42), result)
         assertEquals(1, platform.startCalls)
+    }
+
+    // ── A refused open owns nothing to close ────────────────────────────
+
+    @Test
+    fun `a refused open leaves nothing to close`() = runTest {
+        // The platform could not open a stream at all: no device, so no stream exists. Closing one
+        // would reach a capture this attempt never opened — possibly the engine's live one.
+        val platform = FakePlatform().apply {
+            scoOn = true
+            openedDeviceId = -1
+        }
+
+        val result = acquisition(platform).acquire(
+            BluetoothCandidate(deviceId = 41, transport = BluetoothTransport.ClassicSco),
+            gateAllows = { true },
+        )
+
+        assertEquals(AcquisitionResult.Failed(RouteAcquisition.REASON_FAILED), result)
+        assertEquals("nothing was opened, so nothing may be closed", 0, platform.closeCalls)
+        assertEquals(0, platform.startCalls)
+    }
+
+    @Test
+    fun `a stream opened on the wrong device is still closed exactly once`() = runTest {
+        // The other refusal: the open SUCCEEDED and returned a real device, but it is the built-in
+        // microphone. That stream exists and this attempt owns it, so release must close it — the
+        // refused-open fix must not turn this case into a leak.
+        val platform = FakePlatform().apply {
+            scoOn = true
+            openedDeviceId = 7
+            deviceTypes[7] = AudioDeviceInfo.TYPE_BUILTIN_MIC
+        }
+
+        val result = acquisition(platform).acquire(
+            BluetoothCandidate(deviceId = 7, transport = BluetoothTransport.ClassicSco),
+            gateAllows = { true },
+        )
+
+        assertEquals(AcquisitionResult.Failed(RouteAcquisition.REASON_FAILED), result)
+        assertEquals("a real stream on the wrong device must be closed once", 1, platform.closeCalls)
+        assertEquals(0, platform.startCalls)
     }
 
     // ── Stream confirmation is the final authority ──────────────────────
@@ -591,5 +618,17 @@ class RouteAcquisitionTest {
         // confirmCaptureStream already closed the stream; a following release must be a no-op.
         acquisition.release()
         assertEquals(1, platform.closeCalls)
+    }
+
+    @Test
+    fun `a USB headset mic confirms acquisition`() {
+        assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = true))
+        assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = false))
+    }
+
+    @Test
+    fun `a USB adapter input confirms only with a USB output`() {
+        assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = true))
+        assertFalse("a standalone USB microphone does not confirm", RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = false))
     }
 }

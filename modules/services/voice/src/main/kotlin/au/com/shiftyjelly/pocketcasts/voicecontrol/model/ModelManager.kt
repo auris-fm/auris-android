@@ -33,6 +33,14 @@ internal data class LfmRelease(
     val quant: String?,
     val routerInputFormat: RouterInputFormat,
     val requiredAssets: List<LfmAsset>,
+    /**
+     * The sha256 of the slot_extraction.json fixture the release was evaluated against
+     * (latest.json field `slot_extraction_fixture_sha256`). Optional: releases predating
+     * the extract-from-transcript freeze omit it. Parsed and carried for a comparison the
+     * release manifest does not currently drive: `SlotExtractionParityTest` pins the
+     * bundled fixture's own sha instead.
+     */
+    val slotExtractionFixtureSha256: String? = null,
 )
 
 internal fun parseLfmManifest(json: String): LfmRelease {
@@ -40,6 +48,11 @@ internal fun parseLfmManifest(json: String): LfmRelease {
     val version = manifest.getString("version")
     val quant = if (manifest.has("quant") && !manifest.isNull("quant")) {
         manifest.getString("quant").takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
+    val fixtureSha = if (manifest.has("slot_extraction_fixture_sha256") && !manifest.isNull("slot_extraction_fixture_sha256")) {
+        manifest.getString("slot_extraction_fixture_sha256").takeIf { it.isNotBlank() }
     } else {
         null
     }
@@ -71,6 +84,7 @@ internal fun parseLfmManifest(json: String): LfmRelease {
         quant = quant,
         routerInputFormat = routerInputFormat,
         requiredAssets = requiredAssets,
+        slotExtractionFixtureSha256 = fixtureSha,
     )
 }
 
@@ -80,25 +94,14 @@ class ModelManager @Inject constructor(
 ) {
     private val downloadMutex = Mutex()
     companion object {
-        // Use hf-mirror.com for faster/reliable downloads from HuggingFace
-        private const val HF_MIRROR = "https://hf-mirror.com"
-
-        // multilingual-e5-small ONNX (INT8 quantized, ~118 MB)
-        private const val EMBEDDING_MODEL_PATH =
-            "/nixiesearch/multilingual-e5-small-onnx/resolve/main/model_opt2_QInt8.onnx"
-        const val EMBEDDING_MODEL_FILENAME = "model_opt2_QInt8.onnx"
-
-        // HuggingFace tokenizer.json (~16 MB, JSON — parseable in pure Kotlin)
-        // Preferred over sentencepiece.bpe.model (~5 MB, protobuf) to avoid
-        // needing a protobuf parser in the BpeTokenizer.
-        private const val TOKENIZER_PATH =
-            "/intfloat/multilingual-e5-small/resolve/main/tokenizer.json"
-        const val TOKENIZER_FILENAME = "tokenizer.json"
-
         internal const val LFM_MODEL_FILENAME = "model.gguf"
         internal const val LFM_CLASSIFIER_FILENAME = "classifier.bin"
         internal const val LFM_LABEL_MAP_FILENAME = "label_map.json"
         private const val LFM_MANIFEST_FILENAME = "manifest.json"
+
+        /** The router model set's byte estimate, charged only while its cached manifest is
+         *  absent; the manifest's real asset sizes take over once downloaded. */
+        internal const val LFM_SET_ESTIMATE_BYTES: Long = 300L * 1000 * 1000
         private const val LFM_LATEST_URL =
             "https://download.auris.fm/function-call/latest.json"
     }
@@ -109,28 +112,35 @@ class ModelManager @Inject constructor(
     private val _downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     val downloadState: StateFlow<ModelDownloadState> = _downloadState.asStateFlow()
 
-    // -- Embedding model (multilingual-e5-small) ---------------------------
+    /** Byte-weighted progress across every file the job downloads: (bytesDone, bytesTotal)
+     *  summed over the files seen so far. Drives the single overall "· N%" that never
+     *  restarts at 0 between files. */
+    private val progressByLabel = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+    private val _downloadProgressBytes = MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?>(
+        null,
+    )
+    val downloadProgressBytes: StateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?> =
+        _downloadProgressBytes.asStateFlow()
 
-    val embeddingDir get() = File(filesDir, "embedding-model")
-    val embeddingModelFile get() = File(embeddingDir, EMBEDDING_MODEL_FILENAME)
-    val tokenizerModelFile get() = File(embeddingDir, TOKENIZER_FILENAME)
+    /** Live bytes already written for the ASR set (every label that is not the LFM router
+     *  set): the ASR manifests carry no byte counts, so the module's [missing-bytes]
+     *  estimate is charged minus what has actually landed — this is what makes the overall
+     *  "· N%" move during the ASR download instead of sitting at 0 for the whole set. */
+    fun downloadedNonLfmBytes(): Long = progressByLabel.entries
+        .filter { !it.key.startsWith("LFM/") }
+        .sumOf { it.value.first }
 
-    fun isEmbeddingModelReady(): Boolean = embeddingModelFile.exists() && tokenizerModelFile.exists()
-
-    suspend fun ensureEmbeddingModel(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isEmbeddingModelReady()) return@withContext Result.success(Unit)
-        downloadMutex.withLock {
-            if (isEmbeddingModelReady()) return@withContext Result.success(Unit)
-            try {
-                embeddingDir.mkdirs()
-                downloadFile("$HF_MIRROR$EMBEDDING_MODEL_PATH", embeddingModelFile, "Embedding ONNX", "")
-                downloadFile("$HF_MIRROR$TOKENIZER_PATH", tokenizerModelFile, "Tokenizer", "")
-                Result.success(Unit)
-            } catch (e: Exception) {
-                Timber.e(e, "Embedding model download failed")
-                Result.failure(e)
-            }
+    private fun recordProgress(label: String, downloaded: Long, total: Long) {
+        if (total <= 0) return
+        progressByLabel[label] = downloaded to total
+        var done = 0L
+        var totalAll = 0L
+        for ((_, pair) in progressByLabel) {
+            done += pair.first
+            totalAll += pair.second
         }
+        _downloadProgressBytes.value =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress(done, totalAll)
     }
 
     // -- LFM router model --------------------------------------------------
@@ -167,20 +177,43 @@ class ModelManager @Inject constructor(
 
     fun lfmRouterInputFormat(): RouterInputFormat? = lfmRelease()?.routerInputFormat
 
+    /** Bytes of the router model still to be written, from the cached manifest's real
+     *  per-asset sizes; 0 when everything is present or no cached manifest exists yet. */
+    fun missingLfmBytes(): Long {
+        // Fresh install, no cached manifest yet: charge the set estimate, or the overall
+        // percent would hit 100% the moment the ASR set finishes and stick there through
+        // the whole router download).
+        if (lfmRelease() == null) {
+            return if (isLfmModelReady()) 0L else LFM_SET_ESTIMATE_BYTES
+        }
+        val release = lfmRelease() ?: return 0L
+        return release.requiredAssets.sumOf { asset ->
+            val file = File(lfmDir, asset.name)
+            if (file.isFile && file.length() == asset.bytes) 0L else asset.bytes
+        }
+    }
+
     suspend fun ensureLfmModel(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isLfmModelReady()) return@withContext Result.success(Unit)
+        if (isLfmModelReady()) {
+            // A fully cached set IS ready, even with nothing downloaded this run: the
+            // ASR download before this one must not leave the screen showing its own
+            // Downloading(100) forever.
+            _downloadState.value = ModelDownloadState.Ready
+            return@withContext Result.success(Unit)
+        }
         downloadMutex.withLock {
-            if (isLfmModelReady()) return@withContext Result.success(Unit)
+            if (isLfmModelReady()) {
+                _downloadState.value = ModelDownloadState.Ready
+                return@withContext Result.success(Unit)
+            }
             try {
                 lfmDir.mkdirs()
                 val manifest = downloadText(LFM_LATEST_URL, "LFM manifest")
                 val release = parseLfmManifest(manifest)
                 if (!release.routerInputFormat.isReadyForInference) {
-                    return@withContext Result.failure(
-                        IllegalStateException(
-                            "Unsupported router_input_format: ${release.routerInputFormat.wireName}",
-                        ),
-                    )
+                    val reason = "Unsupported router_input_format: ${release.routerInputFormat.wireName}"
+                    _downloadState.value = ModelDownloadState.Failed(reason = reason)
+                    return@withContext Result.failure(IllegalStateException(reason))
                 }
                 release.requiredAssets.forEach { asset ->
                     downloadFile(
@@ -197,9 +230,11 @@ class ModelManager @Inject constructor(
                     release.version,
                     release.routerInputFormat.wireName,
                 )
+                _downloadState.value = ModelDownloadState.Ready
                 Result.success(Unit)
             } catch (e: Exception) {
                 Timber.e(e, "LFM model download failed")
+                _downloadState.value = ModelDownloadState.Failed(reason = e.message ?: e.javaClass.simpleName)
                 Result.failure(e)
             }
         }
@@ -207,9 +242,43 @@ class ModelManager @Inject constructor(
 
     // -- Generic ModelSpec download -----------------------------------------
 
+    /**
+     * Ready means every file exists AND, where the spec declares a sha256, the CACHED bytes
+     * actually hash to it (reviewer 704ef15a): an older cached artifact must not be labeled
+     * with the pinned manifest identity. Unverified files force the ensureModel re-download.
+     */
     fun isModelReady(spec: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec): Boolean {
         val targetDir = File(filesDir, spec.targetDir)
-        return spec.files.all { File(targetDir, it.filename).exists() }
+        return spec.files.all { file -> cachedFileVerified(targetDir, file) }
+    }
+
+    /** Digest check off the caller's thread (reviewer ff30b294: hashing a 240MB model must
+     *  never run on the main or audio path). */
+    suspend fun isModelReadyVerified(spec: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec): Boolean = withContext(Dispatchers.IO) { isModelReady(spec) }
+
+    /**
+     * P1 (reviewer a00bb77d, 98ed63b3): the manifest identity this manager verifies for [spec]'s
+     * bytes — or null when the cache does not currently match. It adds NO hashing implementation
+     * of its own, but it does reuse the single acceptance predicate, so it MAY hash a cached
+     * artifact and must never be called on the main/audio thread. Callers pair the identity with
+     * the very file that was checked, so no backend has to hash the artifact itself.
+     */
+    fun verifiedManifestId(spec: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec): String? {
+        val targetDir = File(filesDir, spec.targetDir)
+        val pinned = spec.files.firstOrNull()?.manifestId?.takeIf { it.isNotEmpty() } ?: return null
+        val allVerified = spec.files.all { cachedFileVerified(targetDir, it) }
+        return pinned.takeIf { allVerified }
+    }
+
+    /** THE one cache-acceptance predicate: exists AND, where a digest is declared, the CACHED
+     *  bytes hash to it (reviewer 704ef15a) — an older cached artifact cannot be labeled with
+     *  the pinned manifest identity. */
+    private fun cachedFileVerified(
+        targetDir: File,
+        file: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelFile,
+    ): Boolean {
+        val dest = File(targetDir, file.filename)
+        return dest.exists() && (file.sha256.isEmpty() || sha256Matches(dest, file.sha256))
     }
 
     /**
@@ -217,10 +286,17 @@ class ModelManager @Inject constructor(
      * Existing files are skipped (no SHA256 re-check unless sha256 is non-empty in the spec).
      */
     suspend fun ensureModel(spec: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isModelReady(spec)) return@withContext Result.success(Unit)
+        if (isModelReady(spec)) {
+            // No Ready claim here: the LFM model downloads after this one, so the set is
+            // not ready until ensureLfmModel succeeds. State stays with the caller.
+            return@withContext Result.success(Unit)
+        }
         val targetDir = File(filesDir, spec.targetDir)
         downloadMutex.withLock {
-            if (spec.files.all { File(targetDir, it.filename).exists() }) {
+            // Same VERIFIED predicate inside the lock (reviewer 8e0f87c8): a stale cache must
+            // never early-return success here — it falls through to downloadFile, which
+            // re-verifies/replaces.
+            if (spec.files.all { file -> cachedFileVerified(targetDir, file) }) {
                 return@withContext Result.success(Unit)
             }
             try {
@@ -232,6 +308,7 @@ class ModelManager @Inject constructor(
                 Result.success(Unit)
             } catch (e: Exception) {
                 Timber.e(e, "Model download failed for %s", spec.targetDir)
+                _downloadState.value = ModelDownloadState.Failed(reason = e.message ?: e.javaClass.simpleName)
                 Result.failure(e)
             }
         }
@@ -248,6 +325,7 @@ class ModelManager @Inject constructor(
             val sizeMatches = expectedBytes < 0 || dest.length() == expectedBytes
             if (sizeMatches && (expectedSha256.isEmpty() || sha256Matches(dest, expectedSha256))) {
                 Timber.i("$label model already downloaded (SHA256 verified)")
+                recordProgress(label, dest.length(), dest.length())
                 return
             }
             Timber.w("$label model file exists but SHA256 mismatch, re-downloading")
@@ -282,6 +360,7 @@ class ModelManager @Inject constructor(
                             output.write(buffer, 0, read)
                             downloaded += read
                             val pct = if (totalBytes > 0) (downloaded * 100 / totalBytes).toInt() else 0
+                            recordProgress(label, downloaded, totalBytes)
                             val lastPct = lastProgressLog[0]
                             if (pct - lastPct >= 10) {
                                 Timber.i("$label download: %d%% (%d/%d MB)", pct, downloaded / 1_000_000, totalBytes / 1_000_000)
@@ -383,4 +462,8 @@ sealed interface ModelDownloadState {
     data class Downloading(val progressPercent: Int, val modelLabel: String = "") : ModelDownloadState
     data object Ready : ModelDownloadState
     data class Failed(val reason: String) : ModelDownloadState
+
+    /** The free-space gate refused to start (Onboarding, "Free space"). [requiredBytes]
+     *  is the total the download needs; Settings shows "Needs <size> free space" + retry. */
+    data class NeedsFreeSpace(val requiredBytes: Long) : ModelDownloadState
 }

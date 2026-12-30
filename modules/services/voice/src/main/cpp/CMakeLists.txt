@@ -21,11 +21,15 @@ set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_METAL OFF CACHE BOOL "" FORCE)
 set(GGML_CUDA OFF CACHE BOOL "" FORCE)
+# The transfer bound matters more than the retry: CMake retries a clone that FAILS three times,
+# but a connection that trickles never fails, so without this a configure can wait indefinitely.
+# One release build hit both cases at once, on different ABIs.
 FetchContent_Declare(
     llama
     GIT_REPOSITORY https://github.com/ggerganov/llama.cpp.git
     GIT_TAG 0eadefebd3f8f92a86d634a0e5b8fffc9dc792c0
     GIT_SHALLOW TRUE
+    GIT_CONFIG http.lowSpeedLimit=1000 http.lowSpeedTime=120
 )
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama)
@@ -52,58 +56,45 @@ target_link_libraries(pocketcasts_voice_llm
     android
 )
 
-# Hide symbols from static archives so llama/ggml cannot interpose with
-# whisper's separately-linked ggml in pocketcasts_voice_capture.
+# Hide symbols from static archives so llama/ggml archive symbols cannot leak
+# into the .so.
 target_link_options(pocketcasts_voice_llm PRIVATE -Wl,--exclude-libs,ALL)
 
 target_compile_features(pocketcasts_voice_llm PUBLIC cxx_std_17)
 target_compile_options(pocketcasts_voice_llm PRIVATE -Wall -Werror -O2 -fvisibility=hidden)
 
-# --- whisper.cpp capture stack (separate shared library; dual ggml is temporary) ---
+# Pinned to the commit the 1.9.0 tag points at, not the tag: a tag can be moved, and the cache is
+# keyed on this value, so a movable pin would let one revision's tree serve another's build.
 FetchContent_Declare(
     oboe
     GIT_REPOSITORY https://github.com/google/oboe.git
-    GIT_TAG 1.9.0
+    GIT_TAG 03242e9ef9495e418e6ae83954d239dc9193ec5c
     GIT_SHALLOW TRUE
+    GIT_CONFIG http.lowSpeedLimit=1000 http.lowSpeedTime=120
 )
 FetchContent_MakeAvailable(oboe)
 
-set(WHISPER_VULKAN OFF CACHE BOOL "" FORCE)
-set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    whispercpp
-    GIT_REPOSITORY https://github.com/ggerganov/whisper.cpp.git
-    GIT_TAG v1.8.4
-    GIT_SHALLOW TRUE
-)
-set(WHISPER_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(whispercpp)
 
 add_library(pocketcasts_voice_capture SHARED
     OboeAudioCapture.cpp
     jni_bridge.cpp
     NativeVadProcessor.cpp
     VadJni.cpp
-    EmbeddingJni.cpp
-    WhisperJni.cpp
     WakeWordJni.cpp
 )
 
 target_include_directories(pocketcasts_voice_capture PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${oboe_SOURCE_DIR}/include
-    ${whispercpp_SOURCE_DIR}/include
-    ${whispercpp_SOURCE_DIR}/ggml/include
 )
 
 target_link_libraries(pocketcasts_voice_capture
     oboe
     log
     android
-    whisper
 )
 
-# Mirror llm: do not re-export whisper/ggml archive symbols into the .so.
+# Mirror llm: do not re-export oboe archive symbols into the .so.
 target_link_options(pocketcasts_voice_capture PRIVATE -Wl,--exclude-libs,ALL)
 
 target_compile_features(pocketcasts_voice_capture PUBLIC cxx_std_17)

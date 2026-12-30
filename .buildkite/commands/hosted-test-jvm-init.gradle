@@ -1,0 +1,12 @@
+// Test-JVM caps for a smaller CI host (passed with --init-script from that host's environment
+// hook; la-ci never loads it). Robolectric sandboxes pile up per-SDK classloaders, metaspace
+// and mmapped android-all jars outside the heap, so the cap is not only the heap: a metaspace
+// ceiling on every Test JVM, and a fresh worker every 200 classes.
+allprojects {
+    tasks.withType(Test).configureEach {
+        maxHeapSize = "1g"
+        maxParallelForks = 1
+        forkEvery = 200
+        jvmArgs "-XX:MaxMetaspaceSize=512m"
+    }
+}

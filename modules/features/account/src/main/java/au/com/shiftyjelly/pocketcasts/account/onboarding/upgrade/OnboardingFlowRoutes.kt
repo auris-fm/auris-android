@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -16,7 +17,7 @@ import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingForgotPasswor
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingGetStartedPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLoginOrSignUpPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLoginPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.recommendations.OnboardingRecommendationsFlow
+import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupRoot
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingAccountBenefitsViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingCreateAccountViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingLogInViewModel
@@ -44,6 +45,9 @@ object OnboardingFlowRoutes {
     const val LOG_IN = "log_in"
     const val LOG_IN_OR_SIGN_UP = "log_in_or_sign_up"
     const val ROUTE_INTRO_CAROUSEL = "new_intro_carousel"
+
+    /** First-run setup: the opening, then the four setup steps. */
+    const val ROUTE_SETUP = "setup"
     const val ROUTE_LOG_IN = "new_log_in"
     const val ROUTE_SIGN_UP = "new_sign_up"
 
@@ -69,7 +73,10 @@ object OnboardingFlowRoutes {
     fun startDestination(flow: OnboardingFlow) = when (flow) {
         is OnboardingFlow.Welcome,
         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
-        is OnboardingFlow.InitialOnboarding,
+        -> ROUTE_INTRO_CAROUSEL
+
+        is OnboardingFlow.InitialOnboarding -> ROUTE_SETUP
+
         is OnboardingFlow.EngageSdk,
         is OnboardingFlow.ReferralLoginOrSignUp,
         -> ROUTE_INTRO_CAROUSEL
@@ -77,6 +84,8 @@ object OnboardingFlowRoutes {
         is OnboardingFlow.AccountEncouragement -> ENCOURAGE_FREE_ACCOUNT
 
         is OnboardingFlow.LoggedOut,
+        is OnboardingFlow.DeviceApproval,
+        is OnboardingFlow.EpisodeChatSignIn,
         -> ROUTE_SIGN_UP
 
         // Cannot use OnboardingNavRoute.PlusUpgrade.routeWithSource here, it is set as a defaultValue in the PlusUpgrade composable,
@@ -106,6 +115,12 @@ object OnboardingFlowRoutes {
             OnboardingLoginOrSignUpPage(
                 theme = theme,
                 flow = flow,
+                // Setup ends signed out when "Not now" is chosen too: into the app.
+                onNotNow = if (flow is OnboardingFlow.InitialOnboarding) {
+                    { exitOnboarding(OnboardingExitInfo.IntoApp) }
+                } else {
+                    null
+                },
                 onDismiss = {
                     when (flow) {
                         // This should never happen. If the user isn't logged in they should be in the AccountUpgradeNeedsLogin flow
@@ -128,6 +143,8 @@ object OnboardingFlowRoutes {
 
                         is OnboardingFlow.InitialOnboarding,
                         is OnboardingFlow.LoggedOut,
+                        is OnboardingFlow.DeviceApproval,
+                        is OnboardingFlow.EpisodeChatSignIn,
                         is OnboardingFlow.EngageSdk,
                         is OnboardingFlow.ReferralLoginOrSignUp,
                         -> exitOnboarding(OnboardingExitInfo.Simple)
@@ -135,12 +152,8 @@ object OnboardingFlowRoutes {
                 },
                 onSignUpClick = { navController.navigate(CREATE_FREE_ACCOUNT) },
                 onLoginClick = { navController.navigate(LOG_IN) },
-                onContinueWithGoogleComplete = { state, subscription ->
-                    if (state.isNewAccount) {
-                        onAccountCreated()
-                    } else {
-                        onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                    }
+                onContinueWithGoogleComplete = { _, subscription ->
+                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
                 },
                 onUpdateSystemBars = onUpdateSystemBars,
             )
@@ -158,6 +171,15 @@ object OnboardingFlowRoutes {
             )
         }
 
+        composable(ROUTE_SETUP) {
+            // The last setup step hands off to the player: the player opens
+            // after setup ends (the account step itself lands with the
+            // Auris sign-in work).
+            SetupRoot(
+                onTail = { exitOnboarding(OnboardingExitInfo.IntoApp) },
+            )
+        }
+
         composable(ROUTE_INTRO_CAROUSEL) {
             val viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel()
             OnboardingGetStartedPage(
@@ -166,11 +188,7 @@ object OnboardingFlowRoutes {
                 flow = flow,
                 onGetStartedClick = {
                     viewModel.onGetStartedClicked(flow)
-                    if (flow is OnboardingFlow.Upsell || flow is OnboardingFlow.LoggedOut) {
-                        navController.navigate(ROUTE_SIGN_UP)
-                    } else {
-                        navController.navigate(OnboardingRecommendationsFlow.ROUTE)
-                    }
+                    navController.navigate(ROUTE_SIGN_UP)
                 },
                 onLoginClick = {
                     viewModel.onLoginClicked(flow)
@@ -198,12 +216,8 @@ object OnboardingFlowRoutes {
                     navController.navigate(CREATE_FREE_ACCOUNT)
                 },
                 onUpdateSystemBars = onUpdateSystemBars,
-                onContinueWithGoogleComplete = { state, subscription ->
-                    if (state.isNewAccount) {
-                        onAccountCreated()
-                    } else {
-                        onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                    }
+                onContinueWithGoogleComplete = { _, subscription ->
+                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
                 },
                 onClickLogin = {
                     viewModel.onLogInPressed(flow)
@@ -236,12 +250,8 @@ object OnboardingFlowRoutes {
                 },
                 onForgotPasswordClick = { navController.navigate(FORGOT_PASSWORD) },
                 onUpdateSystemBars = onUpdateSystemBars,
-                onContinueWithGoogleComplete = { state, subscription ->
-                    if (state.isNewAccount) {
-                        onAccountCreated()
-                    } else {
-                        onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                    }
+                onContinueWithGoogleComplete = { _, subscription ->
+                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
                 },
             )
         }
@@ -305,6 +315,8 @@ object OnboardingFlowRoutes {
                         // Not a startDestination, default value should not be set.
                         is OnboardingFlow.AccountEncouragement,
                         is OnboardingFlow.EngageSdk,
+                        is OnboardingFlow.DeviceApproval,
+                        is OnboardingFlow.EpisodeChatSignIn,
                         is OnboardingFlow.InitialOnboarding,
                         is OnboardingFlow.LoggedOut,
                         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
@@ -347,12 +359,13 @@ object OnboardingFlowRoutes {
                 OnboardingUpgradeSource.SETTINGS,
                 OnboardingUpgradeSource.SLUMBER_STUDIOS,
                 OnboardingUpgradeSource.UP_NEXT_SHUFFLE,
+                OnboardingUpgradeSource.GENERATED_CHAPTERS,
                 OnboardingUpgradeSource.GENERATED_TRANSCRIPTS,
                 OnboardingUpgradeSource.EPISODE_CHAT,
-                OnboardingUpgradeSource.AI_SUMMARIES,
                 OnboardingUpgradeSource.DEEP_LINK,
                 OnboardingUpgradeSource.FINISHED_ONBOARDING,
                 OnboardingUpgradeSource.SYNCED_TRANSCRIPTS,
+                OnboardingUpgradeSource.WHATS_NEW,
                 OnboardingUpgradeSource.UNKNOWN,
                 -> false
 

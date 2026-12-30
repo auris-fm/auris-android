@@ -3107,7 +3107,6 @@ class VoiceAsrEngineTest {
         override fun release() = Unit
     }
 
-
     /**
      * Returns a cloud route and SUSPENDS inside recognize() until released, so the test controls how
      * long ASR takes -- long enough for playback to move on between the speech-start boundary and the

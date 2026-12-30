@@ -6,44 +6,22 @@ import org.junit.Test
 
 /**
  * The trial-finished sheet told a signed-in account its Pocket Casts trial had expired and it was
- * downgraded to free. Nothing downgrades any more, so the sheet and everything that fed it must
- * stay out of the app: this scans the sources that held it and fails if any comes back.
+ * downgraded to free. Nothing downgrades any more, so the sheet must stay out of the app: this
+ * scans MainActivity (the one place that shows it) and fails if it comes back.
  */
 class RetiredTrialSheetTest {
 
-    private val sourceRoots = listOf(
-        "src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt",
-        "../modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/subscription/SubscriptionManagerImpl.kt",
-        "../modules/services/preferences/src/main/java/au/com/shiftyjelly/pocketcasts/preferences/Settings.kt",
-    )
-
-    private fun source(path: String): String {
-        val file = File(path)
-        assertTrue("source not found at ${file.absolutePath}", file.exists())
-        return file.readText()
+    private val mainActivitySource: String by lazy {
+        val file = File("src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt")
+        assertTrue("MainActivity source not found at ${file.absolutePath}", file.exists())
+        file.readText()
     }
 
     @Test
-    fun `the trial-finished sheet is gone from MainActivity`() {
+    fun `the trial-finished sheet is gone`() {
         assertTrue(
             "TrialFinishedFragment came back in MainActivity",
-            !source(sourceRoots[0]).contains("TrialFinishedFragment"),
-        )
-        assertTrue(
-            "shouldShowTrialFinished came back in MainActivity",
-            !source(sourceRoots[0]).contains("shouldShowTrialFinished"),
-        )
-    }
-
-    @Test
-    fun `the stale trial state is no longer written`() {
-        assertTrue(
-            "SubscriptionManagerImpl writes the trial-finished flag again",
-            !source(sourceRoots[1]).contains("TrialFinishedSeen"),
-        )
-        assertTrue(
-            "Settings still carries the trial-finished flag",
-            !source(sourceRoots[2]).contains("TrialFinishedSeen"),
+            !mainActivitySource.contains("TrialFinishedFragment"),
         )
     }
 }

@@ -5,6 +5,7 @@ import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.coroutines.run
 import au.com.shiftyjelly.pocketcasts.models.type.Membership
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
+import au.com.shiftyjelly.pocketcasts.models.type.SubscriptionPlatform
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.toMembership
@@ -20,7 +21,13 @@ class SubscriptionManagerImpl @Inject constructor(
 ) : SubscriptionManager {
     private val fetchMembershipAction = SyncedAction<Unit, Result<Membership>> {
         runCatching { syncManager.subscriptionStatus().toMembership() }
-            .onSuccess { membership -> settings.cachedMembership.set(membership, updateModifiedAt = false) }
+            .onSuccess { membership ->
+                val subscription = membership.subscription
+                settings.cachedMembership.set(membership, updateModifiedAt = false)
+                if (subscription != null && !subscription.isChampion && subscription.platform == SubscriptionPlatform.Gift) {
+                    settings.setTrialFinishedSeen(false)
+                }
+            }
     }
 
     override suspend fun fetchFreshSubscription(): Subscription? {

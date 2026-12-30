@@ -973,6 +973,14 @@ class SettingsImpl @Inject constructor(
         return null
     }
 
+    override fun setTrialFinishedSeen(seen: Boolean) {
+        setBoolean("trial_finished_seen", seen)
+    }
+
+    override fun getTrialFinishedSeen(): Boolean {
+        return getBoolean("trial_finished_seen", defaultValue = true)
+    }
+
     override fun setLastPauseTime(date: Date) {
         setDate("last_pause_time", date)
     }

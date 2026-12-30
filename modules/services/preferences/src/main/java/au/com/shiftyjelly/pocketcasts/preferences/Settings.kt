@@ -541,6 +541,8 @@ interface Settings : RemoteConfigFetchSettings {
     fun getCustomStorageLimitGb(): Long
     fun getCancelledAcknowledged(): Boolean
     fun setCancelledAcknowledged(value: Boolean)
+    fun setTrialFinishedSeen(seen: Boolean)
+    fun getTrialFinishedSeen(): Boolean
     val autoSubscribeToPlayed: UserSetting<Boolean>
     val autoShowPlayed: UserSetting<Boolean>
     val autoPlayNextEpisodeOnEmpty: UserSetting<Boolean>

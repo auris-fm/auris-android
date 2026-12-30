@@ -164,6 +164,10 @@ class MainActivityViewModel
         return !renewing && !cancelAcknowledged && giftDays == 0 && expired
     }
 
+    fun shouldShowTrialFinished(signInState: SignInState): Boolean {
+        return signInState.isExpiredTrial && !settings.getTrialFinishedSeen()
+    }
+
     suspend fun isEndOfYearStoriesEligible() = endOfYearManager.isEligibleForEndOfYear()
 
     suspend fun shouldShowPlayback2026Sheet(): Boolean {

@@ -64,7 +64,6 @@ import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
 import au.com.shiftyjelly.pocketcasts.account.AccountActivity
 import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
-import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
@@ -163,8 +162,6 @@ import au.com.shiftyjelly.pocketcasts.profile.ProfileFragment
 import au.com.shiftyjelly.pocketcasts.profile.SubCancelledFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFileBottomSheetFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
-import au.com.shiftyjelly.pocketcasts.profile.sonos.SonosAppLinkActivity
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.di.NotificationPermissionChecker
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
@@ -203,7 +200,6 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
-import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -889,11 +885,9 @@ class MainActivity :
 
                         settings.freeAccountEncouragementLastShown.set(Instant.now(), updateModifiedAt = true)
 
-                        if (Util.isTablet(this@MainActivity)) {
-                            AccountBenefitsFragment().show(supportFragmentManager, "account_benefits_fragment")
-                        } else {
-                            openOnboardingFlow(OnboardingFlow.AccountEncouragement)
-                        }
+                        // The old tablet-only benefits sheet led into the retired Pocket Casts account
+                        // screens; the emailed-code onboarding is the only signed-out entry now.
+                        openOnboardingFlow(OnboardingFlow.AccountEncouragement)
                     }
                 }
             }
@@ -2009,12 +2003,8 @@ class MainActivity :
                     openPodcastUrl(deepLink.url)
                 }
 
-                is SonosDeepLink -> {
-                    startActivityForResult(
-                        SonosAppLinkActivity.buildIntent(deepLink.state, this),
-                        SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT,
-                    )
-                }
+                // Sonos app-link is retired: the deep link opens the app as usual, nothing else.
+                is SonosDeepLink -> Unit
 
                 is ShareListDeepLink -> {
                     addFragment(ShareListIncomingFragment.newInstance(deepLink.path, SourceView.fromString(deepLink.sourceView)))
@@ -2122,13 +2112,6 @@ class MainActivity :
             val fragment = PodcastListFragment.newInstance(discoverList)
             addFragment(fragment)
         }
-    }
-
-    private fun openReferralClaim(code: String) {
-        settings.referralClaimCode.set(code, false)
-        openTab(VR.id.navigation_profile)
-        val fragment = ReferralsGuestPassFragment.newInstance(ReferralsGuestPassFragment.ReferralsPageType.Claim)
-        showBottomSheet(fragment)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -2311,16 +2294,6 @@ class MainActivity :
     private fun openAppForRetiredAccountDeepLink() {
         closePlayer()
         openTab(VR.id.navigation_podcasts)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-
-        if (requestCode == SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT) {
-            setResult(Activity.RESULT_OK, data)
-            finish()
-        }
     }
 
     private fun trackTabOpened(tab: Int, isInitial: Boolean = false) {

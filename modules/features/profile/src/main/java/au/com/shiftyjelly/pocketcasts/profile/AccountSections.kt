@@ -180,9 +180,9 @@ internal data class AccountSectionsState(
         winbackInitParams = winbackInitParams,
         availableSections = buildList {
             addAll(AccountSection.entries)
-            if (email == null) {
-                remove(AccountSection.ChangeAvatar)
-            }
+            // Gravatar is retired: the avatar row is hidden for every account, and the header
+            // loads no image.
+            remove(AccountSection.ChangeAvatar)
             // Pocket Casts account management is gone: the account service owns the account, and
             // there is no password, no subscription and no email change to offer. These are not
             // per-user conditions that a future state might flip back on -- the screens behind

@@ -177,6 +177,7 @@ class VoiceControlService : Service() {
      */
     @Volatile
     private var teardownSession: VoiceSessionGate.Session? = null
+
     // ONE OWNER of the session lifecycle: start/attached/committed/ended
     // are queued events on a single lane; the state machine is Starting -> Live(job) -> Ended and
     // Live requires an active job. A session's Ended is the only thing the job's completion

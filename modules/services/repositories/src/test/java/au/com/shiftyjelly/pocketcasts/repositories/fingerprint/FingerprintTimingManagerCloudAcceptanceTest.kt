@@ -4,6 +4,7 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -72,7 +73,7 @@ class FingerprintTimingManagerCloudAcceptanceTest {
             if (manager.activeReference(40_500) == null) return
             Thread.sleep(50)
         }
-        assertTrue("the provenance survived stop()", false)
+        fail("the provenance survived stop()")
     }
 
     /** One window per second of playback, each scored by [ranked], through the real decode loop. */

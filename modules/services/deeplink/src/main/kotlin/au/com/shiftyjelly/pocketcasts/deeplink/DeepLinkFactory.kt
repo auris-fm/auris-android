@@ -599,6 +599,7 @@ private class OpmlAdapter(
             "applink",
             "sharelist",
             "cloudfiles",
+            "upsell",
             "upgrade",
             "redeem",
             "settings",

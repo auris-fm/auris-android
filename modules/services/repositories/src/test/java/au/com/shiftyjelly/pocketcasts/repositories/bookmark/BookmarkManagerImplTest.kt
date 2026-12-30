@@ -7,6 +7,8 @@ import au.com.shiftyjelly.pocketcasts.models.entity.Bookmark
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.SourceViewType
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,6 +21,7 @@ import org.mockito.kotlin.verifyNoInteractions
  * Smart bookmark enrichment and title generation call Pocket Casts' transcript
  * and enrich APIs: hard off in code, whatever the flags say.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BookmarkManagerImplTest {
     private val bookmarkDao = mock<BookmarkDao>()
     private val appDatabase = mock<AppDatabase> {
@@ -30,6 +33,10 @@ class BookmarkManagerImplTest {
         eventHorizon = EventHorizon(TestEventSink()),
         syncManager = syncManager,
         bookmarkGenerationAnalytics = BookmarkGenerationAnalytics(EventHorizon(TestEventSink())),
+        // Unconfined: a reverted implementation that launches async work on
+        // the manager's own scope runs it immediately instead of escaping the
+        // assertion below.
+        defaultDispatcher = UnconfinedTestDispatcher(),
     )
 
     @Test

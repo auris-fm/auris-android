@@ -98,9 +98,10 @@ class StoriesActivity : ComponentActivity() {
                 settings.setHasDoneInitialOnboarding()
             }
 
+            // The entitlement grants every Plus feature, so no upsell flow
+            // finishes and this result never arrives.
             is OnboardingFinish.DoneShowPlusPromotion -> {
-                settings.setHasDoneInitialOnboarding()
-                OnboardingLauncher.openOnboardingFlow(this, OnboardingFlow.Upsell(OnboardingUpgradeSource.LOGIN_PLUS_PROMOTION))
+                Timber.e("Unexpected result $result from onboarding activity")
             }
 
             is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {

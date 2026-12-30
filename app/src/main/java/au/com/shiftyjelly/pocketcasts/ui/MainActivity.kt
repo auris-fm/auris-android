@@ -447,14 +447,10 @@ class MainActivity :
                 openTab(VR.id.navigation_discover)
             }
 
+            // The entitlement grants every Plus feature, so no upsell flow
+            // finishes and this result never arrives.
             is OnboardingFinish.DoneShowPlusPromotion -> {
-                lifecycleScope.launch {
-                    if (!settings.hasCompletedOnboarding()) {
-                        openLandingTabAfterOnboarding()
-                    }
-                    finishInitialOnboarding()
-                    OnboardingLauncher.openOnboardingFlow(this@MainActivity, OnboardingFlow.Upsell(OnboardingUpgradeSource.FINISHED_ONBOARDING))
-                }
+                Timber.e("Unexpected result $result from onboarding activity")
             }
 
             is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {

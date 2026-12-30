@@ -22,6 +22,7 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,11 +38,12 @@ class BookmarkManagerImpl @Inject constructor(
     private val eventHorizon: EventHorizon,
     private val syncManager: SyncManager,
     private val bookmarkGenerationAnalytics: BookmarkGenerationAnalytics,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BookmarkManager,
     CoroutineScope {
 
     override val coroutineContext: CoroutineContext
-        get() = Dispatchers.Default
+        get() = defaultDispatcher
 
     override var sourceView = SourceView.UNKNOWN
 

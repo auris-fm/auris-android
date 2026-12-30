@@ -40,7 +40,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.FolderManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.ratings.RatingsManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.NotificationBroadcastReceiver
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.data.DataSyncProcess
@@ -84,7 +83,6 @@ class RefreshPodcastsThread(
         fun statsManager(): StatsManager
         fun fileStorage(): FileStorage
         fun userEpisodeManager(): UserEpisodeManager
-        fun subscriptionManager(): SubscriptionManager
         fun folderManager(): FolderManager
         fun settings(): Settings
         fun playbackManager(): PlaybackManager
@@ -259,7 +257,6 @@ class RefreshPodcastsThread(
             folderManager = entryPoint.folderManager(),
             playbackManager = entryPoint.playbackManager(),
             statsManager = entryPoint.statsManager(),
-            subscriptionManager = entryPoint.subscriptionManager(),
             ratingsManager = entryPoint.ratingsManager(),
             whatsNewManager = entryPoint.whatsNewManager(),
             appDatabase = entryPoint.appDatabase(),

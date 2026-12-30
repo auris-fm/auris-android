@@ -17,7 +17,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
-import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.toDurationFromNow
@@ -93,7 +92,7 @@ class AccountDetailsViewModel @Inject constructor(
                 val subscription = state.subscription
                 AccountHeaderState(
                     email = state.email,
-                    imageUrl = Gravatar.getUrl(state.email),
+                    imageUrl = null,
                     subscription = if (subscription == null) {
                         SubscriptionHeaderState.Free
                     } else if (subscription.isAutoRenewing) {

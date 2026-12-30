@@ -161,7 +161,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.model.AppReviewReason
 import au.com.shiftyjelly.pocketcasts.profile.ProfileFragment
 import au.com.shiftyjelly.pocketcasts.profile.SubCancelledFragment
-import au.com.shiftyjelly.pocketcasts.profile.TrialFinishedFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFileBottomSheetFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
 import au.com.shiftyjelly.pocketcasts.profile.sonos.SonosAppLinkActivity
@@ -1420,13 +1419,8 @@ class MainActivity :
                 applicationScope.launch { userEpisodeManager.removeCloudStatusFromFiles(playbackManager) }
             }
 
-            if (viewModel.shouldShowTrialFinished(signinState)) {
-                val trialFinished = TrialFinishedFragment()
-                showBottomSheet(trialFinished) {
-                    settings.setTrialFinishedSeen(true)
-                }
-            }
-
+            // The TrialFinished sheet led into the Pocket Casts register endpoint (account_nav_graph);
+            // it is retired. The stale-expired-gift state it reacted to is also no longer refreshed.
             // Result is intentionally ignored; failures are logged internally by sendAuthToDataLayer
             lifecycleScope.launch { watchSync.sendAuthToDataLayer() }
         }

@@ -274,6 +274,6 @@ class BookmarkManagerImpl @Inject constructor(
     override suspend fun suggestTitle(passage: String): TitleGeneration = TitleGeneration(
         title = null,
         durationMs = 0,
-        failureReason = "hard_off",
+        failureReason = TitleGeneration.HARD_OFF_REASON,
     )
 }

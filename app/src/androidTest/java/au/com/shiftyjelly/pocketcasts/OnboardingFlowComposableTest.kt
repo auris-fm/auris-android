@@ -92,7 +92,7 @@ class OnboardingFlowComposableTest {
     @Test
     fun startDestination_newOnboarding_PlusAccountUpgradeNeedsLogin() {
         assertStartDestinationForFlow(
-            startDestination = OnboardingFlowRoutes.ROUTE_INTRO_CAROUSEL,
+            startDestination = OnboardingFlowRoutes.ROUTE_SIGN_UP,
             flow = OnboardingFlow.PlusAccountUpgradeNeedsLogin,
         )
     }
@@ -100,7 +100,7 @@ class OnboardingFlowComposableTest {
     @Test
     fun startDestination_newOnboarding_InitialOnboarding() {
         assertStartDestinationForFlow(
-            startDestination = OnboardingFlowRoutes.ROUTE_INTRO_CAROUSEL,
+            startDestination = OnboardingFlowRoutes.ROUTE_SETUP,
             flow = OnboardingFlow.InitialOnboarding,
         )
     }

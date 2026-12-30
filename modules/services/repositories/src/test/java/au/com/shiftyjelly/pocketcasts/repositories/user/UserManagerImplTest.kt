@@ -158,7 +158,7 @@ class UserManagerImplTest {
         userManager.signOut(playbackManager, wasInitiatedByUser = false)
         advanceUntilIdle()
 
-        // there is no cloud status to strip anymore
+        verify(userEpisodeManager).removeCloudStatusFromFiles(playbackManager)
         verify(chatManager, never()).deleteAllChats()
     }
 
@@ -174,7 +174,7 @@ class UserManagerImplTest {
         userManager.signOut(playbackManager, wasInitiatedByUser = true)
         advanceUntilIdle()
 
-        // there is no cloud status to strip anymore
+        verify(userEpisodeManager).removeCloudStatusFromFiles(playbackManager)
     }
 
     private fun stubSyncManagerSignOut() {

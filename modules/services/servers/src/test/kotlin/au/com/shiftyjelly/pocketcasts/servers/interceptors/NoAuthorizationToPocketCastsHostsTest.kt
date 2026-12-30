@@ -7,10 +7,9 @@ import au.com.shiftyjelly.pocketcasts.servers.addInterceptors
 import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
-import okhttp3.Call
-import okhttp3.Connection
-import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,6 +18,9 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -70,25 +72,37 @@ class NoAuthorizationToPocketCastsHostsTest {
             "transcripts" to InterceptorModule.provideTranscriptsInterceptors(i18n),
         )
 
-        for ((clientName, interceptorList) in lists) {
-            for (host in pocketCastsHosts) {
-                val seeingNetwork = RecordingInterceptor()
-                val client = OkHttpClient.Builder()
-                    .addInterceptors(interceptorList)
-                    .addInterceptor(seeingNetwork)
-                    .build()
-                val request = Request.Builder()
-                    .url("https://$host/files/url/token/episode-uuid".toHttpUrl())
-                    .build()
+        // The MockWebServer stands in for the network itself: the client is pointed at it as an
+        // HTTP proxy, so the request it records is exactly what left the chain, after every
+        // application AND network interceptor. A plain-http URL avoids DNS and TLS; the proxy
+        // receives the request line with the real Pocket Casts host in it.
+        MockWebServer().use { server ->
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setResponseCode(200).setBody("")
+            }
+            server.start()
+            val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", server.port))
 
-                client.newCall(request).execute()
-                    .use { response -> assertEquals(200, response.code) }
+            for ((clientName, interceptorList) in lists) {
+                for (host in pocketCastsHosts) {
+                    val client = OkHttpClient.Builder()
+                        .addInterceptors(interceptorList)
+                        .proxy(proxy)
+                        .build()
+                    val request = Request.Builder()
+                        .url("http://$host/files/url/token/episode-uuid".toHttpUrl())
+                        .build()
 
-                val seen = seeingNetwork.requests.single()
-                assertNull(
-                    "$clientName client sent an Authorization header to $host",
-                    seen.header("Authorization"),
-                )
+                    client.newCall(request).execute()
+                        .use { response -> assertEquals(200, response.code) }
+
+                    val seen = server.takeRequest(5, TimeUnit.SECONDS)
+                    assertTrue("$clientName client: no request reached the network for $host", seen != null)
+                    assertNull(
+                        "$clientName client sent an Authorization header to $host",
+                        seen!!.getHeader("Authorization"),
+                    )
+                }
             }
         }
     }

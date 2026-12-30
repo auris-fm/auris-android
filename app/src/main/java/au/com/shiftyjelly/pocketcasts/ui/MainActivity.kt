@@ -62,9 +62,7 @@ import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
-import au.com.shiftyjelly.pocketcasts.account.AccountActivity
 import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
-import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
@@ -163,7 +161,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.model.AppReviewReason
 import au.com.shiftyjelly.pocketcasts.profile.ProfileFragment
 import au.com.shiftyjelly.pocketcasts.profile.SubCancelledFragment
-import au.com.shiftyjelly.pocketcasts.profile.TrialFinishedFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFileBottomSheetFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
 import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment
@@ -902,11 +899,9 @@ class MainActivity :
 
                         settings.freeAccountEncouragementLastShown.set(Instant.now(), updateModifiedAt = true)
 
-                        if (Util.isTablet(this@MainActivity)) {
-                            AccountBenefitsFragment().show(supportFragmentManager, "account_benefits_fragment")
-                        } else {
-                            openOnboardingFlow(OnboardingFlow.AccountEncouragement)
-                        }
+                        // The old tablet-only benefits sheet led into the retired Pocket Casts account
+                        // screens; the emailed-code onboarding is the only signed-out entry now.
+                        openOnboardingFlow(OnboardingFlow.AccountEncouragement)
                     }
                 }
             }
@@ -1432,13 +1427,8 @@ class MainActivity :
                 applicationScope.launch { userEpisodeManager.removeCloudStatusFromFiles(playbackManager) }
             }
 
-            if (viewModel.shouldShowTrialFinished(signinState)) {
-                val trialFinished = TrialFinishedFragment()
-                showBottomSheet(trialFinished) {
-                    settings.setTrialFinishedSeen(true)
-                }
-            }
-
+            // The TrialFinished sheet led into the Pocket Casts register endpoint (account_nav_graph);
+            // it is retired. The stale-expired-gift state it reacted to is also no longer refreshed.
             // Result is intentionally ignored; failures are logged internally by sendAuthToDataLayer
             lifecycleScope.launch { watchSync.sendAuthToDataLayer() }
         }
@@ -1885,27 +1875,6 @@ class MainActivity :
         addFragment(fragment)
     }
 
-    override fun showAccountUpgradeNow(autoSelectPlus: Boolean) {
-        showAccountUpgradeNowDialog(autoSelectPlus = autoSelectPlus)
-    }
-
-    private fun showAccountUpgradeNowDialog(autoSelectPlus: Boolean = false) {
-        val observer: Observer<SignInState> = Observer { value ->
-            val intent = if (value.isSignedInAsFree) {
-                AccountActivity.newUpgradeInstance(this)
-            } else if (autoSelectPlus) {
-                AccountActivity.newAutoSelectPlusInstance(
-                    this,
-                )
-            } else {
-                Intent(this, AccountActivity::class.java)
-            }
-            startActivity(intent)
-        }
-
-        viewModel.signInState.observeOnce(this, observer)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent, null)
@@ -2141,13 +2110,6 @@ class MainActivity :
             val fragment = PodcastListFragment.newInstance(discoverList)
             addFragment(fragment)
         }
-    }
-
-    private fun openReferralClaim(code: String) {
-        settings.referralClaimCode.set(code, false)
-        openTab(VR.id.navigation_profile)
-        val fragment = ReferralsGuestPassFragment.newInstance(ReferralsGuestPassFragment.ReferralsPageType.Claim)
-        showBottomSheet(fragment)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

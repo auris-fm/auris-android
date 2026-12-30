@@ -14,11 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import au.com.shiftyjelly.pocketcasts.account.ChangeEmailFragment
+import au.com.shiftyjelly.pocketcasts.account.ChangePwdFragment
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.profile.champion.PocketCastsChampionBottomSheetDialog
@@ -119,13 +120,12 @@ class AccountDetailsFragment : BaseFragment() {
                     PocketCastsChampionBottomSheetDialog().show(childFragmentManager, "pocket_casts_champion_dialog")
                 }
             },
-            onChangeAvatar = { _ ->
-                // Gravatar loading is removed with the avatar row; nothing to open.
+            onChangeEmail = {
+                (requireActivity() as FragmentHostListener).addFragment(ChangeEmailFragment.newInstance())
             },
-            // The password screens are kept as files but are no longer reachable: the rows
-            // stay in the page but do nothing (the account service owns credentials).
-            onChangeEmail = {},
-            onChangePassword = {},
+            onChangePassword = {
+                (requireActivity() as FragmentHostListener).addFragment(ChangePwdFragment.newInstance())
+            },
             onUpgradeToPatron = {
                 val source = OnboardingUpgradeSource.ACCOUNT_DETAILS
                 val onboardingFlow = OnboardingFlow.PatronAccountUpgrade(source)

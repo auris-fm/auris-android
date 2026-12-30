@@ -48,13 +48,12 @@ class RetiredOnboardingRoutesUnreachableTest {
                 it.get(null) as String
             }
             .toSet()
+        // The PlusUpgrade nested object's members are not declared directly on
+        // OnboardingFlowRoutes, so they never appear here; the allowed set is exactly the
+        // top-level route constants.
         val allowed = setOf(
             OnboardingFlowRoutes.ROUTE_SETUP,
             OnboardingFlowRoutes.ROUTE_SIGN_UP,
-            OnboardingFlowRoutes.PlusUpgrade.SOURCE_ARGUMENT_KEY,
-            OnboardingFlowRoutes.PlusUpgrade.FORCE_PURCHASE_ARGUMENT_KEY,
-            OnboardingFlowRoutes.PlusUpgrade.ROUTE,
-            OnboardingFlowRoutes.PlusUpgrade.routeWithSource(OnboardingUpgradeSourceForTest.value),
         )
         val retired = constants - allowed
         assertTrue(
@@ -62,8 +61,4 @@ class RetiredOnboardingRoutesUnreachableTest {
             retired.isEmpty(),
         )
     }
-}
-
-private object OnboardingUpgradeSourceForTest {
-    val value = au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource.PROFILE
 }

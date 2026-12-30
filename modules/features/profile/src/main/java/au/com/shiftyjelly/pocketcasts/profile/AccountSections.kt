@@ -50,7 +50,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 @Composable
 internal fun AccountSections(
     state: AccountSectionsState,
-    onChangeAvatar: (String) -> Unit,
     onChangeEmail: () -> Unit,
     onChangePassword: () -> Unit,
     onUpgradeToPatron: () -> Unit,
@@ -75,12 +74,6 @@ internal fun AccountSections(
             group.forEachIndexed { sectionIndex, section ->
                 HorizontalDivider()
                 when (section) {
-                    AccountSection.ChangeAvatar -> ButtonSection(
-                        section = section,
-                        config = config,
-                        onClick = { state.email?.let(onChangeAvatar) },
-                    )
-
                     AccountSection.ChangeEmail -> ButtonSection(
                         section = section,
                         config = config,
@@ -180,9 +173,6 @@ internal data class AccountSectionsState(
         winbackInitParams = winbackInitParams,
         availableSections = buildList {
             addAll(AccountSection.entries)
-            if (email == null) {
-                remove(AccountSection.ChangeAvatar)
-            }
             // Pocket Casts account management is gone: the account service owns the account, and
             // there is no password, no subscription and no email change to offer. These are not
             // per-user conditions that a future state might flip back on -- the screens behind
@@ -220,10 +210,6 @@ internal enum class AccountSection(
     val titleColor: @Composable ThemeColors.() -> Color = { primaryInteractive01 },
     val descriptionColor: @Composable ThemeColors.() -> Color = { primaryInteractive01 },
 ) {
-    ChangeAvatar(
-        iconId = IR.drawable.ic_profile_circle,
-        titleId = LR.string.profile_change_avatar,
-    ),
     ChangeEmail(
         iconId = IR.drawable.ic_mail,
         titleId = LR.string.profile_change_email_address,
@@ -274,7 +260,6 @@ internal enum class AccountSection(
     companion object {
         val groupedSections = listOf(
             listOf(
-                ChangeAvatar,
                 ChangeEmail,
                 ChangePassword,
                 UpgradeToPatron,
@@ -415,7 +400,6 @@ private fun AccountSectionsPreview() {
                     availableSections = AccountSection.entries,
                     winbackInitParams = WinbackInitParams.Empty,
                 ),
-                onChangeAvatar = { },
                 onChangeEmail = { },
                 onChangePassword = { },
                 onUpgradeToPatron = { },

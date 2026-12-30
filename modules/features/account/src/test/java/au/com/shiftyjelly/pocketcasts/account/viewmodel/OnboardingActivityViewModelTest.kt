@@ -73,7 +73,17 @@ class OnboardingActivityViewModelTest {
     }
 
     @Test
-    fun `given suggested folders exit info, when exit onboarding, then finish with DoneApplySuggestedFolders`() = runTest {
+    fun `given referral exit info, when exit onboarding, then finish with DoneShowWelcomeInReferralFlow`() = runTest {
+        initViewModel(subscription = null)
+
+        viewModel.finishState.test {
+            viewModel.onExitOnboarding(OnboardingExitInfo.ShowReferralWelcome)
+            assert(awaitItem() == OnboardingFinish.DoneShowWelcomeInReferralFlow)
+        }
+    }
+
+    @Test
+    fun `given suggested folders exit info, when exit onboarding, then finish with DoneShowWelcomeInReferralFlow`() = runTest {
         initViewModel(subscription)
 
         viewModel.finishState.test {

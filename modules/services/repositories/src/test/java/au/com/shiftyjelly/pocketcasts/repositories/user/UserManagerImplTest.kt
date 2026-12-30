@@ -190,6 +190,7 @@ class UserManagerImplTest {
         application = mock(),
         settings = settings,
         syncManager = syncManager,
+        subscriptionManager = mock(),
         podcastManager = mock(),
         userEpisodeManager = userEpisodeManager,
         beforeSignOutHooks = beforeSignOutHooks,

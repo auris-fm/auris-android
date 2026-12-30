@@ -15,7 +15,6 @@ import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +70,6 @@ class PlayInAppMessages @Inject constructor(
 
     private companion object {
         val NonPlayPlatforms = setOf(SubscriptionPlatform.iOS, SubscriptionPlatform.Web, SubscriptionPlatform.Gift)
-        val RefreshRetryDelay = 5.seconds
         val PendingMessagesTimeout = 30.minutes
     }
 }

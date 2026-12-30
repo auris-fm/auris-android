@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.subscription
 
 import au.com.shiftyjelly.pocketcasts.payment.PaymentResult
-import au.com.shiftyjelly.pocketcasts.payment.PaymentResultCode
 import au.com.shiftyjelly.pocketcasts.payment.Purchase
 import au.com.shiftyjelly.pocketcasts.payment.PurchaseState
 import au.com.shiftyjelly.pocketcasts.payment.mock.MockPaymentDataSource
@@ -9,11 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
-import org.mockito.kotlin.verify
-import org.mockito.kotlin.whenever
 
 class MockAwarePurchaseApproverTest {
     private val purchase = Purchase(

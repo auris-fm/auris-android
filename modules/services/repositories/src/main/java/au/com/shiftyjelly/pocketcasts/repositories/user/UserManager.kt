@@ -9,7 +9,6 @@ import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.models.db.dao.PlaylistDao
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
-import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.chat.ChatManager
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSync
@@ -24,6 +23,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.FolderManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
+import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
@@ -36,14 +36,12 @@ import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Flowable
-import io.reactivex.Single
 import io.reactivex.rxkotlin.combineLatest
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -51,8 +49,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.rx2.asFlowable
-import kotlinx.coroutines.rx2.rxSingle
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 interface UserManager {
@@ -73,6 +69,7 @@ class UserManagerImpl @Inject constructor(
     @ApplicationContext val application: Context,
     val settings: Settings,
     val syncManager: SyncManager,
+    val subscriptionManager: SubscriptionManager,
     val podcastManager: PodcastManager,
     val userEpisodeManager: UserEpisodeManager,
     private val beforeSignOutHooks: BeforeSignOutHooks,
@@ -164,6 +161,8 @@ class UserManagerImpl @Inject constructor(
                             .onFailure { LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, it, "Failed to delete episode chats on sign out") }
                     }
 
+                    userEpisodeManager.removeCloudStatusFromFiles(playbackManager)
+
                     settings.marketingOptIn.set(false, updateModifiedAt = false)
 
                     eventHorizon.track(
@@ -179,6 +178,7 @@ class UserManagerImpl @Inject constructor(
                     settings.setEndOfYearShowModal(true)
                     endOfYearSync.reset()
                 }
+                subscriptionManager.clearCachedMembership()
             }
         }
         settings.setFullySignedOut(true)

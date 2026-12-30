@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.models.type.SyncStatus
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeDefault
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForPodcast
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForProfile
+import au.com.shiftyjelly.pocketcasts.repositories.di.DefaultDispatcher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import com.automattic.eventhorizon.BookmarkCreatedEvent
 import com.automattic.eventhorizon.BookmarkEnrichmentTriggerType
@@ -38,6 +39,7 @@ class BookmarkManagerImpl @Inject constructor(
     private val eventHorizon: EventHorizon,
     private val syncManager: SyncManager,
     private val bookmarkGenerationAnalytics: BookmarkGenerationAnalytics,
+    @DefaultDispatcher
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BookmarkManager,
     CoroutineScope {

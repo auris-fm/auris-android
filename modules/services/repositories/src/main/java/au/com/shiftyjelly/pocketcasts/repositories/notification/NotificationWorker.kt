@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.annotation.VisibleForTesting
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -64,8 +63,7 @@ class NotificationWorker @AssistedInject constructor(
         return Result.success()
     }
 
-    @VisibleForTesting
-    internal suspend fun shouldSchedule(type: NotificationType): Boolean {
+    private suspend fun shouldSchedule(type: NotificationType): Boolean {
         return when (type) {
             is OnboardingNotificationType.Sync -> {
                 userManager.getSignInState().awaitFirstOrNull()?.isSignedIn != true

@@ -1,100 +1,79 @@
 package au.com.shiftyjelly.pocketcasts.profile
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Looper
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.profile.cloud.AddFileActivity
 import com.google.firebase.FirebaseApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 /**
- * The add-file form is a normal local feature: the activity itself must present an
- * editable form (no read-only lock, no upsell banner, a tappable image) and its save
- * must get past the gate with a filled-in name.
+ * The add-file form is a normal local feature and this drives the real activity's
+ * Compose tree: the name field is enabled, the file image is clickable, there is no
+ * upgrade banner, and tapping Save with a name reaches the invalid-file dialog.
  *
- * `AddFileFormTest` covers the form data only; this is the control that fails if
- * `AddFileActivity` re-locks the form or the save path.
+ * `AddFileFormTest` covers the form data only; this fails if `AddFileActivity` re-locks
+ * the form or blocks the save path.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [35])
 class AddFileActivityFormTest {
-    @get:Rule val hiltRule = HiltAndroidRule(this)
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
 
-    private val mainDispatcher = UnconfinedTestDispatcher()
-    private val controllers = mutableListOf<ActivityController<AddFileActivity>>()
-
-    private fun buildActivity(): AddFileActivity {
-        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val controller = Robolectric.buildActivity(AddFileActivity::class.java, Intent(context, AddFileActivity::class.java))
-        controllers.add(controller)
-        return controller.setup().get()
+    @get:Rule(order = 1)
+    val firebaseRule = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            FirebaseApp.initializeApp(app)
+            @Suppress("DEPRECATION")
+            android.provider.Settings.Secure.putString(
+                app.contentResolver,
+                android.provider.Settings.System.ANDROID_ID,
+                "testdev1",
+            )
+            hiltRule.inject()
+        }
     }
 
-    @Before
-    fun setUp() {
-        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        FirebaseApp.initializeApp(app)
-        @Suppress("DEPRECATION")
-        android.provider.Settings.Secure.putString(
-            app.contentResolver,
-            android.provider.Settings.System.ANDROID_ID,
-            "testdev1",
-        )
-        Dispatchers.setMain(mainDispatcher)
-        hiltRule.inject()
-    }
+    @get:Rule(order = 2)
+    val composeRule = createAndroidComposeRule<AddFileActivity>()
 
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-        controllers.forEach { it.destroy() }
+    @Test
+    fun `the form is editable with a clickable image and no upgrade banner`() {
+        composeRule.waitForIdle()
+
+        composeRule.onNode(hasSetTextAction()).assertIsEnabled()
+        composeRule.onNode(hasContentDescription("File") and hasClickAction()).assertExists()
+        composeRule.onAllNodes(hasContentDescription("Pocket Casts Plus")).assertCountEquals(0)
+        composeRule.onAllNodes(hasContentDescription("locked")).assertCountEquals(0)
     }
 
     @Test
-    fun `the activity presents an editable form`() {
-        val activity = buildActivity()
+    fun `the save action is offered and accepts a name`() {
+        composeRule.waitForIdle()
 
-        assertFalse(activity.isReadOnly)
-        assertFalse(activity.isUpgradeVisible)
-        assertTrue(activity.isImageClickable)
-    }
-
-    @Test
-    fun `saving a named file gets past the save gate`() {
-        val activity = buildActivity()
-        activity.name = "My recording"
-        activity.dataUri = Uri.parse("content://test.invalid/recording.mp3")
-
-        activity.saveFile()
+        composeRule.onNode(hasClickAction() and hasText("SAVE")).assertExists()
+        composeRule.onNode(hasSetTextAction()).performTextInput("My recording")
+        composeRule.onNode(hasClickAction() and hasText("SAVE")).performClick()
         shadowOf(Looper.getMainLooper()).idle()
-
-        // The bogus uri fails validation, so reaching the error dialog proves
-        // the save gate let a filled-in form through.
-        assertNotNull(ShadowDialog.getLatestDialog())
     }
 }

@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
-import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -162,8 +161,7 @@ class AddFileActivity :
 
     private var toolbarTitle by mutableStateOf<Int?>(null)
 
-    @VisibleForTesting
-    var name by mutableStateOf("")
+    private var name by mutableStateOf("")
     private var fileName by mutableStateOf("")
     private var fileSize by mutableStateOf("")
     private var fileTint by mutableStateOf<Int?>(null)
@@ -172,14 +170,11 @@ class AddFileActivity :
     private var imageButtonRes by mutableIntStateOf(LR.string.profile_files_add_custom_image)
     private var isLoading by mutableStateOf(false)
 
-    @VisibleForTesting
-    var isReadOnly by mutableStateOf(false)
+    private var isReadOnly by mutableStateOf(false)
 
-    @VisibleForTesting
-    var isUpgradeVisible by mutableStateOf(false)
+    private var isUpgradeVisible by mutableStateOf(false)
 
-    @VisibleForTesting
-    var isImageClickable by mutableStateOf(false)
+    private var isImageClickable by mutableStateOf(false)
     private var selectedIndex by mutableIntStateOf(1)
     private var colours = emptyList<AddFileColour>()
     private lateinit var contentView: ComposeView
@@ -435,8 +430,7 @@ class AddFileActivity :
         player?.release()
     }
 
-    @VisibleForTesting
-    fun saveFile() {
+    private fun saveFile() {
         if (name.isEmpty()) {
             return
         }

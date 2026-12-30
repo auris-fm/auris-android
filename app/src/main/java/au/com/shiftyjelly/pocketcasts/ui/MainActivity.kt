@@ -195,7 +195,6 @@ import au.com.shiftyjelly.pocketcasts.settings.SettingsFragment
 import au.com.shiftyjelly.pocketcasts.settings.developer.DeveloperFragment
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.settings.whatsnew.WhatsNewFragment
 import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
@@ -445,12 +444,6 @@ class MainActivity :
             is OnboardingFinish.DoneGoToDiscover -> {
                 finishInitialOnboarding()
                 openTab(VR.id.navigation_discover)
-            }
-
-            // The entitlement grants every Plus feature, so no upsell flow
-            // finishes and this result never arrives.
-            is OnboardingFinish.DoneShowPlusPromotion -> {
-                Timber.e("Unexpected result $result from onboarding activity")
             }
 
             is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {

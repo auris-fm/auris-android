@@ -48,7 +48,6 @@ import au.com.shiftyjelly.pocketcasts.models.to.Story
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.utils.ScreenshotCaptureDetector
 import au.com.shiftyjelly.pocketcasts.utils.Util
@@ -96,12 +95,6 @@ class StoriesActivity : ComponentActivity() {
         when (result) {
             is OnboardingFinish.Done, is OnboardingFinish.DoneGoToDiscover -> {
                 settings.setHasDoneInitialOnboarding()
-            }
-
-            // The entitlement grants every Plus feature, so no upsell flow
-            // finishes and this result never arrives.
-            is OnboardingFinish.DoneShowPlusPromotion -> {
-                Timber.e("Unexpected result $result from onboarding activity")
             }
 
             is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {

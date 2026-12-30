@@ -86,12 +86,6 @@ class SuggestedFoldersFragment : BaseDialogFragment() {
             -> {
                 Timber.w("Unexpected onboarding result: $result")
             }
-
-            // The entitlement grants every Plus feature, so no upsell flow
-            // finishes and this result never arrives.
-            is OnboardingFinish.DoneShowPlusPromotion -> {
-                Timber.w("Unexpected onboarding result: $result")
-            }
         }
     }
 

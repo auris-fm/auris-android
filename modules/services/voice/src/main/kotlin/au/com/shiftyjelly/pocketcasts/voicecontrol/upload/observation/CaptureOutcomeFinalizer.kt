@@ -32,18 +32,6 @@ import timber.log.Timber
  *    validates generation + presence + not-sealed and seals under ONE sink-lock boundary;
  *  - a purge notification cancels only registrations from BEFORE that purge (generation
  *    filter), so a capture registered after the purge keeps its valid timer.
- *  - ONE [Registration] per capture; entry inserted BEFORE the coroutine launches; removal is
- *    identity-safe (`remove(id, reg)`) and [runDeadline] cleans up in `finally` on any
- *    exception/cancellation path (62023896 #2/#3);
- *  - REGISTRATION is validated against the sink ([canAcceptOutcomeWaitRegistration]:
- *    generation + presence + unsealed + no publishable terminal) and promptly dropped when a
- *    callback arrives for an already-sealed/released/purged capture; ACTUAL SEALING cancels
- *    the timer through the sink's [onCaptureSealed] hook, alongside release, revocation, and
- *    disposal (62023896 #2);
- *  - the FIRING decision is atomic: [ContributionRetentionSink.sealExpiredOutcome]`(id, gen)`
- *    validates generation + presence + not-sealed and seals under ONE sink-lock boundary;
- *  - a purge notification cancels only registrations from BEFORE that purge (generation
- *    filter), so a capture registered after the purge keeps its valid timer.
  *
  * Production wires [PRODUCTION_OUTCOME_WAIT_MS]; there is no inactive mode.
  *
@@ -62,8 +50,6 @@ class CaptureOutcomeFinalizer(
      *  completion-frozen deadline and the remaining-duration computation agree. */
     private val nowMs: () -> Long,
 ) {
-    val expiredReason: String get() = SealedCapture.CAUSE_OUTCOME_WAIT_EXPIRED
-
     /** ONE owned registration per capture; removal is identity-safe by (id, registration). */
     private class Registration(val captureId: UUID, val generation: Long, val deadlineAtMs: Long) {
         @Volatile

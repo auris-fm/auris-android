@@ -144,9 +144,9 @@ class GoogleMlKitTranslator @Inject constructor() :
      */
     internal fun mapLanguage(language: String): String? {
         return when (language.lowercase(Locale.ROOT)) {
+            // Cantonese -> Mandarin Chinese (closest supported model)
             "zh", "yue" -> "zh"
 
-            // Cantonese -> Mandarin Chinese (closest supported model)
             "ja" -> "ja"
 
             "ko" -> "ko"

@@ -12,6 +12,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSigna
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
@@ -187,6 +188,7 @@ class VoiceAsrEngineBargeInTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             cloudAnswerBargeIn = bargeIn,
             inProgressUtterance = reader,
             routeOutputLatencyMs = routeOutputLatencyMs,

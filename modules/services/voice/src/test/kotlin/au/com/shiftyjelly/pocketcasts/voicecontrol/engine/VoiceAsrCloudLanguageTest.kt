@@ -27,6 +27,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudConversationAdmission
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudPlaybackContextState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudRouteSink
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor
@@ -320,6 +321,7 @@ class VoiceAsrCloudLanguageTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         val completed = CompletableDeferred<Unit>()

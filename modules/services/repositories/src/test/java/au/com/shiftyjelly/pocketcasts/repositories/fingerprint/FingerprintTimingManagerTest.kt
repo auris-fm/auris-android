@@ -28,28 +28,18 @@ class FingerprintTimingManagerTest {
         )
     }
 
-    private fun setPrivateField(target: Any, name: String, value: Any?) {
-        val field = target.javaClass.getDeclaredField(name)
-        field.isAccessible = true
-        field.set(target, value)
-    }
-
     private fun replaceMapping(manager: FingerprintTimingManager, entries: List<FingerprintTimingManager.TimeMappingEntry>) {
-        val field = manager.javaClass.getDeclaredField("mapping")
-        field.isAccessible = true
-        (field.get(manager) as MappingAccumulator)
-            .replaceAll(entries)
+        manager.replaceMappingForTest(entries)
     }
 
     @Test
     fun `episode, digest and matched position are bound to one map snapshot across a replacement`() {
-        // Reviewer finding 1: reading matchedReferenceTime and the version separately lets a
+        // Reading matchedReferenceTime and the version separately lets a
         // reset/rebind or a same-episode reference replacement pair an OLD position with a NEW
         // digest. The digest is published together with the entries, so a read is always one whole
         // snapshot: the version never runs ahead of the entries it belongs to.
         val manager = newManager()
-        setPrivateField(manager, "activeEpisodeUuid", "ep")
-        setPrivateField(manager, "activeReferenceVersion", "v1")
+        manager.setActiveReferenceForTest("ep", "v1")
         // A dense-enough map (gaps well under the highlight gap) around playback 15s:
         // playback p maps to reference 2p.
         for (p in 10..20) {
@@ -65,7 +55,7 @@ class FingerprintTimingManagerTest {
         // reference bytes. Until the new map is published, a read still sees the WHOLE old snapshot;
         // after it, the whole new one. Neither pairs v2 with the old map's position, and the new
         // position differs from the old one, so a mixed pair could not pass silently.
-        setPrivateField(manager, "activeReferenceVersion", "v2")
+        manager.setActiveReferenceForTest("ep", "v2")
         assertEquals(
             "before publication the read is still entirely the old snapshot",
             Pair("v1", 30_000L),
@@ -84,21 +74,18 @@ class FingerprintTimingManagerTest {
         )
 
         // RESET: the whole snapshot is retired, not just the digest.
-        val reset = manager.javaClass.getDeclaredMethod("resetState")
-        reset.isAccessible = true
-        reset.invoke(manager)
+        manager.resetStateForTest()
         assertEquals(null, manager.activeReference(15_000))
     }
 
     @Test
     fun `unknown provenance keeps the episode and mapped position in the real manager`() {
-        // Reviewer correction: activeReference used to early-return when the digest was cleared,
+        // activeReference used to early-return when the digest was cleared,
         // discarding a valid mapped position. The cloud-only path clears the digest while
         // processCloudMatches still publishes usable entries -- the position must survive with a
         // null version; only the version is omitted downstream.
         val manager = newManager()
-        setPrivateField(manager, "activeEpisodeUuid", "ep")
-        setPrivateField(manager, "activeReferenceVersion", null)
+        manager.setActiveReferenceForTest("ep", null)
         for (p in 10..20) {
             manager.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = p.toDouble(), referenceTime = (p * 2).toDouble()))
         }
@@ -112,8 +99,7 @@ class FingerprintTimingManagerTest {
     @Test
     fun `a playback time outside matched content yields no position but the snapshot is still one object`() {
         val manager = newManager()
-        setPrivateField(manager, "activeEpisodeUuid", "ep")
-        setPrivateField(manager, "activeReferenceVersion", "v1")
+        manager.setActiveReferenceForTest("ep", "v1")
         manager.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 10.0, referenceTime = 20.0))
 
         // Far outside the map: no matched position, and the caller must not send provenance for it.

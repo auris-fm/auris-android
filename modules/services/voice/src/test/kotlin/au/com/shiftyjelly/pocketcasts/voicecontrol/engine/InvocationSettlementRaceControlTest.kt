@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ExecutionOutcome
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -127,6 +128,7 @@ class InvocationSettlementRaceControlTest {
                 retentionSink = sink,
                 segmentObserver = observer,
                 context = org.mockito.kotlin.mock(),
+                playbackContext = EmptyPlaybackContextProvider,
             )
         }
     }

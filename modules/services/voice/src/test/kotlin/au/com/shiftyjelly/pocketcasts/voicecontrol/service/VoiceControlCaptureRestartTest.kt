@@ -37,6 +37,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidAudioRouteMonitor
@@ -594,6 +595,7 @@ class VoiceControlCaptureRestartTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
 
         val backendSelector = mock(AsrBackendSelector::class.java)

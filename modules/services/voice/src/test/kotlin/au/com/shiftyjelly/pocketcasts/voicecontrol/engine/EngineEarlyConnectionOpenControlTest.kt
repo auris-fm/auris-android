@@ -18,6 +18,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudRouteSink
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackSink
@@ -136,6 +137,7 @@ class EngineEarlyConnectionOpenControlTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context(),
+            playbackContext = EmptyPlaybackContextProvider,
             earlyConnectionOpener = opener,
         )
         engine.scope = scope

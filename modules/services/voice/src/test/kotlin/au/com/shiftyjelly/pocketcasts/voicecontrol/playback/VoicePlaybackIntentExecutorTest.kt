@@ -687,7 +687,7 @@ class VoicePlaybackIntentExecutorTest {
 
     @Test
     fun `an utterance that began with nothing playing keeps that answer instead of a later reading`() = runTest {
-        // @reviewer's distinction: an EMPTY snapshot is not the same as NO snapshot. A discovery turn
+        // An EMPTY snapshot is not the same as NO snapshot. A discovery turn
         // spoken with nothing playing legitimately captures an empty context. If the executor treats
         // empty as absent it re-samples at dispatch, and the turn is then described by an episode the
         // speaker was not listening to when they spoke -- the exact resample, just in the other

@@ -1595,7 +1595,7 @@ class CloudRouteSinkTest {
 
     @Test
     fun `a reference version without its mapped position is not sent`() = runTest {
-        // Reviewer finding 2: in an unmatched or ad region the snapshot can carry a known digest
+        // In an unmatched or ad region the snapshot can carry a known digest
         // with no mapped position. The wire contract requires omission then -- provenance for a
         // moment the map never measured would claim the speaker heard content of that provenance.
         val deps = TestDeps(
@@ -1666,7 +1666,7 @@ class CloudRouteSinkTest {
 
     @Test
     fun `a captured snapshot keeps its empty reference history even when saved state exists`() = runTest {
-        // @reviewer's sink-enrichment finding: buildRouteContext filled an empty recent/previous from
+        // buildRouteContext filled an empty recent/previous from
         // live saved state AT PREPARATION. A snapshot captured at the utterance boundary must reach
         // the wire exactly as captured -- a same-episode action completing during ASR must not attach
         // references that did not exist when speech began.

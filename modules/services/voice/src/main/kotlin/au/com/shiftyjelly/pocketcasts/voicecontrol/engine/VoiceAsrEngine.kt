@@ -110,11 +110,8 @@ class VoiceAsrEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     /**
      * Supplies the playback snapshot captured at UTTERANCE START (core c6ebc2ed).
-     *
-     * Optional so existing construction sites keep compiling; when absent the pipeline simply has no
-     * snapshot to carry, and the executor's provider fallback applies unchanged.
      */
-    private val playbackContext: PlaybackContextProvider? = null,
+    private val playbackContext: PlaybackContextProvider,
     /** One clock for every timing mark, so the table's differences are real quantities. The
      * table's own clock (TurnTimingRecord.clockNanos) shares this base, so request-id stamps and
      * stage marks are comparable; System.nanoTime is CLOCK_MONOTONIC, so unit tests need no
@@ -530,7 +527,7 @@ class VoiceAsrEngine @Inject constructor(
                             // seconds. Reading it later -- at SpeechEnded, or at dispatch -- describes
                             // the turn by whatever was playing by then instead of what the speaker was
                             // hearing when they began.
-                            speechStartSnapshot = playbackContext?.current()
+                            speechStartSnapshot = playbackContext.current()
                             // PER-SPEECH IDENTITY (one failure per interrupt): every SpeechStarted
                             // carries the onset time the VAD stamped where it fired on the audio
                             // thread — processed here whenever the sequential flow reaches it
@@ -1124,21 +1121,27 @@ class VoiceAsrEngine @Inject constructor(
     )
 
     /**
+     * The snapshot captured when THIS segment started speaking, consumed once per segment. Taken
+     * at [VoiceSegmenterResult.SpeechStarted] and read here, so the value carried to the dispatch
+     * is the moment the speaker began -- not the moment the segment was classified, and not the
+     * moment the turn is sent. Consuming it (rather than leaving it) keeps one segment's snapshot
+     * from describing the next.
+     *
+     * A missed capture returns null rather than reading the provider at SpeechEnded: the snapshot
+     * must describe speech start, and a late read would be marked as captured.
+     */
+    private fun takeSpeechStartSnapshot(): PlaybackContext? {
+        val snapshot = speechStartSnapshot
+        speechStartSnapshot = null
+        return snapshot
+    }
+
+    /**
      * Whether the utterance is the wake word and nothing else, from the detector's timing rather
      * than from the text: if the completion band covers the speech, nothing was said after the
      * wake. `speechEndSample` is 0 when the segmenter does not report it, and 0 must read as
      * unknown — otherwise every capture would look wake-only and every turn would go silent.
      */
-    // The snapshot captured when THIS segment STARTED speaking, consumed once per segment. Taken at
-    // `SpeechStarted` and read here, so the value carried to the dispatch is the moment the speaker
-    // began -- not the moment the segment was classified, and not the moment the turn is sent.
-    // Consuming it (rather than leaving it) keeps one segment's snapshot from describing the next.
-    private fun takeSpeechStartSnapshot(): PlaybackContext? {
-        val snapshot = speechStartSnapshot ?: playbackContext?.current()
-        speechStartSnapshot = null
-        return snapshot
-    }
-
     private fun isWakeOnly(request: TranscribeRequest): Boolean = request.speechEndSample > 0 &&
         request.completionSample + (request.sampleRateHz * WAKE_ONLY_TOLERANCE_MS / 1000) >=
         request.speechEndSample
@@ -1346,6 +1349,22 @@ class VoiceAsrEngine @Inject constructor(
     }
 
     private suspend fun shouldTranscribe(
+        segment: VoiceSegmenterResult.SpeechEnded,
+        capture: CaptureContext?,
+        timing: TurnTimingRecord,
+        captureSeqAtStart: Long,
+    ): TranscribeRequest? {
+        // A segment that is dropped here (wake stage only, wake-word-only, no grace, mode off) ends
+        // the utterance without a request: the snapshot taken at its SpeechStarted must not carry
+        // over to the next utterance's SpeechEnded if that one never reports SpeechStarted.
+        try {
+            return shouldTranscribeRequest(segment, capture, timing, captureSeqAtStart)
+        } finally {
+            speechStartSnapshot = null
+        }
+    }
+
+    private suspend fun shouldTranscribeRequest(
         segment: VoiceSegmenterResult.SpeechEnded,
         capture: CaptureContext?,
         timing: TurnTimingRecord,
@@ -2286,6 +2305,9 @@ class VoiceAsrEngine @Inject constructor(
         // A stopped pipeline releases every held no-queue slot: the recognition jobs are
         // retired below, so no signal may survive a stop and wedge a later session.
         executionSignals.clear()
+        // A stop mid-utterance discards the snapshot taken at its SpeechStarted: a later utterance
+        // that never reports SpeechStarted must not inherit it.
+        speechStartSnapshot = null
         // Listening closure: discard ONLY the current partial through the same serialized
         // observer lifecycle (one monitor guards pipeline events and external signals alike);
         // never resume capture to complete an example. Completed contributions survive.

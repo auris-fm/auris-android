@@ -18,6 +18,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
@@ -254,6 +255,7 @@ class EngineHandoverReleaseTest {
             retentionSink = retentionSinkOverride ?: mock(),
             segmentObserver = segmentObserver,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
             // Virtual by default: FIFO on the test scheduler, exactly the pre-injection
@@ -868,6 +870,7 @@ class EngineHandoverReleaseTest {
             retentionSink = mock(),
             segmentObserver = mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
             // Keep recognition on the test scheduler: virtual, FIFO — the pre-injection behaviour.
@@ -956,6 +959,7 @@ class EngineHandoverReleaseTest {
             retentionSink = mock(),
             segmentObserver = mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
             // Keep recognition on the test scheduler: virtual, FIFO — the pre-injection behaviour.

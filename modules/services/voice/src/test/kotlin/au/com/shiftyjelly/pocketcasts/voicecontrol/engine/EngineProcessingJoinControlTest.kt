@@ -6,6 +6,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRendere
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
@@ -107,6 +108,7 @@ class EngineProcessingJoinControlTest {
             retentionSink = ContributionRetentionSink(),
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         ).also { it.scope = scope }
     }
 

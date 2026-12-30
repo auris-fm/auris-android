@@ -1054,17 +1054,16 @@ class FingerprintTimingManager @Inject constructor(
     @Volatile
     private var lastMatchedContentResult = true
 
-    /** Reference time gated on matched content. Returns null during ads or unmapped regions. */
-
-    // One consistent snapshot of the active reference: episode, digest and matched position read
-    // from the SAME immutable publication (reviewer finding on the provenance follow-up). Reading
-    // matchedReferenceTime and activeReferenceVersion separately lets a reset/rebind or a
-    // same-episode reference replacement between the two reads pair an OLD position with a NEW
-    // digest -- provenance for a moment the new map never measured. The digest is published
-    // together with the mapping entries, so one volatile read binds all three and a replacement is
-    // visible only as a whole new snapshot. Null when there is no active mapping; null position when
-    // the playback time is not within matched content, which the caller must treat as "no provenance
-    // this instant" rather than "provenance without a position".
+    /**
+     * One consistent snapshot of the active reference: episode, digest and matched position read
+     * from the SAME immutable publication. Reading matchedReferenceTime and activeReferenceVersion
+     * separately lets a reset/rebind or a same-episode reference replacement between the two reads
+     * pair an OLD position with a NEW digest -- provenance for a moment the new map never measured.
+     * The digest is published together with the mapping entries, so one volatile read binds all
+     * three and a replacement is visible only as a whole new snapshot. Null when there is no active
+     * mapping; null position when the playback time is not within matched content, which the caller
+     * must treat as "no provenance this instant" rather than "provenance without a position".
+     */
     data class ActiveReference(
         val episodeUuid: String,
         val referenceVersion: String?,
@@ -1086,6 +1085,7 @@ class FingerprintTimingManager @Inject constructor(
         )
     }
 
+    /** Reference time gated on matched content. Returns null during ads or unmapped regions. */
     fun matchedReferenceTime(forPlaybackTimeMs: Int): Double? = matchedReferenceTimeFrom(snapshotPlaybackToReference, forPlaybackTimeMs)
 
     private fun matchedReferenceTimeFrom(entries: List<TimeMappingEntry>, forPlaybackTimeMs: Int): Double? {
@@ -1153,7 +1153,6 @@ class FingerprintTimingManager @Inject constructor(
         currentSharedCacheKey = null
         currentDurationSec = 0.0
         currentReferenceData = null
-        activeReferenceVersion = null
         currentReferenceFilePath = null
         currentReference = null
         currentMatcher?.close()
@@ -1161,7 +1160,6 @@ class FingerprintTimingManager @Inject constructor(
         cloudMatcher?.close()
         cloudMatcher = null
         cloudFirstMappingLogged = false
-        activeEpisodeUuid = null
         hasReachedActive = false
         hasTrackedFailure = false
         preparationStartMs = 0
@@ -1170,6 +1168,18 @@ class FingerprintTimingManager @Inject constructor(
         currentTrigger = PrepareTrigger.PLAYBACK
         retainedTrigger = null
     }
+
+    /** Test seam: bind the active episode/digest the way a reference bind would. */
+    internal fun setActiveReferenceForTest(episodeUuid: String?, referenceVersion: String?) {
+        activeEpisodeUuid = episodeUuid
+        activeReferenceVersion = referenceVersion
+    }
+
+    /** Test seam: run the same state reset a rebind/stop does. */
+    internal fun resetStateForTest() = resetState()
+
+    /** Test seam: replace the mapping entries the way a fresh map publication would. */
+    internal fun replaceMappingForTest(entries: List<TimeMappingEntry>) = mapping.replaceAll(entries)
 
     private fun retainTrigger(trigger: PrepareTrigger) {
         if (trigger == PrepareTrigger.CHAT || trigger == PrepareTrigger.BOOKMARK) {
@@ -1388,15 +1398,17 @@ class FingerprintTimingManager @Inject constructor(
             null
         }
 
+        // THE PROVENANCE IS THE ACTIVE MAP'S OWN REFERENCE BYTES: exactly the data the mapping
+        // cache validates and a fresh map is built from. Hashed BEFORE taking the lock, since the
+        // digest is over the whole reference file.
+        val referenceVersion = FingerprintMappingCache.referenceDataVersion(referenceData)
         mutex.withLock {
             if (gen != generation) {
                 matcher.close()
                 return
             }
             currentReferenceData = referenceData
-            // THE PROVENANCE IS THE ACTIVE MAP'S OWN REFERENCE BYTES: exactly the data the mapping
-            // cache validates and a fresh map is built from, hashed once here.
-            activeReferenceVersion = FingerprintMappingCache.referenceDataVersion(referenceData)
+            activeReferenceVersion = referenceVersion
             currentReferenceFilePath = refPath
             currentReference = reference
             currentMatcher = matcher

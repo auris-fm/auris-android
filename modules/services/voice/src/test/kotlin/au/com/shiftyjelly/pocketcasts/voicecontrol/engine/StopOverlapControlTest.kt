@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CompletionHandoff
@@ -157,6 +158,7 @@ class StopOverlapControlTest {
                     },
                 ),
                 context = mock(),
+                playbackContext = EmptyPlaybackContextProvider,
             )
             counter.incrementAndGet()
             return Fixture(engine, captureId, applied, retention)

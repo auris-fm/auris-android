@@ -30,6 +30,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.TranslationKind
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
@@ -166,6 +167,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
 
         engine.scope = this
@@ -420,6 +422,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
 
         val handledIntents = mutableListOf<VoiceIntent>()
@@ -521,6 +524,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
 
         engine.scope = this
@@ -577,6 +581,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
 
         engine.scope = this
@@ -816,6 +821,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
 
         engine.scope = this
@@ -952,6 +958,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         val handledIntents = mutableListOf<VoiceIntent>()
@@ -1019,6 +1026,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         val handledIntents = mutableListOf<VoiceIntent>()
@@ -1090,6 +1098,141 @@ class VoiceAsrEngineTest {
         // cloud path's own failure tone) is what the user hears.
         verify(audioFeedbackRenderer, never()).submitEarcon(any())
 
+        engine.stop()
+    }
+
+    @Test
+    fun `a cloud escalation carries the snapshot captured at speech start`() = runTest {
+        // The escalation is an ordinary cloud turn: it must carry the speech-start snapshot like a
+        // chosen cloud_route does, not fall back to a dispatch-time read.
+        val provider = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider {
+            override fun current() = PlaybackContext(
+                episodeId = "episode-Escalated",
+                podcastId = "podcast-Escalated",
+                clientPositionMs = 55_000L,
+                referencePositionMs = 53_000L,
+            )
+        }
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            ),
+        )
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = false,
+                confidence = 0f,
+                completionSample = 4000,
+            ),
+        )
+        val intents = mutableListOf<VoiceIntent>()
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = FailingRecognizer(RouterStageDiagnostic.REASON_MAPPER_OR_DIALOG_FAILED),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = signal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            playbackContext = provider,
+        )
+        engine.scope = this
+        engine.start(
+            backend = FakeAsrBackend("what did the guests say about sleep"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                false
+            },
+        )
+        advanceUntilIdle()
+
+        val cloud = intents.filterIsInstance<VoiceIntent.CloudRoute>().single()
+        assertEquals(VoiceIntent.CloudRouteOrigin.RoutingFailure, cloud.origin)
+        assertEquals("the escalated turn carries the speech-start episode", "episode-Escalated", cloud.context?.episodeId)
+        assertEquals("and the speech-start position", 55_000L, cloud.context?.clientPositionMs)
+        engine.stop()
+    }
+
+    @Test
+    fun `a wake-positive utterance carries the snapshot captured at speech start`() = runTest {
+        // The addressed path builds its request before the normal one; the snapshot must ride it
+        // exactly as it rides a wake-negative utterance.
+        val provider = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider {
+            override fun current() = PlaybackContext(
+                episodeId = "episode-Wake",
+                podcastId = "podcast-Wake",
+                clientPositionMs = 77_000L,
+            )
+        }
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechStarted(0L),
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            ),
+        )
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = true,
+                confidence = 0.95f,
+                completionSample = 800,
+                threshold = 0.812f,
+            ),
+        )
+        val intents = mutableListOf<VoiceIntent>()
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.CloudRoute(request = "play something")),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = GracePeriodSignal(timeoutMs = 30_000L),
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            playbackContext = provider,
+        )
+        engine.scope = this
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                true
+            },
+        )
+        advanceUntilIdle()
+
+        val cloud = intents.filterIsInstance<VoiceIntent.CloudRoute>().single()
+        assertEquals("the wake-positive turn carries the speech-start episode", "episode-Wake", cloud.context?.episodeId)
+        assertEquals("and the position", 77_000L, cloud.context?.clientPositionMs)
         engine.stop()
     }
 
@@ -1295,6 +1438,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -1365,6 +1509,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
 
@@ -1438,6 +1583,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
 
@@ -1495,6 +1641,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -1572,6 +1719,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -1637,6 +1785,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             templateResolver = templateResolver,
             currentLocale = currentLocale,
         )
@@ -1694,6 +1843,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -1751,6 +1901,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -1801,6 +1952,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -1852,6 +2004,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         val canaryResult = CanaryFlashBackend.asrResultForTranslatedText(
@@ -1921,6 +2074,7 @@ class VoiceAsrEngineTest {
                 retentionSink = retentionSink,
                 segmentObserver = observer,
                 context = context,
+                playbackContext = EmptyPlaybackContextProvider,
             )
             engine.scope = this
 
@@ -1999,6 +2153,7 @@ class VoiceAsrEngineTest {
                 retentionSink = retentionSink,
                 segmentObserver = observer,
                 context = context,
+                playbackContext = EmptyPlaybackContextProvider,
             )
             engine.scope = this
 
@@ -2055,6 +2210,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -2222,6 +2378,7 @@ class VoiceAsrEngineTest {
             retentionSink = sink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
     }
@@ -2467,6 +2624,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -2568,6 +2726,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -2678,6 +2837,7 @@ class VoiceAsrEngineTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -2954,6 +3114,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = admittingObserver,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         val tokens = mutableListOf<VoiceAsrEngine.InvocationToken>()
@@ -3037,6 +3198,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = admittingObserver,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         var stopped: VoiceAsrEngine.InvocationToken? = null
@@ -3121,16 +3283,27 @@ class VoiceAsrEngineTest {
         signal.onWakeWordDetected()
 
         // The provider is read EXACTLY ONCE, at SpeechStarted. Any later read would be a resample.
+        // A later read returns a DIFFERENT value, so a capture taken at SpeechEnded (or a fallback
+        // read there) would be visibly wrong rather than accidentally equal.
         var reads = 0
         val provider = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider {
             override fun current(): PlaybackContext {
                 reads++
-                return PlaybackContext(
-                    episodeId = "episode-A",
-                    podcastId = "podcast-A",
-                    clientPositionMs = 120_000L,
-                    referencePositionMs = 118_000L,
-                )
+                return if (reads == 1) {
+                    PlaybackContext(
+                        episodeId = "episode-A",
+                        podcastId = "podcast-A",
+                        clientPositionMs = 120_000L,
+                        referencePositionMs = 118_000L,
+                    )
+                } else {
+                    PlaybackContext(
+                        episodeId = "episode-LATER",
+                        podcastId = "podcast-LATER",
+                        clientPositionMs = 999_000L,
+                        referencePositionMs = 998_000L,
+                    )
+                }
             }
         }
 
@@ -3203,6 +3376,76 @@ class VoiceAsrEngineTest {
         assertEquals("the position the speaker heard", 120_000L, cloud.context?.clientPositionMs)
         assertEquals("still exactly one boundary read after dispatch -- no resample", 1, reads)
         engine.stop()
+    }
+
+    /**
+     * A missed speech-start capture is not refilled at SpeechEnded: the snapshot stays null and the
+     * executor's live fallback describes the turn, rather than a read presented as a captured one.
+     */
+    @Test
+    fun `a missed speech-start capture carries no snapshot rather than reading at the end`() = runTest {
+        var reads = 0
+        val provider = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider {
+            override fun current(): PlaybackContext {
+                reads++
+                return PlaybackContext(episodeId = "episode-LATER", clientPositionMs = 999_000L)
+            }
+        }
+        val intents = mutableListOf<VoiceIntent>()
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = false,
+                confidence = 0f,
+                completionSample = 4000,
+            ),
+        )
+        // ONLY a SpeechEnded: no SpeechStarted, so no capture was taken for this segment.
+        val segments = flow {
+            emit(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            )
+        }
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(voiceAudioProcessor.speechPcmSize()).thenReturn(800)
+        `when`(voiceAudioProcessor.drainSpeechPcm(any())).thenReturn(800)
+
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = RecordingRecognizer(VoiceIntent.CloudRoute(request = "play something")),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = GracePeriodSignal(),
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            playbackContext = provider,
+        )
+        engine.scope = this
+
+        engine.start(
+            backend = FakeAsrBackend("play something"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ ->
+                intents += intent
+                true
+            },
+        )
+        advanceUntilIdle()
+        engine.stop()
+
+        assertEquals("no read at SpeechEnded for a missed capture", 0, reads)
+        val cloud = intents.filterIsInstance<VoiceIntent.CloudRoute>().single()
+        assertNull("no snapshot means the context is unset (the executor's live read applies)", cloud.context)
     }
 
     private class GatingCloudRecognizer(
@@ -3375,6 +3618,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -3491,6 +3735,7 @@ class VoiceAsrEngineTest {
             retentionSink = sink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -3689,6 +3934,7 @@ class VoiceAsrEngineTest {
             retentionSink = sink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         val start: () -> Unit = {
@@ -3812,6 +4058,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
@@ -3905,6 +4152,7 @@ class VoiceAsrEngineTest {
                 retentionSink = retentionSink,
                 segmentObserver = observer,
                 context = context,
+                playbackContext = EmptyPlaybackContextProvider,
             )
             engine.scope = this
             engine.start(
@@ -4022,6 +4270,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             cloudAnswerBargeIn = bargeIn,
         )
         engine.scope = this
@@ -4111,6 +4360,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -4218,6 +4468,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -4307,6 +4558,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -4370,6 +4622,7 @@ class VoiceAsrEngineTest {
             retentionSink = retentionSink,
             segmentObserver = observer,
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(

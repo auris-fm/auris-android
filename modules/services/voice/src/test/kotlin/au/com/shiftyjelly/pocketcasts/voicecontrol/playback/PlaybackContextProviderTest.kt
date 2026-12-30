@@ -97,7 +97,7 @@ class PlaybackContextProviderTest {
         )
         whenever(playbackManager.getCurrentEpisode()).thenReturn(episode)
         whenever(playbackManager.playbackStateRelay).thenReturn(BehaviorRelay.createDefault(playbackState).toSerialized())
-        // The ad-region contrast (reviewer finding 2): a KNOWN digest for an instant the map did
+        // The ad-region contrast: a KNOWN digest for an instant the map did
         // not measure is NOT sent -- no mapped position means no provenance.
         whenever(
             fingerprintTimingManager.activeReference(42_500),

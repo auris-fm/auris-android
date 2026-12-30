@@ -5,6 +5,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineQuiescence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionGate
@@ -90,6 +91,7 @@ class EngineUnfinishedSnapshotControlTest {
             retentionSink = ContributionRetentionSink(),
             segmentObserver = observer,
             context = mock(android.content.Context::class.java),
+            playbackContext = EmptyPlaybackContextProvider,
             unfinished = unfinished,
         ).also { it.scope = scope }
     }

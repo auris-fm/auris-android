@@ -26,7 +26,7 @@ class PlaybackManagerPlaybackContextProvider @Inject constructor(
             playbackState.episodeUuid == episode.uuid -> playbackState.positionMs.toLong()
             else -> episode.playedUpToMs.toLong()
         }
-        // ONE CONSISTENT MANAGER SNAPSHOT (reviewer finding on the provenance follow-up): episode,
+        // ONE CONSISTENT MANAGER SNAPSHOT : episode,
         // mapped position and digest are read together, so a reset/rebind or a same-episode
         // reference replacement between two separate reads can never pair an old position with a new
         // digest. The version is bound to the MATCHED position -- in an unmatched or ad region there

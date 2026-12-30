@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.delay
@@ -134,6 +135,7 @@ class TurnTimingWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
         )
         engine.scope = this
@@ -256,6 +258,7 @@ class TurnTimingWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
         )
         engine.scope = this
@@ -370,6 +373,7 @@ class TurnTimingWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
         )
         engine.scope = this
@@ -470,6 +474,7 @@ class TurnTimingWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
         )
         engine.scope = this
         engine.start(
@@ -581,6 +586,7 @@ class TurnTimingWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
         )
         engine.scope = this
@@ -709,6 +715,7 @@ class TurnTimingWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context,
+            playbackContext = EmptyPlaybackContextProvider,
             elapsedClockMs = { 5_000_000L },
         )
         engine.scope = this

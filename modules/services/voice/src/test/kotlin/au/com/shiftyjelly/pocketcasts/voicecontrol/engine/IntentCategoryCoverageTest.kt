@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.EmptyPlaybackContextProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver
@@ -48,6 +49,7 @@ class IntentCategoryCoverageTest {
             retentionSink = ContributionRetentionSink(),
             segmentObserver = mock<SegmentObserver>(),
             context = mock<Context>(),
+            playbackContext = EmptyPlaybackContextProvider,
         )
         return engine.intentCategory(intent)
     }

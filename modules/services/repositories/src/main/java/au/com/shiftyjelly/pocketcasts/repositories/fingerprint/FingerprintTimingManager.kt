@@ -422,7 +422,7 @@ class FingerprintTimingManager @Inject constructor(
     private val _stateFlow = MutableStateFlow<State>(State.Idle)
     val stateFlow: StateFlow<State> = _stateFlow.asStateFlow()
     val state: State get() = _stateFlow.value
-    val mappingSnapshot: List<TimeMappingEntry> get() = snapshotPlaybackToReference
+    val mappingSnapshot: List<TimeMappingEntry> get() = publication.mappingSnapshot
 
     /**
      * The same anchors ordered by REFERENCE time. Consumers that convert reference→playback --
@@ -430,16 +430,13 @@ class FingerprintTimingManager @Inject constructor(
      * while reference time strictly increases with playback time, and a small backward reference
      * step breaks that agreement.
      */
-    val referenceMappingSnapshot: List<TimeMappingEntry> get() = snapshotReferenceToPlayback
+    val referenceMappingSnapshot: List<TimeMappingEntry> get() = publication.referenceMappingSnapshot
 
     // Monotonic counter bumped on every snapshot publish, so consumers can react to mapping growth.
-    private val _mappingVersion = MutableStateFlow(0L)
-    val mappingVersion: StateFlow<Long> = _mappingVersion.asStateFlow()
+    val mappingVersion: StateFlow<Long> get() = publication.mappingVersion
 
     /** Episode the current mapping belongs to, or null when idle. Safe to read off the UI thread. */
-    @Volatile
-    var activeEpisodeUuid: String? = null
-        private set
+    val activeEpisodeUuid: String? get() = publication.activeEpisodeUuid
 
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val mutex = Mutex()
@@ -447,37 +444,7 @@ class FingerprintTimingManager @Inject constructor(
 
     // Mapping state: writers mutate the accumulator under mutex, then atomically publish via @Volatile.
     // Readers access the snapshot without locking, safe for use from the UI thread.
-    private val mapping = MappingAccumulator()
-
-    @Volatile
-    private var snapshotPlaybackToReference: List<TimeMappingEntry> = emptyList()
-
-    /**
-     * The immutable publication backing [activeReference]: the mapping entries are published
-     * TOGETHER with the episode and digest they belong to, so a reader can never combine one map's
-     * position with another map's provenance. A reset/rebind replaces this object wholesale.
-     */
-    private data class PublishedReference(
-        val playbackToReference: List<TimeMappingEntry>,
-        val episodeUuid: String?,
-        val referenceVersion: String?,
-    )
-
-    @Volatile
-    private var publishedReference = PublishedReference(emptyList(), null, null)
-
-    /**
-     * SHA-256 of the reference data the ACTIVE mapping was built from, or null when no mapping is
-     * active (core cloud-assistant.md `reference_asset_version`). Computed ONCE when the reference
-     * is bound, never re-hashed per read, and cleared with the rest of the state on reset and on the
-     * cloud-only path -- a version without an active map would claim provenance the turn cannot
-     * verify. Missing provenance is ordinary: callers omit it and the turn proceeds.
-     */
-    @Volatile
-    private var activeReferenceVersion: String? = null
-
-    @Volatile
-    private var snapshotReferenceToPlayback: List<TimeMappingEntry> = emptyList()
+    private val publication = FingerprintReferencePublication()
 
     // Debug rejections: accumulated across seek-restarts, cleared on stop() or episode change.
     private var debugRejections = mutableListOf<DebugRejection>()
@@ -488,11 +455,6 @@ class FingerprintTimingManager @Inject constructor(
 
     private var generationJob: Job? = null
     private var downloadObserverJob: Job? = null
-
-    // Playback time of the newest window the tap has completed (matched or not) in the current
-    // stream; NaN until the first window. Lets the grace gates tell "pending" from "unmatched".
-    @Volatile
-    private var tapFrontierSec = Double.NaN
 
     @Volatile
     private var catchUpJob: Job? = null
@@ -737,14 +699,14 @@ class FingerprintTimingManager @Inject constructor(
         if (activeEpisodeUuid != episodeUuid) return null
         val playback = densePlaybackSec(
             referenceTimeSec = referenceTime.toDouble(DurationUnit.SECONDS),
-            entries = snapshotReferenceToPlayback,
-            allowTrailingGrace = !isLiveEdgeUnmatched(snapshotPlaybackToReference),
+            entries = publication.referenceMappingSnapshot,
+            allowTrailingGrace = !isLiveEdgeUnmatched(publication.mappingSnapshot),
         ) ?: return null
         return playback.seconds
     }
 
     /** True when completed tap windows have passed the newest anchor without matching, so the live edge is an ad. */
-    private fun isLiveEdgeUnmatched(entries: List<TimeMappingEntry>): Boolean = isLiveEdgeUnmatched(tapFrontierSec, entries.lastOrNull()?.playbackTime)
+    private fun isLiveEdgeUnmatched(entries: List<TimeMappingEntry>): Boolean = FingerprintTimingManager.isLiveEdgeUnmatched(publication.tapFrontierSec, entries.lastOrNull()?.playbackTime)
 
     /**
      * One-shot bounded resolve of a generated chapter's reference time to the playback timeline.
@@ -803,7 +765,7 @@ class FingerprintTimingManager @Inject constructor(
                 sharedCacheKey = currentSharedCacheKey
                 estimatedPlayback = interpolate(
                     time = referenceTimeSec,
-                    entries = snapshotReferenceToPlayback,
+                    entries = publication.referenceMappingSnapshot,
                     keySelector = { it.referenceTime },
                     valueSelector = { it.playbackTime },
                 )
@@ -898,14 +860,14 @@ class FingerprintTimingManager @Inject constructor(
             if (currentEpisodeUuid != episodeUuid) return
             var inserted = 0
             for (anchor in anchors) {
-                if (!mapping.hasAnchorNear(anchor.playbackTime, tolerance)) {
-                    mapping.insert(anchor)
+                if (!publication.mapping.hasAnchorNear(anchor.playbackTime, tolerance)) {
+                    publication.mapping.insert(anchor)
                     inserted++
                 }
             }
             if (inserted > 0) {
                 publishSnapshot()
-                val coverage = mapping.playbackToReference.size
+                val coverage = publication.mappingSnapshot.size
                 if (coverage >= FingerprintConstants.MINIMUM_COVERAGE_FOR_ACTIVE) {
                     markActive(coverage)
                 }
@@ -1034,13 +996,13 @@ class FingerprintTimingManager @Inject constructor(
         val playbackTimeSec = forPlaybackTimeMs / 1000.0
         return interpolate(
             time = playbackTimeSec,
-            entries = snapshotPlaybackToReference,
+            entries = publication.mappingSnapshot,
             keySelector = { it.playbackTime },
             valueSelector = { it.referenceTime },
         )
     }
 
-    fun playbackTimeMs(forReferenceTime: Double): Int? = playbackTimeMs(forReferenceTime, snapshotReferenceToPlayback)
+    fun playbackTimeMs(forReferenceTime: Double): Int? = playbackTimeMs(forReferenceTime, publication.referenceMappingSnapshot)
 
     /**
      * Uncovered-tolerant conversion for a position that may not be covered, over ONE snapshot: the
@@ -1051,100 +1013,32 @@ class FingerprintTimingManager @Inject constructor(
      */
     fun estimatedPlaybackTimeMs(forReferenceTime: Double, entries: List<TimeMappingEntry>): Int? = estimateUncovered(forReferenceTime, entries)
 
-    @Volatile
-    private var lastMatchedContentResult = true
-
     /**
      * One consistent snapshot of the active reference: episode, digest and matched position read
-     * from the SAME immutable publication. Reading matchedReferenceTime and activeReferenceVersion
-     * separately lets a reset/rebind or a same-episode reference replacement between the two reads
-     * pair an OLD position with a NEW digest -- provenance for a moment the new map never measured.
-     * The digest is published together with the mapping entries, so one volatile read binds all
-     * three and a replacement is visible only as a whole new snapshot. Null when there is no active
-     * mapping; null position when the playback time is not within matched content, which the caller
-     * must treat as "no provenance this instant" rather than "provenance without a position".
+     * from the SAME immutable publication (see [FingerprintReferencePublication.ActiveReference]).
+     * Null when there is no active mapping; null position when the playback time is not within
+     * matched content, which the caller must treat as "no provenance this instant" rather than
+     * "provenance without a position".
      */
-    data class ActiveReference(
-        val episodeUuid: String,
-        val referenceVersion: String?,
-        val matchedReferenceTimeMs: Long?,
-    )
-
-    fun activeReference(forPlaybackTimeMs: Int): ActiveReference? {
-        val snapshot = publishedReference
-        val uuid = snapshot.episodeUuid ?: return null
-        // UNKNOWN PROVENANCE IS NOT NO MAPPING: a cloud-only turn can clear the digest while
-        // processCloudMatches keeps publishing usable entries. The episode and matched position
-        // survive with a null version; only the version is omitted downstream.
-        return ActiveReference(
-            episodeUuid = uuid,
-            referenceVersion = snapshot.referenceVersion,
-            matchedReferenceTimeMs = matchedReferenceTimeFrom(snapshot.playbackToReference, forPlaybackTimeMs)
-                ?.times(1000)
-                ?.toLong(),
-        )
-    }
+    fun activeReference(forPlaybackTimeMs: Int) = publication.activeReference(forPlaybackTimeMs)
 
     /** Reference time gated on matched content. Returns null during ads or unmapped regions. */
-    fun matchedReferenceTime(forPlaybackTimeMs: Int): Double? = matchedReferenceTimeFrom(snapshotPlaybackToReference, forPlaybackTimeMs)
-
-    private fun matchedReferenceTimeFrom(entries: List<TimeMappingEntry>, forPlaybackTimeMs: Int): Double? {
-        val playbackTimeSec = forPlaybackTimeMs / 1000.0
-        if (!isWithinMatchedContent(playbackTimeSec, entries, allowTrailingGrace = !isLiveEdgeUnmatched(entries))) {
-            if (lastMatchedContentResult) {
-                lastMatchedContentResult = false
-                logMatchedContentTransition(playbackTimeSec, entries, matched = false)
-            }
-            return null
-        }
-        if (!lastMatchedContentResult) {
-            lastMatchedContentResult = true
-            logMatchedContentTransition(playbackTimeSec, entries, matched = true)
-        }
-        return interpolate(
-            time = playbackTimeSec,
-            entries = entries,
-            keySelector = { it.playbackTime },
-            valueSelector = { it.referenceTime },
-        )
-    }
-
-    private fun logMatchedContentTransition(playbackTime: Double, entries: List<TimeMappingEntry>, matched: Boolean) {
-        // Binary search to find the bracketing entries for context
-        var lo = 0
-        var hi = entries.size
-        while (lo < hi) {
-            val mid = (lo + hi) / 2
-            if (entries[mid].playbackTime <= playbackTime) lo = mid + 1 else hi = mid
-        }
-        val before = if (hi > 0) entries[hi - 1].playbackTime else null
-        val after = if (hi < entries.size) entries[hi].playbackTime else null
-        val gap = if (before != null && after != null) after - before else null
-        Timber.d(
-            "FingerprintTimingManager: highlight %s at %.1fs — before=%.1f after=%.1f gap=%.1f entries=%d",
-            if (matched) "RESUMED" else "SUPPRESSED",
-            playbackTime,
-            before ?: -1.0,
-            after ?: -1.0,
-            gap ?: -1.0,
-            entries.size,
-        )
-    }
+    fun matchedReferenceTime(forPlaybackTimeMs: Int): Double? = publication.matchedReferenceTime(forPlaybackTimeMs)
 
     private fun resetState() {
         generationJob?.cancel()
         generationJob = null
         downloadObserverJob?.cancel()
         downloadObserverJob = null
-        mapping.reset()
+        publication.mapping.reset()
         // Cleared BEFORE publishSnapshot so the published snapshot never carries the old episode's
         // provenance after a reset.
-        activeEpisodeUuid = null
-        activeReferenceVersion = null
+        publication.setActiveEpisode(null)
+        publication.setActiveReferenceVersion(null)
         debugRejections.clear()
         debugRejectionsSnapshot = emptyList()
         publishSnapshot()
-        tapFrontierSec = Double.NaN
+        publication.tapFrontierSec = Double.NaN
         catchUpJob?.cancel()
         catchUpJob = null
         currentEpisodeUuid = null
@@ -1168,18 +1062,6 @@ class FingerprintTimingManager @Inject constructor(
         currentTrigger = PrepareTrigger.PLAYBACK
         retainedTrigger = null
     }
-
-    /** Test seam: bind the active episode/digest the way a reference bind would. */
-    internal fun setActiveReferenceForTest(episodeUuid: String?, referenceVersion: String?) {
-        activeEpisodeUuid = episodeUuid
-        activeReferenceVersion = referenceVersion
-    }
-
-    /** Test seam: run the same state reset a rebind/stop does. */
-    internal fun resetStateForTest() = resetState()
-
-    /** Test seam: replace the mapping entries the way a fresh map publication would. */
-    internal fun replaceMappingForTest(entries: List<TimeMappingEntry>) = mapping.replaceAll(entries)
 
     private fun retainTrigger(trigger: PrepareTrigger) {
         if (trigger == PrepareTrigger.CHAT || trigger == PrepareTrigger.BOOKMARK) {
@@ -1249,7 +1131,7 @@ class FingerprintTimingManager @Inject constructor(
             if (gen != generation) return
             currentTrigger = trigger
             currentEpisodeUuid = episodeUuid
-            activeEpisodeUuid = episodeUuid
+            publication.setActiveEpisode(episodeUuid)
             currentAudioFilePath = audioSource
             currentSharedCacheKey = sharedCacheKey
             currentDurationSec = durationSec
@@ -1408,15 +1290,15 @@ class FingerprintTimingManager @Inject constructor(
                 return
             }
             currentReferenceData = referenceData
-            activeReferenceVersion = referenceVersion
+            publication.setActiveReferenceVersion(referenceVersion)
             currentReferenceFilePath = refPath
             currentReference = reference
             currentMatcher = matcher
             _stateFlow.value = State.Preparing
             if (cached != null) {
-                mapping.replaceAll(cached.entries)
+                publication.mapping.replaceAll(cached.entries)
                 publishSnapshot()
-                mapping.lastTrusted = cached.entries.lastOrNull()
+                publication.mapping.lastTrusted = cached.entries.lastOrNull()
                 markActive(cached.entries.size)
                 Timber.d("FingerprintTimingManager: loaded mapping from cache for $episodeUuid (${cached.entries.size} entries)")
                 return
@@ -1451,7 +1333,7 @@ class FingerprintTimingManager @Inject constructor(
         mutex.withLock {
             if (gen != generation) return
             currentReferenceData = null
-            activeReferenceVersion = null
+            publication.setActiveReferenceVersion(null)
             currentReferenceFilePath = null
             currentReference = reference
             currentMatcher = null
@@ -1522,7 +1404,7 @@ class FingerprintTimingManager @Inject constructor(
                         streamStartSec = chunk.positionSec
                         sampleRate = chunk.sampleRate
                         channelCount = chunk.channelCount
-                        tapFrontierSec = Double.NaN
+                        publication.tapFrontierSec = Double.NaN
                         if (matcher != null) {
                             maybeStartCatchUpResolve(gen, chunk.positionSec)
                         }
@@ -1532,7 +1414,7 @@ class FingerprintTimingManager @Inject constructor(
                     if (activeStreamer != null) {
                         val windows = activeStreamer.pushSamplesF32(samples, chunk.channelCount.toUShort())
                         if (windows.isNotEmpty()) {
-                            tapFrontierSec = streamStartSec + windows.last().timestampMs.toDouble() / 1000.0
+                            publication.tapFrontierSec = streamStartSec + windows.last().timestampMs.toDouble() / 1000.0
                             mutex.withLock {
                                 if (gen != generation) throw CancellationException("Fingerprint tap superseded")
                                 if (matcher != null) processMatches(windows, matcher, streamStartSec)
@@ -1540,7 +1422,7 @@ class FingerprintTimingManager @Inject constructor(
                             }
                         }
                     } else if (samples.isNotEmpty()) {
-                        tapFrontierSec = chunk.positionSec + frames.toDouble() / chunk.sampleRate
+                        publication.tapFrontierSec = chunk.positionSec + frames.toDouble() / chunk.sampleRate
                     }
                     expectedNextSec = chunk.positionSec + frames.toDouble() / chunk.sampleRate
                 }
@@ -1565,7 +1447,7 @@ class FingerprintTimingManager @Inject constructor(
     private fun maybeStartCatchUpResolve(gen: Long, startSec: Double) {
         if (currentEager) return
         if (decodePolicy.current() != FingerprintPolicy.PLATFORM) return
-        if (isWithinMatchedContent(startSec, snapshotPlaybackToReference)) return
+        if (isWithinMatchedContent(startSec, publication.mappingSnapshot)) return
         catchUpJob?.cancel()
         catchUpJob = scope.launch(Dispatchers.IO) {
             try {
@@ -1949,7 +1831,7 @@ class FingerprintTimingManager @Inject constructor(
         }
 
         publishSnapshot()
-        val coverage = snapshotPlaybackToReference.size
+        val coverage = publication.mappingSnapshot.size
         if (coverage >= FingerprintConstants.MINIMUM_COVERAGE_FOR_ACTIVE) {
             markActive(coverage)
         }
@@ -1965,12 +1847,12 @@ class FingerprintTimingManager @Inject constructor(
     ) {
         val isDebug = debugTrackingEnabled || FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPT_DEBUG)
 
-        val sizeBefore = mapping.playbackToReference.size
-        matchWindows(windows, matcher, startOffset, mapping) { rejected ->
+        val sizeBefore = publication.mapping.playbackToReference.size
+        matchWindows(windows, matcher, startOffset, publication.mapping) { rejected ->
             if (isDebug) recordDebugRejection(rejected.playbackTime, rejected.score)
         }
 
-        val coverage = mapping.playbackToReference.size
+        val coverage = publication.mappingSnapshot.size
         if (coverage != sizeBefore) {
             publishSnapshot()
             if (coverage >= FingerprintConstants.MINIMUM_COVERAGE_FOR_ACTIVE) {
@@ -2026,7 +1908,7 @@ class FingerprintTimingManager @Inject constructor(
         val refData = currentReferenceData ?: return
         val refDuration = currentReference?.totalDuration ?: return
 
-        val entries = snapshotPlaybackToReference
+        val entries = publication.mappingSnapshot
         FingerprintMappingCache.save(
             entries = entries,
             audioFilePath = audioPath,
@@ -2041,7 +1923,7 @@ class FingerprintTimingManager @Inject constructor(
         candidate: TimeMappingEntry,
         isDebug: Boolean = debugTrackingEnabled || FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPT_DEBUG),
     ): Int {
-        val inserted = mapping.consider(candidate) { rejected ->
+        val inserted = publication.mapping.consider(candidate) { rejected ->
             if (isDebug) recordDebugRejection(rejected.playbackTime, rejected.score)
             Timber.d("FingerprintTimingManager: drift filter rejected candidate at playback ${rejected.playbackTime}s")
         }
@@ -2057,22 +1939,11 @@ class FingerprintTimingManager @Inject constructor(
     }
 
     internal fun insertMapping(entry: TimeMappingEntry) {
-        mapping.insert(entry)
+        publication.mapping.insert(entry)
     }
 
     /** Publish an immutable snapshot of the mapping lists for lock-free reads. */
-    private fun publishSnapshot() {
-        snapshotPlaybackToReference = mapping.playbackToReference.toList()
-        // THE PROVENANCE TRAVELS WITH THE ENTRIES: one immutable object is the only thing readers of
-        // activeReference consult, so episode/digest/position are bound by construction.
-        publishedReference = PublishedReference(
-            playbackToReference = snapshotPlaybackToReference,
-            episodeUuid = activeEpisodeUuid,
-            referenceVersion = activeReferenceVersion,
-        )
-        snapshotReferenceToPlayback = mapping.referenceToPlayback.toList()
-        _mappingVersion.value++
-    }
+    private fun publishSnapshot() = publication.publish()
 
     /** Test seam: insert a mapping directly. Must only be called from single-threaded tests. */
     @VisibleForTesting

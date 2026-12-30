@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintReferencePublication
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
@@ -38,13 +39,13 @@ class PlaybackContextProviderTest {
         val version = "a".repeat(64)
         whenever(
             fingerprintTimingManager.activeReference(10_000),
-        ).thenReturn(FingerprintTimingManager.ActiveReference("episode-id", version, 9_000L))
+        ).thenReturn(FingerprintReferencePublication.ActiveReference("episode-id", version, 9_000L))
         assertEquals(version, provider.current().referenceAssetVersion)
 
         // The mapping moved to ANOTHER episode: no provenance for this one.
         whenever(
             fingerprintTimingManager.activeReference(10_000),
-        ).thenReturn(FingerprintTimingManager.ActiveReference("episode-other", version, 9_000L))
+        ).thenReturn(FingerprintReferencePublication.ActiveReference("episode-other", version, 9_000L))
         assertEquals(null, provider.current().referenceAssetVersion)
     }
 
@@ -68,7 +69,7 @@ class PlaybackContextProviderTest {
         whenever(playbackManager.playbackStateRelay).thenReturn(BehaviorRelay.createDefault(playbackState).toSerialized())
         whenever(
             fingerprintTimingManager.activeReference(42_500),
-        ).thenReturn(FingerprintTimingManager.ActiveReference("episode-id", null, 41_000L))
+        ).thenReturn(FingerprintReferencePublication.ActiveReference("episode-id", null, 41_000L))
 
         val context = provider.current()
 
@@ -101,7 +102,7 @@ class PlaybackContextProviderTest {
         // not measure is NOT sent -- no mapped position means no provenance.
         whenever(
             fingerprintTimingManager.activeReference(42_500),
-        ).thenReturn(FingerprintTimingManager.ActiveReference("episode-id", "f".repeat(64), null))
+        ).thenReturn(FingerprintReferencePublication.ActiveReference("episode-id", "f".repeat(64), null))
 
         val context = provider.current()
 

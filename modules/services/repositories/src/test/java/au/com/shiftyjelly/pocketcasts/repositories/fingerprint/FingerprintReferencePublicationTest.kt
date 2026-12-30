@@ -7,30 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class FingerprintTimingManagerTest {
-
-    private fun newManager(): FingerprintTimingManager {
-        val chapterManager = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager>()
-        return FingerprintTimingManager(
-            playbackManager = org.mockito.kotlin.mock(),
-            referenceRetriever = org.mockito.kotlin.mock(),
-            eventHorizon = org.mockito.kotlin.mock(),
-            context = org.mockito.kotlin.mock(),
-            chapterManager = dagger.Lazy { chapterManager },
-            settings = org.mockito.kotlin.mock(),
-            dataSourceFactory = org.mockito.kotlin.mock(),
-            pcmTap = org.mockito.kotlin.mock(),
-            cloudConfig = org.mockito.kotlin.mock(),
-            cloudFetcher = org.mockito.kotlin.mock(),
-            cloudReferenceStore = org.mockito.kotlin.mock(),
-            decodePolicy = org.mockito.kotlin.mock(),
-            generatedChaptersAvailability = org.mockito.kotlin.mock(),
-        )
-    }
-
-    private fun replaceMapping(manager: FingerprintTimingManager, entries: List<FingerprintTimingManager.TimeMappingEntry>) {
-        manager.replaceMappingForTest(entries)
-    }
+class FingerprintReferencePublicationTest {
 
     @Test
     fun `episode, digest and matched position are bound to one map snapshot across a replacement`() {
@@ -38,15 +15,18 @@ class FingerprintTimingManagerTest {
         // reset/rebind or a same-episode reference replacement pair an OLD position with a NEW
         // digest. The digest is published together with the entries, so a read is always one whole
         // snapshot: the version never runs ahead of the entries it belongs to.
-        val manager = newManager()
-        manager.setActiveReferenceForTest("ep", "v1")
+        val publication = FingerprintReferencePublication()
+        publication.setActiveEpisode("ep")
+        publication.setActiveReferenceVersion("v1")
         // A dense-enough map (gaps well under the highlight gap) around playback 15s:
         // playback p maps to reference 2p.
         for (p in 10..20) {
-            manager.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = p.toDouble(), referenceTime = (p * 2).toDouble()))
+            // The real two-step every writer uses: mutate the accumulator, then publish.
+            publication.mapping.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = p.toDouble(), referenceTime = (p * 2).toDouble()))
+            publication.publish()
         }
 
-        val first = manager.activeReference(15_000)!!
+        val first = publication.activeReference(15_000)!!
         assertEquals("ep", first.episodeUuid)
         assertEquals("v1", first.referenceVersion)
         assertEquals("old pair", Pair("v1", 30_000L), Pair(first.referenceVersion, first.matchedReferenceTimeMs))
@@ -55,27 +35,31 @@ class FingerprintTimingManagerTest {
         // reference bytes. Until the new map is published, a read still sees the WHOLE old snapshot;
         // after it, the whole new one. Neither pairs v2 with the old map's position, and the new
         // position differs from the old one, so a mixed pair could not pass silently.
-        manager.setActiveReferenceForTest("ep", "v2")
+        publication.setActiveReferenceVersion("v2")
         assertEquals(
             "before publication the read is still entirely the old snapshot",
             Pair("v1", 30_000L),
-            manager.activeReference(15_000)!!.let { Pair(it.referenceVersion, it.matchedReferenceTimeMs) },
+            publication.activeReference(15_000)!!.let { Pair(it.referenceVersion, it.matchedReferenceTimeMs) },
         )
-        replaceMapping(
-            manager,
+        publication.mapping.replaceAll(
             (10..20).map { FingerprintTimingManager.TimeMappingEntry(playbackTime = it.toDouble(), referenceTime = (it * 3).toDouble()) },
         )
-        manager.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 21.0, referenceTime = 63.0))
-        val second = manager.activeReference(15_000)!!
+        publication.mapping.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 21.0, referenceTime = 63.0))
+        publication.publish()
+        val second = publication.activeReference(15_000)!!
         assertEquals(
             "after publication the read is entirely the new snapshot",
             Pair("v2", 45_000L),
             Pair(second.referenceVersion, second.matchedReferenceTimeMs),
         )
 
-        // RESET: the whole snapshot is retired, not just the digest.
-        manager.resetStateForTest()
-        assertEquals(null, manager.activeReference(15_000))
+        // RESET: the whole snapshot is retired, not just the digest. A rebind/stop resets the
+        // accumulator, clears the provenance, and republishes -- the same order resetState uses.
+        publication.mapping.reset()
+        publication.setActiveEpisode(null)
+        publication.setActiveReferenceVersion(null)
+        publication.publish()
+        assertEquals(null, publication.activeReference(15_000))
     }
 
     @Test
@@ -84,13 +68,16 @@ class FingerprintTimingManagerTest {
         // discarding a valid mapped position. The cloud-only path clears the digest while
         // processCloudMatches still publishes usable entries -- the position must survive with a
         // null version; only the version is omitted downstream.
-        val manager = newManager()
-        manager.setActiveReferenceForTest("ep", null)
+        val publication = FingerprintReferencePublication()
+        publication.setActiveEpisode("ep")
+        publication.setActiveReferenceVersion(null)
         for (p in 10..20) {
-            manager.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = p.toDouble(), referenceTime = (p * 2).toDouble()))
+            // The real two-step every writer uses: mutate the accumulator, then publish.
+            publication.mapping.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = p.toDouble(), referenceTime = (p * 2).toDouble()))
+            publication.publish()
         }
 
-        val active = manager.activeReference(15_000)!!
+        val active = publication.activeReference(15_000)!!
         assertEquals("ep", active.episodeUuid)
         assertEquals(null, active.referenceVersion)
         assertEquals(30_000L, active.matchedReferenceTimeMs)
@@ -98,12 +85,14 @@ class FingerprintTimingManagerTest {
 
     @Test
     fun `a playback time outside matched content yields no position but the snapshot is still one object`() {
-        val manager = newManager()
-        manager.setActiveReferenceForTest("ep", "v1")
-        manager.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 10.0, referenceTime = 20.0))
+        val publication = FingerprintReferencePublication()
+        publication.setActiveEpisode("ep")
+        publication.setActiveReferenceVersion("v1")
+        publication.mapping.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 10.0, referenceTime = 20.0))
+        publication.publish()
 
         // Far outside the map: no matched position, and the caller must not send provenance for it.
-        val outside = manager.activeReference(999_000)!!
+        val outside = publication.activeReference(999_000)!!
         assertEquals("v1", outside.referenceVersion)
         assertEquals(null, outside.matchedReferenceTimeMs)
     }

@@ -1502,10 +1502,7 @@ Language: ru
     <string name="settings_about_acknowledgements">Благодарность</string>
     <string name="settings_about_privacy_policy">Политика конфиденциальности</string>
     <string name="settings_about_terms_of_serivce">Условия предоставления услуг</string>
-    <string name="settings_about_automattic_family">Семейство Automattic</string>
-    <string name="settings_about_work_from_anywhere">Работайте откуда угодно</string>
     <string name="settings_about_legal">Юридическая информация и прочее</string>
-    <string name="settings_about_work_with_us">Вакансии</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Оцените нас</string>
     <string name="settings_about_share_with_friends_message">Привет! Вот ссылка для загрузки приложения Auris. Мне оно нравится, рекомендую. \nhttps://www.pocketcasts.com</string>

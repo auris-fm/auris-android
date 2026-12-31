@@ -1500,10 +1500,7 @@ Language: es
     <string name="discover_button_play_episode">Reproducir episodio</string>
     <string name="settings_about_acknowledgements">Agradecimientos</string>
     <string name="settings_about_privacy_policy">Política de privacidad</string>
-    <string name="settings_about_automattic_family">Familia Automattic</string>
-    <string name="settings_about_work_from_anywhere">Trabaja desde cualquier lugar</string>
     <string name="settings_about_legal">Legal y otros</string>
-    <string name="settings_about_work_with_us">Trabaja con nosotros</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Puntúanos</string>
     <string name="collapsed">Cerrado</string>

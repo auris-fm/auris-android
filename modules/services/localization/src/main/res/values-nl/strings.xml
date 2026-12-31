@@ -1501,10 +1501,7 @@ Language: nl
     <string name="settings_about_acknowledgements">Referenties</string>
     <string name="settings_about_privacy_policy">Privacybeleid</string>
     <string name="settings_about_terms_of_serivce">Servicevoorwaarden</string>
-    <string name="settings_about_automattic_family">Automattic Family</string>
-    <string name="settings_about_work_from_anywhere">Werken vanaf elke locatie</string>
     <string name="settings_about_legal">Juridisch en meer</string>
-    <string name="settings_about_work_with_us">Met ons samenwerken</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Beoordeel ons</string>
     <string name="settings_about_share_with_friends_message">Hallo! Alsjeblieft, een downloadlink voor de Auris-app. Ik vind hem geweldig en ik dacht, jij vast ook. \nhttps://www.pocketcasts.com</string>

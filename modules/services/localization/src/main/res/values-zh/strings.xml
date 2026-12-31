@@ -1501,10 +1501,7 @@ Language: zh_CN
     <string name="settings_about_website">网站</string>
     <string name="settings_about_privacy_policy">隐私政策</string>
     <string name="settings_about_terms_of_serivce">服务条款</string>
-    <string name="settings_about_automattic_family">Automattic 家族</string>
-    <string name="settings_about_work_from_anywhere">随时随地工作</string>
     <string name="settings_about_legal">法律及更多信息</string>
-    <string name="settings_about_work_with_us">加入我们</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">给我们评分</string>
     <string name="settings_about_share_with_friends_message">嘿！ 这是下载 Auris 应用的链接。我非常喜欢这个应用，希望您也喜欢。 \nhttps://www.pocketcasts.com</string>

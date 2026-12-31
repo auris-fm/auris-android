@@ -175,16 +175,26 @@ class AppNameRenameTest {
         val resRoot = File(root, "modules/services/localization/src/main/res")
         val localeFiles = mutableListOf<File>()
         resRoot.listFiles()?.filterTo(localeFiles) { dir -> dir.isDirectory && dir.name.startsWith("values") }
-        val entries = mutableMapOf<String, String>()
+        // Every file that defines a held key must pass on its own: collapsing the
+        // files into one map would let whichever directory the filesystem lists
+        // first decide the outcome for the others.
+        val seen = mutableSetOf<String>()
+        val missing = mutableListOf<String>()
+        val notSaying = mutableListOf<String>()
+        var defined = 0
         for (dir in localeFiles) {
             val file = File(dir, "strings.xml")
             if (!file.isFile) continue
-            for (match in STRING_ENTRY.findAll(file.readText())) {
-                entries.putIfAbsent(match.groupValues[1], match.groupValues[2])
+            val entries = STRING_ENTRY.findAll(file.readText()).associate { it.groupValues[1] to it.groupValues[2] }
+            for (key in heldKeys) {
+                val value = entries[key] ?: continue
+                defined++
+                if (!OLD_NAME.containsMatchIn(value)) notSaying.add("${dir.name}:$key")
             }
+            seen.addAll(entries.keys)
         }
-        val missing = heldKeys.filter { it !in entries }
-        val notSaying = heldKeys.filter { key -> entries[key]?.let { !OLD_NAME.containsMatchIn(it) } == true }
+        assertTrue("no held key found in any locale file", defined > 0)
+        missing.addAll(heldKeys.filter { it !in seen })
         assertTrue("held keys missing from the locale files: $missing", missing.isEmpty())
         assertTrue("held keys no longer say the old name: $notSaying", notSaying.isEmpty())
     }

@@ -221,7 +221,7 @@ Language: nb_NO
     <string name="onboarding_log_in">Logg på</string>
     <string name="onboarding_create_account">Opprett konto</string>
     <string name="onboarding_sign_up">Registrer deg</string>
-    <string name="onboarding_plus_become_a_plus_member">Bli Plus-medlem og lås opp alle Pocket Cast-funksjonene</string>
+    <string name="onboarding_plus_become_a_plus_member">Bli Plus-medlem og lås opp alle Pocket Casts-funksjonene</string>
     <string name="onboarding_plus_continuing_agrees_to">Ved å fortsette godtar du %1$s og %2$s</string>
     <string name="onboarding_plus_privacy_policy">Retningslinjer for personvern</string>
     <string name="onboarding_plus_terms_and_conditions">Vilkår</string>

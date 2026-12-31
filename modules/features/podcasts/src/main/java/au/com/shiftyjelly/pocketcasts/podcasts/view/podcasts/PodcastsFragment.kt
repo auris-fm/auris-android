@@ -54,17 +54,13 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import au.com.shiftyjelly.pocketcasts.ads.AdReportFragment
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
 import au.com.shiftyjelly.pocketcasts.compose.CallOnce
-import au.com.shiftyjelly.pocketcasts.compose.ad.AdBanner
-import au.com.shiftyjelly.pocketcasts.compose.ad.rememberAdColors
 import au.com.shiftyjelly.pocketcasts.compose.components.NoContentBanner
 import au.com.shiftyjelly.pocketcasts.compose.components.TipPosition
 import au.com.shiftyjelly.pocketcasts.compose.components.Tooltip
 import au.com.shiftyjelly.pocketcasts.compose.extensions.setContentWithViewCompositionStrategy
-import au.com.shiftyjelly.pocketcasts.models.entity.BlazeAd
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.RefreshState
 import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortType
@@ -98,8 +94,6 @@ import au.com.shiftyjelly.pocketcasts.views.fragments.TopScrollable
 import au.com.shiftyjelly.pocketcasts.views.helper.NavigationIcon
 import au.com.shiftyjelly.pocketcasts.views.helper.ToolbarColors
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
-import com.automattic.eventhorizon.BannerAdImpressionEvent
-import com.automattic.eventhorizon.BannerAdTappedEvent
 import com.automattic.eventhorizon.CreateFolderSourceType
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.FolderChoosePodcastsShownEvent
@@ -154,7 +148,6 @@ class PodcastsFragment :
     private var podcastOptionsDialog: PodcastsOptionsDialog? = null
     private var folderOptionsDialog: FolderOptionsDialog? = null
     private var folderAdapter: FolderAdapter? = null
-    private var bannerAdAdapter: BannerAdAdapter? = null
     private var adapter: ConcatAdapter? = null
 
     private var realBinding: FragmentPodcastsBinding? = null
@@ -187,18 +180,10 @@ class PodcastsFragment :
             theme = theme,
         )
         this.folderAdapter = folderAdapter
-        val bannerAdAdapter = BannerAdAdapter(
-            themeType = theme.activeTheme,
-            onAdClick = ::openAd,
-            onAdOptionsClick = ::openAdReportFlow,
-            onAdImpression = ::trackAdImpression,
-        )
-        this.bannerAdAdapter = bannerAdAdapter
-
         val config = ConcatAdapter.Config.Builder()
             .setIsolateViewTypes(false)
             .build()
-        val adapter = ConcatAdapter(config, bannerAdAdapter, folderAdapter)
+        val adapter = ConcatAdapter(config, folderAdapter)
         this.adapter = adapter
 
         binding.appBarLayout.hideShadow()
@@ -292,12 +277,6 @@ class PodcastsFragment :
                     binding.emptyView.isVisible = isEmpty && !uiState.isLoadingItems
                     binding.swipeRefreshLayout.isGone = isEmpty
                 }
-            }
-        }
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.activeAd.collect { activeAd ->
-                bannerAdAdapter?.submitList(listOfNotNull(activeAd))
             }
         }
 
@@ -545,7 +524,6 @@ class PodcastsFragment :
         }
 
         binding.emptyView.setContentWithViewCompositionStrategy {
-            val activeAd by viewModel.activeAd.collectAsState()
             val isViewVisible by emptyViewVisibilityFlow.collectAsState(false)
 
             AppTheme(themeType = theme.activeTheme) {
@@ -557,21 +535,6 @@ class PodcastsFragment :
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                 ) {
-                    activeAd?.let { ad ->
-                        AdBanner(
-                            ad = ad,
-                            colors = rememberAdColors().bannerAd,
-                            onAdClick = { openAd(ad) },
-                            onOptionsClick = { openAdReportFlow(ad) },
-                        )
-
-                        LaunchedEffect(ad.id, isViewVisible) {
-                            if (isViewVisible) {
-                                trackAdImpression(ad)
-                            }
-                        }
-                    }
-
                     Spacer(
                         modifier = Modifier.weight(1f),
                     )
@@ -721,40 +684,6 @@ class PodcastsFragment :
         binding.tooltipComposeView.isGone = true
         binding.tooltipComposeView.disposeComposition()
         viewModel.onTooltipClosed()
-    }
-
-    private fun openAd(ad: BlazeAd) {
-        trackAdTapped(ad)
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, ad.url.toUri())
-            startActivity(intent)
-        }.onFailure { LogBuffer.e("Ads", it, "Failed to open an ad: ${ad.id}") }
-    }
-
-    private fun openAdReportFlow(ad: BlazeAd) {
-        if (parentFragmentManager.findFragmentByTag("ad_report") == null) {
-            AdReportFragment
-                .newInstance(ad, podcastColors = null)
-                .show(parentFragmentManager, "ad_report")
-        }
-    }
-
-    private fun trackAdImpression(ad: BlazeAd) {
-        eventHorizon.track(
-            BannerAdImpressionEvent(
-                id = ad.id,
-                location = ad.location.analyticsValue,
-            ),
-        )
-    }
-
-    fun trackAdTapped(ad: BlazeAd) {
-        eventHorizon.track(
-            BannerAdTappedEvent(
-                id = ad.id,
-                location = ad.location.analyticsValue,
-            ),
-        )
     }
 
     inner class SpaceItemDecoration : RecyclerView.ItemDecoration() {

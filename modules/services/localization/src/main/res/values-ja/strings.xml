@@ -551,7 +551,6 @@ Language: ja_JP
     <string name="onboarding_bookmarks_title">ブックマーク: お気に入りの箇所を保存します</string>
     <string name="smart_rules_description">スマートルールを設定して、スマートプレイリストにエピソードを自動的に追加します。</string>
     <string name="create_smart_playlist">スマートプレイリストを作成</string>
-    <string name="ad_report_confirmation">この広告を報告しました。</string>
     <string name="clear">クリア</string>
     <string name="create_playlist">プレイリストを作成</string>
     <string name="new_smart_playlist_banner_body">ルールに基づいてエピソードを自動追加</string>
@@ -607,17 +606,8 @@ Language: ja_JP
     <string name="episode_description">エピソードの説明</string>
     <string name="onboarding_plus_feature_no_banner_ads">バナー広告なし</string>
     <string name="banner_ad_plus_prompt">Pocket Casts Plus でバナー広告などにさよならしましょう</string>
-    <string name="ad_report_reason_other">その他</string>
-    <string name="ad_report_reason_too_often">この広告の表示頻度が高すぎる</string>
-    <string name="ad_report_reason_malicious">この広告には悪意がある</string>
-    <string name="ad_report_reason_broken">この広告は表示に不具合がある</string>
-    <string name="ad_report_reason_question">この広告を報告する理由</string>
-    <string name="report_ad">広告を報告する</string>
-    <string name="remove_ads">広告を削除する</string>
     <string name="price_per_month_usd">\u0024%1$.2f/ 月</string>
     <string name="price_per_month">%1$.2f %2$s/ 月</string>
-    <string name="go_to_ad">広告に移動: %1$s</string>
-    <string name="ad_image">広告画像</string>
     <string name="ad_options">広告オプション</string>
     <string name="ad">広告</string>
     <string name="notification_mockup_image_description">モックアップ画像</string>

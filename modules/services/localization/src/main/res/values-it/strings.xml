@@ -551,7 +551,6 @@ Language: it
     <string name="onboarding_bookmarks_title">Segnalibri: dimentica la frase \"chissà dov\'è\"</string>
     <string name="smart_rules_description">Configura regole intelligenti per aggiungere automaticamente episodi alla tua playlist intelligente.</string>
     <string name="create_smart_playlist">Crea playlist intelligente</string>
-    <string name="ad_report_confirmation">Hai segnalato questo annuncio.</string>
     <string name="clear">Cancella</string>
     <string name="create_playlist">Crea playlist</string>
     <string name="new_smart_playlist_banner_body">Aggiungi automaticamente episodi in base alle regole</string>
@@ -606,18 +605,9 @@ Language: it
     <string name="transcript_open">Apri trascrizione</string>
     <string name="episode_description">Descrizione episodio</string>
     <string name="onboarding_plus_feature_no_banner_ads">Nessun annuncio banner</string>
-    <string name="ad_report_reason_other">Altro</string>
-    <string name="ad_report_reason_too_often">Ho visto questo annuncio troppe volte</string>
-    <string name="ad_report_reason_malicious">È un annuncio dannoso</string>
-    <string name="ad_report_reason_broken">Questo annuncio sembra corrotto</string>
-    <string name="ad_report_reason_question">Perché vuoi segnalare questo annuncio?</string>
-    <string name="report_ad">Segnala annuncio</string>
-    <string name="remove_ads">Rimuovi annunci</string>
     <string name="banner_ad_plus_prompt">Dimentica gli annunci banner (e non solo) con Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/mese</string>
     <string name="price_per_month">%1$.2f %2$s/mese</string>
-    <string name="go_to_ad">Vai all\'annuncio: %1$s</string>
-    <string name="ad_image">Immagine annuncio</string>
     <string name="ad_options">Opzioni annuncio</string>
     <string name="notification_mockup_image_description">Immagine modello</string>
     <string name="notification_snack_cta">Apri le impostazioni</string>

@@ -1,26 +1,20 @@
 package au.com.shiftyjelly.pocketcasts.repositories.ads
 
 import java.io.File
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 
-// Auris shows no ads: the manager must never fetch or emit one, and the
-// Pocket Casts promotions feed it used to read is gone from the code.
-class BlazeAdsManagerEntitlementTest {
+/**
+ * Auris shows no ads. The whole Blaze ads client — the promotions feed, the
+ * manager, the ad entity and its UI — is gone from the code, so nothing may
+ * reintroduce it.
+ */
+class AdsRemovedScanTest {
+
+    private val repoRoot = File(System.getProperty("user.dir") ?: ".", "../../..").canonicalFile
 
     @Test
-    fun `no ad is ever shown, signed out or signed in`() = runTest {
-        val manager = BlazeAdsManagerImpl()
-        assertNull(manager.findPodcastListAd().first())
-        assertNull(manager.findPlayerAd().first())
-    }
-
-    @Test
-    fun `the promotions feed is gone from the code`() {
-        val repoRoot = File(System.getProperty("user.dir") ?: ".", "../../..").canonicalFile
+    fun `no blaze ads client code remains in any main source set`() {
         val roots = listOf(
             File(repoRoot, "modules/features"),
             File(repoRoot, "modules/services"),
@@ -35,16 +29,21 @@ class BlazeAdsManagerEntitlementTest {
             }
         val banned = listOf(
             Regex("""promotions\.json"""),
-            Regex("""BlazePromotions"""),
-            Regex("""getBlazeAds"""),
-            Regex("""getBlazePromotions"""),
+            Regex("""BlazeAd"""),
+            Regex("""BlazeAds"""),
+            Regex("""blaze_ads"""),
+            Regex("""AdBanner"""),
+            Regex("""AdReport"""),
         )
         val offenders = sources
+            // AppDatabase.kt carries only Room DDL and schema migrations; the blaze_ads
+            // table's create and drop migration statements are schema history, not client code.
+            .filterNot { it.path.endsWith("models/db/AppDatabase.kt") }
             .flatMap { file -> file.readLines().mapIndexed { index, line -> file.relativeTo(repoRoot).path + ":" + (index + 1) to line } }
             .filter { (_, line) -> banned.any { it.containsMatchIn(line) } }
         if (offenders.isNotEmpty()) {
             fail(
-                "The Pocket Casts promotions feed is still referenced:\n" +
+                "Blaze ads client code is still referenced:\n" +
                     offenders.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
             )
         }

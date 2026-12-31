@@ -549,7 +549,6 @@ Language: pt_BR
     <string name="smart_rule_podcasts_all_description">Os novos podcasts que você seguir serão adicionados automaticamente.</string>
     <string name="smart_rule_podcasts_all_label">Todos os podcasts seguidos</string>
     <string name="onboarding_bookmarks_title">Favoritos: chega de não saber onde está o quê</string>
-    <string name="ad_report_confirmation">Você denunciou este anúncio.</string>
     <string name="smart_rules_description">Configure regras Inteligentes para adicionar episódios automaticamente à sua playlist inteligente.</string>
     <string name="create_smart_playlist">Criar playlist inteligente</string>
     <string name="clear">Limpar</string>
@@ -606,19 +605,10 @@ Language: pt_BR
     <string name="transcript_open">Abrir transcrição</string>
     <string name="episode_description">Descrição do episódio</string>
     <string name="onboarding_plus_feature_no_banner_ads">Sem anúncios de banner</string>
-    <string name="ad_report_reason_other">Outro</string>
-    <string name="ad_report_reason_too_often">Vejo este anúncio com muita frequência</string>
-    <string name="ad_report_reason_broken">Este anúncio parece estar corrompido</string>
-    <string name="report_ad">Denunciar anúncio</string>
     <string name="banner_ad_plus_prompt">Diga adeus aos anúncios de banner e muito mais com o Pocket Casts Plus</string>
-    <string name="ad_report_reason_malicious">Este anúncio é mal-intencionado</string>
-    <string name="ad_report_reason_question">Por que você está denunciando este anúncio?</string>
-    <string name="remove_ads">Remover anúncios</string>
     <string name="price_per_month">%1$.2f %2$s/mês</string>
     <string name="price_per_month_usd">\u0024 %1$.2f/mês</string>
     <string name="ad">Anúncio</string>
-    <string name="go_to_ad">Ir para publicidade: %1$s</string>
-    <string name="ad_image">Imagem de publicidade</string>
     <string name="ad_options">Opções de publicidade</string>
     <string name="notification_snack_cta">Abrir configurações</string>
     <string name="notification_snack_message">Permita notificações nas configurações do seu dispositivo</string>

@@ -527,7 +527,6 @@ Language: el_GR
     <string name="onboarding_bookmarks_title">Σελιδοδείκτες: τέλος στα «πού στο καλό ήταν;»</string>
     <string name="smart_rules_description">Όρισε έξυπνους κανόνες για να προσθέτεις αυτόματα επεισόδια στην έξυπνη λίστα αναπαραγωγής σου.</string>
     <string name="create_smart_playlist">Δημιουργία έξυπνης λίστας αναπαραγωγής</string>
-    <string name="ad_report_confirmation">Ανέφερες αυτήν τη διαφήμιση.</string>
     <string name="create_playlist">Δημιουργία λίστας αναπαραγωγής</string>
     <string name="new_smart_playlist_banner_body">Αυτόματη προσθήκη επεισοδίων βάσει κανόνων</string>
     <string name="new_smart_playlist_banner_title">Μετατροπή σε έξυπνη λίστα αναπαραγωγής</string>
@@ -582,17 +581,8 @@ Language: el_GR
     <string name="episode_description">Περιγραφή επεισοδίου</string>
     <string name="onboarding_plus_feature_no_banner_ads">Χωρίς διαφημίσεις μπάνερ</string>
     <string name="banner_ad_plus_prompt">Πες αντίο στις διαφημίσεις μπάνερ και άλλα με το Pocket Casts Plus</string>
-    <string name="ad_report_reason_other">Άλλο</string>
-    <string name="ad_report_reason_too_often">Βλέπω αυτή τη διαφήμιση πολύ συχνά</string>
-    <string name="ad_report_reason_malicious">Είναι κακόβουλη διαφήμιση</string>
-    <string name="ad_report_reason_broken">Αυτή η διαφήμιση είναι χαλασμένη</string>
-    <string name="ad_report_reason_question">Γιατί αναφέρεις τη διαφήμιση;</string>
-    <string name="report_ad">Αναφορά διαφήμισης</string>
-    <string name="remove_ads">Αφαίρεση διαφημίσεων</string>
     <string name="price_per_month_usd">\u0024%1$.2f/μήνα</string>
     <string name="price_per_month">%1$.2f %2$s/μήνα</string>
-    <string name="go_to_ad">Πήγαινε στη διαφήμιση: %1$s</string>
-    <string name="ad_image">Εικόνα διαφήμισης</string>
     <string name="ad_options">Επιλογές διαφήμισης</string>
     <string name="ad">Διαφ</string>
     <string name="notification_mockup_image_description">Mockup εικόνα</string>

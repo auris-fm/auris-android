@@ -549,7 +549,6 @@ Language: de
     <string name="smart_rule_podcasts_all_label">Alle abonnierten Podcasts</string>
     <string name="smart_rule_podcasts_all_description">Neu abonnierte Podcasts werden automatisch hinzugefügt.</string>
     <string name="onboarding_bookmarks_title">Lesezeichen: Schluss mit langen Suchen</string>
-    <string name="ad_report_confirmation">Du hast diese Werbung gemeldet.</string>
     <string name="smart_rules_description">Richte intelligente Regeln ein, um Folgen automatisch zu deiner intelligenten Playlist hinzuzufügen.</string>
     <string name="create_smart_playlist">Intelligente Playlist erstellen</string>
     <string name="clear">Löschen</string>
@@ -607,18 +606,9 @@ Language: de
     <string name="episode_description">Beschreibung der Folge</string>
     <string name="onboarding_plus_feature_no_banner_ads">Keine Bannerwerbung</string>
     <string name="banner_ad_plus_prompt">Verabschiede dich von Bannerwerbung und mehr mit Pocket Casts Plus</string>
-    <string name="ad_report_reason_other">Sonstiges</string>
-    <string name="ad_report_reason_too_often">Die Werbung wird mir zu oft angezeigt</string>
-    <string name="ad_report_reason_malicious">Die Werbung ist bösartig</string>
-    <string name="ad_report_reason_broken">Die Werbung scheint fehlerhaft zu sein</string>
-    <string name="ad_report_reason_question">Warum meldest du diese Werbung?</string>
-    <string name="report_ad">Werbung melden</string>
-    <string name="remove_ads">Werbung entfernen</string>
     <string name="price_per_month_usd">\u0024%1$.2f/Monat</string>
     <string name="price_per_month">%1$.2f %2$s/Monat</string>
     <string name="ad">Werbung</string>
-    <string name="go_to_ad">Zur Werbeanzeige: %1$s</string>
-    <string name="ad_image">Bild für Werbeanzeige</string>
     <string name="ad_options">Optionen für Werbeanzeigen</string>
     <string name="notification_snack_cta">Einstellungen öffnen</string>
     <string name="notification_snack_message">Bitte erlaube Benachrichtigungen in deinen Geräteeinstellungen</string>

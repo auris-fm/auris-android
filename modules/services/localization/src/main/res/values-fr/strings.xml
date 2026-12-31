@@ -549,7 +549,6 @@ Language: fr
     <string name="smart_rule_podcasts_all_description">Les nouveaux podcasts auxquels vous vous abonnez seront ajoutés automatiquement.</string>
     <string name="smart_rule_podcasts_all_label">Tous les podcasts auxquels vous êtes abonné(e)</string>
     <string name="onboarding_bookmarks_title">Signets : plus de « où était-ce ? »</string>
-    <string name="ad_report_confirmation">Vous avez signalé cette publicité.</string>
     <string name="smart_rules_description">Configurez des règles intelligentes pour ajouter automatiquement des épisodes à votre playlist intelligente.</string>
     <string name="create_smart_playlist">Créer une playlist intelligente</string>
     <string name="clear">Supprimer</string>
@@ -607,17 +606,8 @@ Language: fr
     <string name="episode_description">Description de l’épisode</string>
     <string name="onboarding_plus_feature_no_banner_ads">Aucune bannière publicitaire</string>
     <string name="banner_ad_plus_prompt">Dites adieu aux bannières publicitaires et plus encore avec Pocket Casts Plus</string>
-    <string name="ad_report_reason_other">Autre</string>
-    <string name="ad_report_reason_too_often">Je vois cette publicité trop souvent</string>
-    <string name="ad_report_reason_malicious">Il s’agit d’une publicité malveillante</string>
-    <string name="ad_report_reason_question">Pourquoi signalez-vous cette publicité ?</string>
-    <string name="report_ad">Signaler la publicité</string>
-    <string name="remove_ads">Supprimer les publicités</string>
-    <string name="ad_report_reason_broken">Il semble y avoir un problème avec cette publicité</string>
     <string name="price_per_month_usd">\u0024%1$.2f/mois</string>
     <string name="price_per_month">%1$.2f %2$s/mois</string>
-    <string name="go_to_ad">Aller à la publicité : %1$s</string>
-    <string name="ad_image">Image de la publicité</string>
     <string name="ad">Publicité</string>
     <string name="ad_options">Options de la publicité</string>
     <string name="notification_mockup_image_description">Image de maquette</string>

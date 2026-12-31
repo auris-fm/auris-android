@@ -551,7 +551,6 @@ Language: ar
     <string name="onboarding_bookmarks_title">الإشارات المرجعية: قل وداعًا لسؤال \"أين توقفت؟\"</string>
     <string name="smart_rules_description">أنشئ قواعد ذكية لإضافة الحلقات تلقائيًا إلى قائمة التشغيل الذكية.</string>
     <string name="create_smart_playlist">إنشاء قائمة تشغيل ذكية</string>
-    <string name="ad_report_confirmation">لقد أبلغت عن هذا الإعلان.</string>
     <string name="clear">مسح</string>
     <string name="create_playlist">إنشاء قائمة تشغيل</string>
     <string name="new_smart_playlist_banner_body">إضافة الحلقات تلقائيًا حسب قواعد</string>
@@ -607,17 +606,8 @@ Language: ar
     <string name="episode_description">وصف الحلقة</string>
     <string name="onboarding_plus_feature_no_banner_ads">لا توجد إعلانات شعارات</string>
     <string name="banner_ad_plus_prompt">قل وداعًا لإعلانات الشعارات وغيرها باستخدام Pocket Casts Plus</string>
-    <string name="ad_report_reason_other">أخرى</string>
-    <string name="ad_report_reason_too_often">ترى هذا الإعلان كثيرًا</string>
-    <string name="ad_report_reason_malicious">هذا إعلان ضار</string>
-    <string name="ad_report_reason_broken">يبدو هذا الإعلان معطلًا</string>
-    <string name="ad_report_reason_question">لماذا تُبلغ عن هذا الإعلان؟</string>
-    <string name="report_ad">الإبلاغ عن إعلان</string>
-    <string name="remove_ads">حذف الإعلانات</string>
     <string name="price_per_month_usd">\u0024%1$.2f/شهريًا</string>
     <string name="price_per_month">%1$.2f ⁦%2$s⁩/شهريًا</string>
-    <string name="go_to_ad">انتقل إلى الإعلان: ⁦%1$s⁩</string>
-    <string name="ad_image">الصورة الخاصة بالإعلان</string>
     <string name="ad_options">خيارات الإعلان</string>
     <string name="ad">إعلان</string>
     <string name="notification_mockup_image_description">صورة نموذج بالحجم الطبيعي</string>

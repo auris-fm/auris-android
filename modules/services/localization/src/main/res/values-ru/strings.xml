@@ -550,7 +550,6 @@ Language: ru
     <string name="smart_rule_podcasts_all_label">Все подкасты в подписках</string>
     <string name="smart_rules_description">Настройте умные правила, чтобы автоматически добавлять выпуски в свой умный плейлист.</string>
     <string name="create_smart_playlist">Создать умный плейлист</string>
-    <string name="ad_report_confirmation">Вы пожаловались на эту рекламу.</string>
     <string name="onboarding_bookmarks_title">Закладки: больше никаких «Где же это было?»</string>
     <string name="clear">Очистить</string>
     <string name="create_playlist">Создать плейлист</string>
@@ -607,17 +606,8 @@ Language: ru
     <string name="episode_description">Описание выпуска</string>
     <string name="onboarding_plus_feature_no_banner_ads">Никаких рекламных баннеров</string>
     <string name="banner_ad_plus_prompt">Забудьте о рекламных баннерах и не только благодаря Pocket Casts Plus</string>
-    <string name="ad_report_reason_other">Другое</string>
-    <string name="ad_report_reason_too_often">Я вижу эту рекламу слишком часто</string>
-    <string name="ad_report_reason_malicious">Это вредоносная реклама</string>
-    <string name="ad_report_reason_broken">Похоже, эта реклама работает некорректно</string>
-    <string name="ad_report_reason_question">Почему вы хотите пожаловаться на эту рекламу?</string>
-    <string name="report_ad">Пожаловаться на рекламу</string>
-    <string name="remove_ads">Отключить рекламу</string>
     <string name="price_per_month_usd">\u0024%1$.2f в месяц</string>
     <string name="price_per_month">%1$.2f %2$s в месяц</string>
-    <string name="go_to_ad">Перейти к рекламе: %1$s</string>
-    <string name="ad_image">Рекламное изображение</string>
     <string name="ad_options">Опции рекламы</string>
     <string name="ad">Реклама</string>
     <string name="notification_mockup_image_description">Макет изображения</string>

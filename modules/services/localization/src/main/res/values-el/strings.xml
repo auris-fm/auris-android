@@ -2681,4 +2681,26 @@ Language: el_GR
     <string name="onboarding_setup_terms_link">Όρους Χρήσης</string>
     <string name="onboarding_setup_privacy_link">Πολιτική Απορρήτου</string>
     <string name="onboarding_setup_account_guest">Συνέχεια ως επισκέπτης</string>
+    <string name="voice_control_handsfree_secondary">Εντολές αναπαραγωγής χωρίς χέρια</string>
+    <string name="voice_control_notification_channel_description">Ειδοποίηση ακρόασης για τον φωνητικό έλεγχο</string>
+    <string name="voice_control_notification_downloading">Λήψη μοντέλων φωνητικού ελέγχου…</string>
+    <string name="voice_control_notification_listening_wake_word">Ακούει — πείτε τη λέξη ενεργοποίησης για να ξεκινήσει</string>
+    <string name="voice_control_notification_listening">Ακούει φωνητικές εντολές</string>
+    <string name="voice_control_notification_stop">Διακοπή</string>
+    <string name="voice_control_status_blocked_mic_permission">Αποκλείστηκε: απαιτείται άδεια μικροφώνου</string>
+    <string name="voice_control_status_disabled_in_settings">Απενεργοποιημένο στις ρυθμίσεις</string>
+    <string name="voice_control_status_blocked_setup">Αποκλείστηκε: ρύθμιση</string>
+    <string name="voice_control_status_blocked_phone_call">Αποκλείστηκε: κλήση σε εξέλιξη</string>
+    <string name="voice_control_status_blocked_casting">Αποκλείστηκε: casting ενεργό</string>
+    <string name="voice_control_status_blocked_battery_saver">Αποκλείστηκε: εξοικονόμηση ενέργειας</string>
+    <string name="voice_control_status_blocked_other_app_audio">Αποκλείστηκε: μια άλλη εφαρμογή αναπαράγει ήχο</string>
+    <string name="voice_control_status_inactive_no_context">Ανενεργό: χωρίς αναπαραγωγή ή πλαίσιο προσκηνίου</string>
+    <string name="voice_control_status_no_microphone">Κανένα μικρόφωνο σε αυτή τη διαδρομή</string>
+    <string name="voice_control_status_exposed_microphone">Ενσωματωμένο μικρόφωνο· απαιτείται μικρόφωνο ακουστικών ή handsfree</string>
+    <string name="voice_control_status_active_grace">Ενεργό (περίοδος χάριτος)</string>
+    <string name="voice_control_status_active_wake_word">Ενεργό (απαιτείται λέξη ενεργοποίησης)</string>
+    <string name="voice_control_status_off">Ανενεργό</string>
+    <string name="voice_control_status_model_download_failed">Αποκλείστηκε: η λήψη μοντέλου απέτυχε</string>
+    <string name="voice_control_status_models_not_downloaded">Αποκλείστηκε: τα μοντέλα δεν έχουν ληφθεί</string>
+    <string name="voice_control_status_model_download_in_progress">Αποκλείστηκε: λήψη μοντέλου σε εξέλιξη</string>
 </resources>

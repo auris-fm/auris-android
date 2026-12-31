@@ -179,8 +179,8 @@ private fun GeneralRow(onClick: () -> Unit) {
 @Composable
 private fun VoiceControlRow(onClick: () -> Unit) {
     SettingRow(
-        primaryText = "Voice Control",
-        secondaryText = "Hands-free playback commands",
+        primaryText = stringResource(LR.string.voice_control_title),
+        secondaryText = stringResource(LR.string.voice_control_handsfree_secondary),
         icon = painterResource(SR.drawable.settings_notifications),
         modifier = Modifier.rowModifier(onClick),
     )

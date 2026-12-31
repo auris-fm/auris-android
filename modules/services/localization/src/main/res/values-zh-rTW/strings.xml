@@ -2665,4 +2665,26 @@ Language: zh_TW
     <string name="onboarding_setup_terms_link">服務條款</string>
     <string name="onboarding_setup_privacy_link">隱私權政策</string>
     <string name="onboarding_setup_account_guest">以訪客身分繼續</string>
+    <string name="voice_control_handsfree_secondary">免持播放指令</string>
+    <string name="voice_control_notification_channel_description">語音控制聆聽通知</string>
+    <string name="voice_control_notification_downloading">正在下載語音控制模型…</string>
+    <string name="voice_control_notification_listening_wake_word">正在聆聽 — 說出喚醒詞即可開始</string>
+    <string name="voice_control_notification_listening">正在聆聽語音指令</string>
+    <string name="voice_control_notification_stop">停止</string>
+    <string name="voice_control_status_blocked_mic_permission">已封鎖：需要麥克風權限</string>
+    <string name="voice_control_status_disabled_in_settings">已在設定中停用</string>
+    <string name="voice_control_status_blocked_setup">已封鎖：設定</string>
+    <string name="voice_control_status_blocked_phone_call">已封鎖：通話中</string>
+    <string name="voice_control_status_blocked_casting">已封鎖：投放中</string>
+    <string name="voice_control_status_blocked_battery_saver">已封鎖：省電模式</string>
+    <string name="voice_control_status_blocked_other_app_audio">已封鎖：其他應用程式正在播放音訊</string>
+    <string name="voice_control_status_inactive_no_context">未啟用：沒有播放或前景情境</string>
+    <string name="voice_control_status_no_microphone">此路徑上沒有麥克風</string>
+    <string name="voice_control_status_exposed_microphone">內建麥克風；需要耳機麥克風</string>
+    <string name="voice_control_status_active_grace">已啟用（寬限期）</string>
+    <string name="voice_control_status_active_wake_word">已啟用（需要喚醒詞）</string>
+    <string name="voice_control_status_off">已關閉</string>
+    <string name="voice_control_status_model_download_failed">已封鎖：模型下載失敗</string>
+    <string name="voice_control_status_models_not_downloaded">已封鎖：模型尚未下載</string>
+    <string name="voice_control_status_model_download_in_progress">已封鎖：正在下載模型</string>
 </resources>

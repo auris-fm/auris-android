@@ -2667,4 +2667,26 @@ Language: zh_CN
     <string name="onboarding_setup_terms_link">服务条款</string>
     <string name="onboarding_setup_privacy_link">隐私政策</string>
     <string name="onboarding_setup_account_guest">以访客身份继续</string>
+    <string name="voice_control_handsfree_secondary">免提播放指令</string>
+    <string name="voice_control_notification_channel_description">语音控制收听通知</string>
+    <string name="voice_control_notification_downloading">正在下载语音控制模型…</string>
+    <string name="voice_control_notification_listening_wake_word">正在收听 — 说出唤醒词即可开始</string>
+    <string name="voice_control_notification_listening">正在收听语音指令</string>
+    <string name="voice_control_notification_stop">停止</string>
+    <string name="voice_control_status_blocked_mic_permission">已阻止：需要麦克风权限</string>
+    <string name="voice_control_status_disabled_in_settings">已在设置中停用</string>
+    <string name="voice_control_status_blocked_setup">已阻止：设置</string>
+    <string name="voice_control_status_blocked_phone_call">已阻止：正在通话</string>
+    <string name="voice_control_status_blocked_casting">已阻止：正在投屏</string>
+    <string name="voice_control_status_blocked_battery_saver">已阻止：省电模式</string>
+    <string name="voice_control_status_blocked_other_app_audio">已阻止：其他应用正在播放音频</string>
+    <string name="voice_control_status_inactive_no_context">未启用：没有播放或前台场景</string>
+    <string name="voice_control_status_no_microphone">此路径上没有麦克风</string>
+    <string name="voice_control_status_exposed_microphone">内置麦克风；需要耳机麦克风</string>
+    <string name="voice_control_status_active_grace">已启用（宽限期）</string>
+    <string name="voice_control_status_active_wake_word">已启用（需要唤醒词）</string>
+    <string name="voice_control_status_off">已关闭</string>
+    <string name="voice_control_status_model_download_failed">已阻止：模型下载失败</string>
+    <string name="voice_control_status_models_not_downloaded">已阻止：模型未下载</string>
+    <string name="voice_control_status_model_download_in_progress">已阻止：正在下载模型</string>
 </resources>

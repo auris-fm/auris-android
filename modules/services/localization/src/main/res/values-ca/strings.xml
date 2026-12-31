@@ -2709,4 +2709,26 @@ Language: ca
     <string name="onboarding_setup_terms_link">Condicions del servei</string>
     <string name="onboarding_setup_privacy_link">Política de privadesa</string>
     <string name="onboarding_setup_account_guest">Continua com a convidat</string>
+    <string name="voice_control_handsfree_secondary">Ordres de reproducció mans lliures</string>
+    <string name="voice_control_notification_channel_description">Notificació d’escolta del control de veu</string>
+    <string name="voice_control_notification_downloading">S’estan baixant els models de control de veu…</string>
+    <string name="voice_control_notification_listening_wake_word">Escoltant — digues la paraula d’activació per començar</string>
+    <string name="voice_control_notification_listening">Escoltant ordres de veu</string>
+    <string name="voice_control_notification_stop">Atura</string>
+    <string name="voice_control_status_blocked_mic_permission">Bloquejat: cal permís de micròfon</string>
+    <string name="voice_control_status_disabled_in_settings">Desactivat als ajustos</string>
+    <string name="voice_control_status_blocked_setup">Bloquejat: configuració</string>
+    <string name="voice_control_status_blocked_phone_call">Bloquejat: trucada en curs</string>
+    <string name="voice_control_status_blocked_casting">Bloquejat: emissió activa</string>
+    <string name="voice_control_status_blocked_battery_saver">Bloquejat: estalvi de bateria</string>
+    <string name="voice_control_status_blocked_other_app_audio">Bloquejat: una altra app està reproduint àudio</string>
+    <string name="voice_control_status_inactive_no_context">Inactiu: sense reproducció ni context en primer pla</string>
+    <string name="voice_control_status_no_microphone">No hi ha micròfon en aquesta ruta</string>
+    <string name="voice_control_status_exposed_microphone">Micròfon integrat; cal un micròfon d’auriculars</string>
+    <string name="voice_control_status_active_grace">Actiu (període de gràcia)</string>
+    <string name="voice_control_status_active_wake_word">Actiu (cal paraula d’activació)</string>
+    <string name="voice_control_status_off">Desactivat</string>
+    <string name="voice_control_status_model_download_failed">Bloquejat: no s’ha pogut baixar el model</string>
+    <string name="voice_control_status_models_not_downloaded">Bloquejat: models no baixats</string>
+    <string name="voice_control_status_model_download_in_progress">Bloquejat: baixada del model en curs</string>
 </resources>

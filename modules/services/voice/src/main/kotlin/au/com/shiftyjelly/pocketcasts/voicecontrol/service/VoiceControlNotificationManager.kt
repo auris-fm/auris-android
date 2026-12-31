@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import au.com.shiftyjelly.pocketcasts.localization.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,7 +21,6 @@ class VoiceControlNotificationManager @Inject constructor(
     companion object {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "voice_control_channel"
-        private const val CHANNEL_NAME = "Voice Control"
     }
 
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -32,10 +32,10 @@ class VoiceControlNotificationManager @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                CHANNEL_NAME,
+                context.getString(R.string.voice_control_title),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Voice control listening notification"
+                description = context.getString(R.string.voice_control_notification_channel_description)
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
@@ -53,8 +53,8 @@ class VoiceControlNotificationManager @Inject constructor(
         createNotificationChannel()
 
         return NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle("Voice Control")
-            .setContentText("Downloading voice control models…")
+            .setContentTitle(context.getString(R.string.voice_control_title))
+            .setContentText(context.getString(R.string.voice_control_notification_downloading))
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -86,20 +86,20 @@ class VoiceControlNotificationManager @Inject constructor(
         )
 
         val contentText = if (wakeWordRequired) {
-            "Listening — say wake word to start"
+            context.getString(R.string.voice_control_notification_listening_wake_word)
         } else {
-            "Listening for voice commands"
+            context.getString(R.string.voice_control_notification_listening)
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle("Voice Control")
+            .setContentTitle(context.getString(R.string.voice_control_title))
             .setContentText(contentText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop",
+                context.getString(R.string.voice_control_notification_stop),
                 stopPendingIntent,
             )
             .build()

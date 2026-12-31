@@ -1,9 +1,11 @@
 package au.com.shiftyjelly.pocketcasts.settings.status
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.settings.BuildConfig
 import au.com.shiftyjelly.pocketcasts.settings.status.ServiceStatusChecker.Check.Internet
 import au.com.shiftyjelly.pocketcasts.settings.status.ServiceStatusChecker.Check.Urls
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,8 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
-internal const val AURIS_API_HOST = "api.auris.fm"
-
 @HiltViewModel
 class StatusViewModel @Inject constructor(
     private val serviceStatusChecker: ServiceStatusChecker,
@@ -28,6 +28,8 @@ class StatusViewModel @Inject constructor(
 
     override val coroutineContext: CoroutineContext
         get() = Dispatchers.Default
+
+    private val aurisApiHost: String = Uri.parse(BuildConfig.AURIS_ACCOUNT_BASE_URL).host ?: BuildConfig.AURIS_ACCOUNT_BASE_URL
 
     private val services = mutableListOf(
         Service(
@@ -40,8 +42,8 @@ class StatusViewModel @Inject constructor(
             title = LR.string.settings_status_service_account,
             summary = LR.string.settings_status_service_account_summary_2,
             help = LR.string.settings_status_service_ad_blocker_help_singular,
-            helpArgs = listOf(AURIS_API_HOST),
-            check = Urls(listOf("https://$AURIS_API_HOST/healthz")),
+            helpArgs = listOf(aurisApiHost),
+            check = Urls(listOf("${BuildConfig.AURIS_ACCOUNT_BASE_URL}/healthz")),
         ),
     )
 

@@ -5,13 +5,6 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven {
-            setUrl("https://a8c-libs.s3.amazonaws.com/android")
-            content {
-                includeGroup("com.automattic.android")
-                includeGroup("com.automattic.android.measure-builds")
-            }
-        }
     }
 }
 
@@ -114,7 +107,6 @@ val secretProperties = loadPropertiesFromFile(secretsFile)
 gradle.extra["isCi"] = System.getenv("CI")?.toBoolean() ?: false
 gradle.extra["decryptedSecretsDir"] = decryptedSecretsDir
 gradle.extra["develocityToken"] = secretProperties.getProperty("develocityToken")
-gradle.extra["measureBuildsEnabled"] = secretProperties.getProperty("measureBuildsEnabled")
 
 apply(from = File("./config/gradle/gradle_build_scan.gradle"))
 

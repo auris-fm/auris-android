@@ -7,8 +7,8 @@ import org.junit.Test
 
 /**
  * The Status screen must probe Auris hosts only. The Pocket Casts service checks
- * (refresh, api, static, cache, podtrac) are gone; the only URL check left is the
- * Auris API health route.
+ * (refresh, api, static, cache, podtrac) are gone; the only host it contacts is
+ * the build's own Auris API base, via the health route.
  */
 class StatusScreenHostsTest {
 
@@ -24,6 +24,15 @@ class StatusScreenHostsTest {
         ?.toList()
         .orEmpty()
 
+    /** Code lines only: comments may name the removed hosts to explain the removal. */
+    private fun codeLines(): List<Pair<String, String>> = sourceFiles()
+        .flatMap { file -> file.readLines().mapIndexed { index, line -> file.name + ":" + (index + 1) to line } }
+        .filterNot { (_, line) ->
+            val trimmed = line.trim()
+            trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*") ||
+                trimmed.startsWith("import ") || trimmed.startsWith("package ")
+        }
+
     @Test
     fun `status screen sources exist`() {
         assertTrue(
@@ -33,21 +42,13 @@ class StatusScreenHostsTest {
     }
 
     @Test
-    fun `status screen checks no pocketcasts or podtrac hosts`() {
+    fun `status screen names no pocketcasts or podtrac host`() {
         val banned = listOf(
-            Regex("(?<![\\w.])pocketcasts\\.com(?![\\w])"),
-            Regex("(?<![\\w.])podtrac\\.com(?![\\w])"),
-            Regex("(?<![\\w.])(refresh|api|static|cache)\\.pocketcasts\\.com"),
+            Regex("""pocketcasts\.(com|net)"""),
+            Regex("""podtrac\.com"""),
         )
-        val offenders = sourceFiles()
-            .flatMap { file -> file.readLines().mapIndexed { index, line -> file.name + ":" + (index + 1) to line } }
-            .filterNot { (_, line) -> line.trimStart().startsWith("import ") }
+        val offenders = codeLines()
             .filter { (_, line) -> banned.any { it.containsMatchIn(line) } }
-            .filterNot { (_, line) ->
-                // Comments that only explain the removal may name the old hosts.
-                val trimmed = line.trim()
-                trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")
-            }
         if (offenders.isNotEmpty()) {
             fail(
                 "Status screen still references Pocket Casts or podtrac hosts:\n" +
@@ -57,21 +58,19 @@ class StatusScreenHostsTest {
     }
 
     @Test
-    fun `status screen checks only the auris health route`() {
-        val expectedUrl = "https://$AURIS_API_HOST/healthz"
-        val checkedUrls = sourceFiles()
-            .flatMap { file -> file.readLines().mapIndexed { index, line -> file.name + ":" + (index + 1) to line } }
-            .filter { (_, line) -> Regex("""https://\$?[A-Za-z._$-]+/[A-Za-z._$-]+""").containsMatchIn(line) }
-            .filterNot { (_, line) ->
-                val trimmed = line.trim()
-                trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")
-            }
-        val aurisChecks = checkedUrls.filter { (_, line) -> line.contains("/healthz") }
-        if (aurisChecks.isEmpty()) {
+    fun `status screen contacts only the auris health route`() {
+        val urlLines = codeLines()
+            .filter { (_, line) -> Regex("""https?://""").containsMatchIn(line) }
+        val offenders = urlLines.filterNot { (_, line) -> line.contains("/healthz") }
+        if (offenders.isNotEmpty()) {
             fail(
-                "Status screen does not check $expectedUrl. URL lines found:\n" +
-                    checkedUrls.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
+                "Status screen contacts something other than the Auris health route:\n" +
+                    offenders.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
             )
+        }
+        val healthChecks = codeLines().filter { (_, line) -> line.contains("/healthz") }
+        if (healthChecks.isEmpty()) {
+            fail("Status screen no longer checks the Auris health route (/healthz).")
         }
     }
 }

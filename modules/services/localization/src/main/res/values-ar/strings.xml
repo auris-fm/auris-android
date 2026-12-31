@@ -604,7 +604,6 @@ Language: ar
     <string name="view_transcript">عرض النص المكتوب</string>
     <string name="transcript_open">النص المكتوب المفتوح</string>
     <string name="episode_description">وصف الحلقة</string>
-    <string name="onboarding_plus_feature_no_banner_ads">لا توجد إعلانات شعارات</string>
     <string name="banner_ad_plus_prompt">قل وداعًا لإعلانات الشعارات وغيرها باستخدام Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/شهريًا</string>
     <string name="price_per_month">%1$.2f ⁦%2$s⁩/شهريًا</string>

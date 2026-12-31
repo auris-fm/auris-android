@@ -34,6 +34,8 @@ class AdsRemovedScanTest {
             Regex("""blaze_ads"""),
             Regex("""AdBanner"""),
             Regex("""AdReport"""),
+            Regex("""BANNER_ADS_PLAYER|BANNER_ADS_PODCASTS"""),
+            Regex("""banner_ad_player|banner_ad_podcasts"""),
         )
         val offenders = sources
             // AppDatabase.kt carries only Room DDL and schema migrations; the blaze_ads

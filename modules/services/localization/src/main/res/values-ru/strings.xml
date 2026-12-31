@@ -604,7 +604,6 @@ Language: ru
     <string name="view_transcript">Просмотреть расшифровку</string>
     <string name="transcript_open">Показать расшифровку</string>
     <string name="episode_description">Описание выпуска</string>
-    <string name="onboarding_plus_feature_no_banner_ads">Никаких рекламных баннеров</string>
     <string name="banner_ad_plus_prompt">Забудьте о рекламных баннерах и не только благодаря Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f в месяц</string>
     <string name="price_per_month">%1$.2f %2$s в месяц</string>

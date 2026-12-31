@@ -579,7 +579,6 @@ Language: el_GR
     <string name="view_transcript">Προβολή μεταγραφής</string>
     <string name="transcript_open">Άνοιγμα μεταγραφής</string>
     <string name="episode_description">Περιγραφή επεισοδίου</string>
-    <string name="onboarding_plus_feature_no_banner_ads">Χωρίς διαφημίσεις μπάνερ</string>
     <string name="banner_ad_plus_prompt">Πες αντίο στις διαφημίσεις μπάνερ και άλλα με το Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/μήνα</string>
     <string name="price_per_month">%1$.2f %2$s/μήνα</string>

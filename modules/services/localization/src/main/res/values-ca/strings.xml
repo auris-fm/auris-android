@@ -604,7 +604,6 @@ Language: ca
     <string name="view_transcript">Mostra la transcripció</string>
     <string name="episode_description">Descripció de l\'episodi</string>
     <string name="transcript_open">Obre la transcripció</string>
-    <string name="onboarding_plus_feature_no_banner_ads">Sense anuncis publicitaris</string>
     <string name="banner_ad_plus_prompt">Digues adeu als anuncis publicitaris i més amb Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/mes</string>
     <string name="price_per_month">%1$.2f %2$s/mes</string>

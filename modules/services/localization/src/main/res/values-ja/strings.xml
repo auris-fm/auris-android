@@ -604,7 +604,6 @@ Language: ja_JP
     <string name="view_transcript">トランスクリプトを表示</string>
     <string name="transcript_open">トランスクリプトを開く</string>
     <string name="episode_description">エピソードの説明</string>
-    <string name="onboarding_plus_feature_no_banner_ads">バナー広告なし</string>
     <string name="banner_ad_plus_prompt">Pocket Casts Plus でバナー広告などにさよならしましょう</string>
     <string name="price_per_month_usd">\u0024%1$.2f/ 月</string>
     <string name="price_per_month">%1$.2f %2$s/ 月</string>

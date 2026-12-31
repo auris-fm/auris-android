@@ -604,7 +604,6 @@ Language: nl
     <string name="view_transcript">Transcriptie bekijken</string>
     <string name="transcript_open">Transcriptie openen</string>
     <string name="episode_description">Beschrijving van aflevering</string>
-    <string name="onboarding_plus_feature_no_banner_ads">Geen banneradvertenties</string>
     <string name="banner_ad_plus_prompt">Zeg vaarwel tegen banneradvertenties en meer met Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/maand</string>
     <string name="price_per_month">%1$.2f %2$s/maand</string>

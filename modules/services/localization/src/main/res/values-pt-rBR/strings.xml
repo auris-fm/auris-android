@@ -604,7 +604,6 @@ Language: pt_BR
     <string name="view_transcript">Visualizar transcrição</string>
     <string name="transcript_open">Abrir transcrição</string>
     <string name="episode_description">Descrição do episódio</string>
-    <string name="onboarding_plus_feature_no_banner_ads">Sem anúncios de banner</string>
     <string name="banner_ad_plus_prompt">Diga adeus aos anúncios de banner e muito mais com o Pocket Casts Plus</string>
     <string name="price_per_month">%1$.2f %2$s/mês</string>
     <string name="price_per_month_usd">\u0024 %1$.2f/mês</string>

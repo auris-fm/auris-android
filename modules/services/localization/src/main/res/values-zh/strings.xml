@@ -604,7 +604,6 @@ Language: zh_CN
     <string name="view_transcript">查看文字转录稿</string>
     <string name="transcript_open">打开文字转录稿</string>
     <string name="episode_description">剧集描述</string>
-    <string name="onboarding_plus_feature_no_banner_ads">无横幅广告</string>
     <string name="banner_ad_plus_prompt">使用 Pocket Casts Plus，告别横幅广告等干扰</string>
     <string name="price_per_month_usd">\u0024%1$.2f/月</string>
     <string name="price_per_month">%1$.2f %2$s/月</string>

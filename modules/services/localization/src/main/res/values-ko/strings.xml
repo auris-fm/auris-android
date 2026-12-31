@@ -604,7 +604,6 @@ Language: ko_KR
     <string name="view_transcript">대본 보기</string>
     <string name="transcript_open">대본 공개</string>
     <string name="episode_description">에피소드 설명</string>
-    <string name="onboarding_plus_feature_no_banner_ads">배너 광고 없음</string>
     <string name="banner_ad_plus_prompt">Pocket Casts Plus로 배너 광고를 제거하고 다양한 기능을 이용해 보세요</string>
     <string name="price_per_month_usd">\u0024%1$.2f/월</string>
     <string name="price_per_month">%1$.2f %2$s/월</string>

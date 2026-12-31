@@ -44,7 +44,8 @@ class StatusScreenHostsTest {
     @Test
     fun `status screen names no pocketcasts or podtrac host`() {
         val banned = listOf(
-            Regex("""pocketcasts\.(com|net)"""),
+            // Trailing boundary so the compose module's package (pocketcasts.compose) is not caught.
+            Regex("""pocketcasts\.(com|net)(?![\w.])"""),
             Regex("""podtrac\.com"""),
         )
         val offenders = codeLines()
@@ -57,6 +58,11 @@ class StatusScreenHostsTest {
         }
     }
 
+    /** The one line that parses the base to show its host name in the ad-blocker help text. */
+    private fun isHostDisplayLine(line: String): Boolean = Regex("""Uri\.parse\(BuildConfig\.AURIS_ACCOUNT_BASE_URL\)\.host""").containsMatchIn(line) &&
+        !line.contains("+") &&
+        !line.contains("Urls(")
+
     @Test
     fun `status screen contacts only the auris health route`() {
         val urlLines = codeLines()
@@ -66,6 +72,22 @@ class StatusScreenHostsTest {
             fail(
                 "Status screen contacts something other than the Auris health route:\n" +
                     offenders.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
+            )
+        }
+        // The probe URL is built by interpolating the API base, so it carries no
+        // literal scheme. Every code line that uses the API base or builds a Urls
+        // check must be the health route; the one display line that parses the base
+        // for its host name is exempt.
+        val hostLines = codeLines().filter { (_, line) ->
+            line.contains("AURIS_ACCOUNT_BASE_URL") || (Regex("""\bUrls\(""").containsMatchIn(line) && !line.contains("data class Urls("))
+        }
+        val strayHostLines = hostLines.filterNot { (_, line) ->
+            line.contains("/healthz") || isHostDisplayLine(line)
+        }
+        if (strayHostLines.isNotEmpty()) {
+            fail(
+                "Status screen uses the Auris base outside the health route:\n" +
+                    strayHostLines.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
             )
         }
         val healthChecks = codeLines().filter { (_, line) -> line.contains("/healthz") }

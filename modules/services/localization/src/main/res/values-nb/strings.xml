@@ -539,16 +539,8 @@ Language: nb_NO
     <string name="error_webview_not_installed">Kan ikke laste inn programnotater fordi WebView ikke er installert for systemet.</string>
     <string name="settings_status_service_support_summary">Gå til vanlige støttespørsmål, og kontakt oss.</string>
     <string name="settings_status_service_support">Støtte</string>
-    <string name="settings_status_service_hosts_help">Den vanligste årsaken er at du har konfigurert annonseblokkering på telefonen eller nettverket. Du må oppheve blokkeringen for dette domenet for å laste ned podcaster. Vær oppmerksom på at Auris ikke drifter eller velger hvor podcaster driftes. Dette er opp til forfatteren av programmet og utenfor vår kontroll.</string>
-    <string name="settings_status_service_hosts_summary">Podcast-forfattere drifter episodefiler hos diverse leverandører som ikke administreres av Auris.</string>
-    <string name="settings_status_service_hosts">Vanlige podcast-verter</string>
-    <string name="settings_status_service_ad_blocker_help_plural">Den vanligste årsaken er at du har konfigurert annonseblokkering på telefonen eller nettverket. Du må oppheve blokkeringen for domenene %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">Den vanligste årsaken er at du har konfigurert annonseblokkering på telefonen eller nettverket. Du må oppheve blokkeringen for domenet %s</string>
-    <string name="settings_status_service_discover_summary">Oppdagingsdelen i appen, inkludert søking etter podcaster.</string>
-    <string name="settings_status_service_discover">Oppdag og søk</string>
     <string name="settings_status_service_account">Kontotjeneste</string>
-    <string name="settings_status_service_refresh_summary">Tjenesten brukes til å finne nye episoder.</string>
-    <string name="settings_status_service_refresh">Oppdateringstjeneste</string>
     <string name="settings_status_service_internet_help">Kan ikke koble til Internett. Prøv å koble til på et annet nettverk (f.eks. mobildata).</string>
     <string name="settings_status_service_internet_summary">Kontroller statusen til nettverket.</string>
     <string name="settings_status_run">Kjør nå</string>

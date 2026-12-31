@@ -1509,10 +1509,7 @@ Language: fr
     <string name="settings_about_acknowledgements">Remerciements</string>
     <string name="settings_about_privacy_policy">Vie privée</string>
     <string name="settings_about_terms_of_serivce">Conditions générales d’utilisation</string>
-    <string name="settings_about_automattic_family">Famille Automattic</string>
-    <string name="settings_about_work_from_anywhere">Travaillez de n’importe où</string>
     <string name="settings_about_legal">Droit et divers</string>
-    <string name="settings_about_work_with_us">Rejoignez-nous</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Donnez-nous votre avis</string>
     <string name="settings_about_share_with_friends_message">Salut, Voici un lien pour télécharger l’application Auris. Je la trouve super et je me suis dit qu’elle pourrait aussi te plaire. \nhttps://www.pocketcasts.com</string>

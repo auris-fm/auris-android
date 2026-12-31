@@ -414,10 +414,7 @@ Language: en_GB
     <string name="settings_about_acknowledgements">Acknowledgements</string>
     <string name="settings_about_privacy_policy">Privacy policy</string>
     <string name="settings_about_terms_of_serivce">Terms of service</string>
-    <string name="settings_about_automattic_family">Automattic family</string>
-    <string name="settings_about_work_from_anywhere">Work from Anywhere</string>
     <string name="settings_about_legal">Legal and more</string>
-    <string name="settings_about_work_with_us">Work with us</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Rate us</string>
     <string name="settings_about_share_with_friends_message">Hi! Here\'s a link to download the Auris app. I\'m really enjoying it and thought you might too. \nhttps://www.pocketcasts.com</string>

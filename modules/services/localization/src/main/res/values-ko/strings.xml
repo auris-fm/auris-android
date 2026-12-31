@@ -1509,10 +1509,7 @@ Language: ko_KR
     <string name="settings_about_acknowledgements">승인</string>
     <string name="settings_about_privacy_policy">개인정보 취급방침</string>
     <string name="settings_about_terms_of_serivce">서비스 약관</string>
-    <string name="settings_about_automattic_family">Automattic 가족</string>
-    <string name="settings_about_work_from_anywhere">어디에서나 근무</string>
     <string name="settings_about_legal">법적 고지 사항 및 기타</string>
-    <string name="settings_about_work_with_us">채용 공고</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">평가하기</string>
     <string name="settings_about_share_with_friends_message">안녕하세요! Auris 앱을 다운로드하는 링크가 있습니다. 정말 즐겁게 사용하고 있는데 여러분도 그럴 것입니다. \nhttps://www.pocketcasts.com</string>

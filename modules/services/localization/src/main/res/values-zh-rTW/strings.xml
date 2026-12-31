@@ -1509,16 +1509,13 @@ Language: zh_TW
     <string name="settings_about_acknowledgements">合作廠商</string>
     <string name="settings_about_privacy_policy">隱私權政策</string>
     <string name="settings_about_terms_of_serivce">服務條款</string>
-    <string name="settings_about_automattic_family">Automattic 品牌系列</string>
     <string name="settings_about_legal">法律與其他</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">幫我們評分</string>
     <string name="settings_about_share_with_friends">與朋友分享</string>
     <string name="collapsed">已收合</string>
     <string name="expanded">已展開</string>
-    <string name="settings_about_work_from_anywhere">遠端工作，不限地點</string>
     <string name="settings_about_share_with_friends_message">嗨！分享 Auris 的下載連結。我很喜歡這個 App，相信你也會喜歡它。 \nhttps://www.pocketcasts.com</string>
-    <string name="settings_about_work_with_us">工作機會</string>
     <string name="off">關閉</string>
     <string name="discover_popular_in">在%s十分熱門</string>
     <string name="discover_popular">熱門</string>

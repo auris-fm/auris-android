@@ -1481,13 +1481,10 @@ Language: el_GR
     <string name="settings_about_terms_of_serivce">Όροι υπηρεσίας</string>
     <string name="settings_about_share_with_friends">Μοιράσου με φίλους</string>
     <string name="settings_about_privacy_policy">Πολιτική απορρήτου</string>
-    <string name="settings_about_automattic_family">Οικογένεια Automattic</string>
     <string name="settings_about_instagram">Instagram</string>
-    <string name="settings_about_work_with_us">Δούλεψε μαζί μας</string>
     <string name="settings_about_rate_us">Βαθμολόγησε μας</string>
     <string name="settings_about_share_with_friends_message">Γεια! Εδώ είναι ένας σύνδεσμος για να κατεβάσεις την Εφαρμογή Auris. Μου αρέσει πολύ και σκέφτηκα ότι μπορεί να σου αρέσει κι εσένα. \nhttps://www.pocketcasts.com</string>
     <string name="settings_about_acknowledgements">Εύσημα</string>
-    <string name="settings_about_work_from_anywhere">Εργάσου από Οπουδήποτε</string>
     <string name="settings_about_legal">Νομικά και άλλα</string>
     <string name="collapsed">Συμπτυγμένο</string>
     <string name="expanded">Επεκταμένο</string>

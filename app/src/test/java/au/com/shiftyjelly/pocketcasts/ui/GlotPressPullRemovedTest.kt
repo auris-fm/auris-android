@@ -23,13 +23,12 @@ class GlotPressPullRemovedTest {
         }
     }
 
-    private val scanned = listOf(
-        "fastlane/Fastfile",
+    private val docs = listOf(
         "AGENTS.md",
         "CONTRIBUTING.md",
+        "README.md",
         "docs/translations.md",
-        ".buildkite/release-pipelines/download-translations.yml",
-    ).map { File(repoRoot, it) }
+    )
 
     @Test
     fun `the translation pull is gone from fastlane and the release pipeline`() {
@@ -76,13 +75,14 @@ class GlotPressPullRemovedTest {
 
     @Test
     fun `the docs say translations stay in the repo`() {
-        scanned.filter { it.isFile && it.extension != "yml" }.forEach { file ->
-            assertTrue("Missing ${file.path}", file.isFile)
+        docs.forEach { path ->
+            val file = File(repoRoot, path)
+            assertTrue("Missing $path", file.isFile)
             val text = file.readText()
             if (Regex("""pulled automatically""").containsMatchIn(text) ||
                 Regex("""translate\.wordpress\.com/projects/pocket-casts""").containsMatchIn(text)
             ) {
-                fail("${file.relativeTo(repoRoot).path} still describes the GlotPress translation pull")
+                fail("$path still describes the GlotPress translation pull")
             }
         }
     }

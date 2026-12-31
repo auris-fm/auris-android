@@ -43,7 +43,7 @@ class LocalisationTests {
     )
 
     /**
-     * It is common during a GlotPress translation the string formatter gets broken. This is to make sure that doesn't happen.
+     * It is common during a translation the string formatter gets broken. This is to make sure that doesn't happen.
      */
     @Test
     fun testStringFormatter() {

@@ -63,4 +63,14 @@ data class TitleGeneration(
     val title: String?,
     val durationMs: Long,
     val failureReason: String?,
-)
+) {
+    val isHardOff: Boolean get() = failureReason == HARD_OFF_REASON
+
+    companion object {
+        /**
+         * The reason a generation that was never attempted reports: smart bookmark title generation
+         * calls Pocket Casts' enrich API and is hard off in code. It is not a failure to report.
+         */
+        const val HARD_OFF_REASON = "hard_off"
+    }
+}

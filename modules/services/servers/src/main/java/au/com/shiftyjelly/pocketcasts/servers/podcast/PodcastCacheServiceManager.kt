@@ -5,8 +5,6 @@ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastRatings
 import au.com.shiftyjelly.pocketcasts.models.entity.SuggestedFolder
 import au.com.shiftyjelly.pocketcasts.servers.discover.EpisodeSearch
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichResponse
 import retrofit2.Response
 
 interface PodcastCacheServiceManager {
@@ -22,5 +20,4 @@ interface PodcastCacheServiceManager {
     suspend fun suggestedFolders(request: SuggestedFoldersRequest): List<SuggestedFolder>
     suspend fun episodeChat(request: EpisodeChatRequest): EpisodeChatResponse
     suspend fun episodeChatStarterQuestions(request: EpisodeChatStarterQuestionsRequest): EpisodeChatStarterQuestionsResponse
-    suspend fun enrichBookmark(request: BookmarkEnrichRequest): BookmarkEnrichResponse
 }

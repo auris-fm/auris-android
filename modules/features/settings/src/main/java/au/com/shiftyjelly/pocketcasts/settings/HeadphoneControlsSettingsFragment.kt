@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -39,9 +38,6 @@ import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.model.HeadphoneAction
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
 import au.com.shiftyjelly.pocketcasts.views.dialog.OptionsDialog
@@ -115,10 +111,6 @@ class HeadphoneControlsSettingsFragment : BaseFragment() {
             onShowOptionsDialog = { viewModel.onOptionsDialogShown() },
             bottomInset = bottomInset,
         )
-
-        LaunchedEffect(state) {
-            state.startUpsellFromSource?.let { startUpsellFlow() }
-        }
     }
 
     @Composable
@@ -274,13 +266,6 @@ class HeadphoneControlsSettingsFragment : BaseFragment() {
             toggle = SettingRowToggle.Switch(checked = saved),
             modifier = Modifier.toggleable(value = saved, role = Role.Switch) { onSave(!saved) },
         )
-    }
-
-    private fun startUpsellFlow() {
-        val onboardingFlow = OnboardingFlow.Upsell(
-            source = OnboardingUpgradeSource.HEADPHONE_CONTROLS_SETTINGS,
-        )
-        OnboardingLauncher.openOnboardingFlow(requireActivity(), onboardingFlow)
     }
 
     @StringRes

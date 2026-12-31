@@ -196,15 +196,10 @@ class ChaptersViewModel @AssistedInject constructor(
         }
     }
 
-    private val _showUpsell = MutableSharedFlow<Unit>()
-    val showUpsell = _showUpsell.asSharedFlow()
-
-    fun enableTogglingOrUpsell(enable: Boolean) {
+    fun enableTogglingChapters(enable: Boolean) {
         if (uiState.value.canSkipChapters) {
             isTogglingChapters.value = enable
             trackSkipChaptersToggled(enable)
-        } else {
-            viewModelScope.launch { _showUpsell.emit(Unit) }
         }
     }
 
@@ -312,7 +307,7 @@ class ChaptersViewModel @AssistedInject constructor(
         subscriptionAndStatus: Pair<Subscription?, GeneratedChaptersStatus>,
         isToggling: Boolean,
     ): UiState {
-        val (subscription, generatedChaptersStatus) = subscriptionAndStatus
+        val (_, generatedChaptersStatus) = subscriptionAndStatus
         val isGeneratedChaptersEpisode = episode is PodcastEpisode && FeatureFlag.isEnabled(Feature.GENERATED_CHAPTERS)
         return UiState(
             episodeUuid = episode.uuid,
@@ -320,11 +315,12 @@ class ChaptersViewModel @AssistedInject constructor(
             allChapters = chapters.toChapterStates(playbackPosition(playbackState, episode)),
             hasGeneratedChapters = chapters.hasGeneratedChapters,
             isTogglingChapters = isToggling,
-            canSkipChapters = subscription != null,
+            // The entitlement grants chapter skipping; generated chapters stay
+            // off because only Pocket Casts produces them.
+            canSkipChapters = true,
             showHeader = episode is PodcastEpisode,
             isGeneratedChaptersOff = chapters.hasHiddenGeneratedChapters,
-            showUpsell = subscription == null && chapters.isEmpty() && isGeneratedChaptersEpisode,
-            canGenerateChapters = subscription != null && isGeneratedChaptersEpisode,
+            canGenerateChapters = false,
             generatedChaptersStatus = generatedChaptersStatus,
         )
     }
@@ -383,16 +379,14 @@ class ChaptersViewModel @AssistedInject constructor(
         private val allChapters: List<ChapterState> = emptyList(),
         val hasGeneratedChapters: Boolean = false,
         val isTogglingChapters: Boolean = false,
-        val canSkipChapters: Boolean = false,
+        val canSkipChapters: Boolean = true,
         val showHeader: Boolean = false,
         val isGeneratedChaptersOff: Boolean = false,
-        val showUpsell: Boolean = false,
         val canGenerateChapters: Boolean = false,
         val generatedChaptersStatus: GeneratedChaptersStatus = GeneratedChaptersStatus.NotEnabled,
     ) {
         val chaptersCount = allChapters.size
         val generatedChaptersPrompt get() = when {
-            showUpsell -> GeneratedChaptersPromptType.PlusUpsell
             emptyState == EmptyState.NoChaptersYet -> GeneratedChaptersPromptType.NoChaptersYet
             emptyState == EmptyState.GeneratedChaptersOff -> GeneratedChaptersPromptType.GeneratedChaptersOff
             else -> null
@@ -410,7 +404,7 @@ class ChaptersViewModel @AssistedInject constructor(
                 GeneratedChaptersStatus.Loaded -> EmptyState.NoGeneratedChapters
             }
         }
-        val showChaptersTab get() = chaptersCount > 0 || emptyState != null || showUpsell
+        val showChaptersTab get() = chaptersCount > 0 || emptyState != null
         val deselectedChaptersCount get() = allChapters.count { !it.chapter.selected }
         val chapters get() = if (isTogglingChapters) allChapters else allChapters.filter { it.chapter.selected }
         val showSubscriptionIcon get() = !isTogglingChapters && !canSkipChapters

@@ -1,54 +1,30 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade
 
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingCreateAccountPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingForgotPasswordPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingGetStartedPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLoginOrSignUpPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLoginPage
+import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupEmailSignIn
 import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupRoot
-import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingAccountBenefitsViewModel
-import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingCreateAccountViewModel
-import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingLogInViewModel
-import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingLoginOrSignUpViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingUpgradeFeaturesState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingUpgradeFeaturesViewModel
-import au.com.shiftyjelly.pocketcasts.compose.AppTheme
-import au.com.shiftyjelly.pocketcasts.compose.CallOnce
 import au.com.shiftyjelly.pocketcasts.compose.bars.SystemBarsStyles
 import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
-import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireBoolean
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireSerializable
-import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 object OnboardingFlowRoutes {
-    const val CREATE_FREE_ACCOUNT = "create_free_account"
-    const val ENCOURAGE_FREE_ACCOUNT = "encourage_free_account"
-    const val FORGOT_PASSWORD = "forgot_password"
-    const val LOG_IN = "log_in"
-    const val LOG_IN_OR_SIGN_UP = "log_in_or_sign_up"
-    const val ROUTE_INTRO_CAROUSEL = "new_intro_carousel"
-
     /** First-run setup: the opening, then the four setup steps. */
     const val ROUTE_SETUP = "setup"
-    const val ROUTE_LOG_IN = "new_log_in"
+
+    /** The Auris emailed-code sign-in, destination for every signed-out entry. */
     const val ROUTE_SIGN_UP = "new_sign_up"
 
     object PlusUpgrade {
@@ -71,21 +47,17 @@ object OnboardingFlowRoutes {
     }
 
     fun startDestination(flow: OnboardingFlow) = when (flow) {
-        is OnboardingFlow.Welcome,
-        is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
-        -> ROUTE_INTRO_CAROUSEL
-
         is OnboardingFlow.InitialOnboarding -> ROUTE_SETUP
 
+        // Password screens are gone: every signed-out entry lands on the emailed-code sign-in.
+        is OnboardingFlow.Welcome,
+        is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
         is OnboardingFlow.EngageSdk,
-        is OnboardingFlow.ReferralLoginOrSignUp,
-        -> ROUTE_INTRO_CAROUSEL
-
-        is OnboardingFlow.AccountEncouragement -> ENCOURAGE_FREE_ACCOUNT
-
+        is OnboardingFlow.AccountEncouragement,
         is OnboardingFlow.LoggedOut,
         is OnboardingFlow.DeviceApproval,
         is OnboardingFlow.EpisodeChatSignIn,
+        is OnboardingFlow.ReferralLoginOrSignUp,
         -> ROUTE_SIGN_UP
 
         // Cannot use OnboardingNavRoute.PlusUpgrade.routeWithSource here, it is set as a defaultValue in the PlusUpgrade composable,
@@ -108,69 +80,7 @@ object OnboardingFlowRoutes {
         onUpdateSystemBars: (SystemBarsStyles) -> Unit,
         finishOnboardingFlow: () -> Unit,
         exitOnboarding: (OnboardingExitInfo) -> Unit,
-        onAccountCreated: () -> Unit,
-        onLoginToExistingAccount: (OnboardingFlow, Subscription?, (OnboardingExitInfo) -> Unit) -> Unit,
     ) {
-        composable(LOG_IN_OR_SIGN_UP) {
-            OnboardingLoginOrSignUpPage(
-                theme = theme,
-                flow = flow,
-                // Setup ends signed out when "Not now" is chosen too: into the app.
-                onNotNow = if (flow is OnboardingFlow.InitialOnboarding) {
-                    { exitOnboarding(OnboardingExitInfo.IntoApp) }
-                } else {
-                    null
-                },
-                onDismiss = {
-                    when (flow) {
-                        // This should never happen. If the user isn't logged in they should be in the AccountUpgradeNeedsLogin flow
-                        is OnboardingFlow.PlusAccountUpgrade,
-                        is OnboardingFlow.PatronAccountUpgrade,
-                        is OnboardingFlow.Welcome,
-                        -> error("Account upgrade flow tried to present LoginOrSignupPage")
-
-                        is OnboardingFlow.AccountEncouragement,
-                        is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
-                        is OnboardingFlow.Upsell,
-                        is OnboardingFlow.UpsellSuggestedFolder,
-                        is OnboardingFlow.AccountUpgrade,
-                        -> {
-                            val popped = navController.popBackStack()
-                            if (!popped) {
-                                exitOnboarding(OnboardingExitInfo.Simple)
-                            }
-                        }
-
-                        is OnboardingFlow.InitialOnboarding,
-                        is OnboardingFlow.LoggedOut,
-                        is OnboardingFlow.DeviceApproval,
-                        is OnboardingFlow.EpisodeChatSignIn,
-                        is OnboardingFlow.EngageSdk,
-                        is OnboardingFlow.ReferralLoginOrSignUp,
-                        -> exitOnboarding(OnboardingExitInfo.Simple)
-                    }
-                },
-                onSignUpClick = { navController.navigate(CREATE_FREE_ACCOUNT) },
-                onLoginClick = { navController.navigate(LOG_IN) },
-                onContinueWithGoogleComplete = { _, subscription ->
-                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                },
-                onUpdateSystemBars = onUpdateSystemBars,
-            )
-        }
-
-        composable(LOG_IN) {
-            OnboardingLoginPage(
-                theme = theme,
-                onBackPress = { navController.popBackStack() },
-                onLoginComplete = { subscription ->
-                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                },
-                onForgotPasswordClick = { navController.navigate(FORGOT_PASSWORD) },
-                onUpdateSystemBars = onUpdateSystemBars,
-            )
-        }
-
         composable(ROUTE_SETUP) {
             // The last setup step hands off to the player: the player opens
             // after setup ends (the account step itself lands with the
@@ -180,120 +90,18 @@ object OnboardingFlowRoutes {
             )
         }
 
-        composable(ROUTE_INTRO_CAROUSEL) {
-            val viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel()
-            OnboardingGetStartedPage(
-                viewModel = viewModel,
-                displayTheme = theme,
-                flow = flow,
-                onGetStartedClick = {
-                    viewModel.onGetStartedClicked(flow)
-                    navController.navigate(ROUTE_SIGN_UP)
-                },
-                onLoginClick = {
-                    viewModel.onLoginClicked(flow)
-                    navController.navigate(ROUTE_LOG_IN)
-                },
-                onUpdateSystemBars = onUpdateSystemBars,
-            )
-        }
-
         composable(ROUTE_SIGN_UP) {
-            val viewModel: OnboardingCreateAccountViewModel = hiltViewModel()
-            OnboardingCreateAccountPage(
-                viewModel = viewModel,
-                theme = theme,
-                flow = flow,
-                onBackPress = {
+            // The password screens are gone: this route is the emailed-code
+            // sign-in, reached both from setup and from any signed-out entry.
+            SetupEmailSignIn(
+                onSignedIn = finishOnboardingFlow,
+                onBack = {
                     val hasPopped = navController.popBackStack()
                     if (!hasPopped) {
                         finishOnboardingFlow()
                     }
                 },
-                onSkip = finishOnboardingFlow,
-                onCreateAccount = {
-                    viewModel.onSignUpEmailPressed(flow)
-                    navController.navigate(CREATE_FREE_ACCOUNT)
-                },
-                onUpdateSystemBars = onUpdateSystemBars,
-                onContinueWithGoogleComplete = { _, subscription ->
-                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                },
-                onClickLogin = {
-                    viewModel.onLogInPressed(flow)
-                    navController.navigate(ROUTE_LOG_IN)
-                },
             )
-        }
-
-        composable(CREATE_FREE_ACCOUNT) {
-            OnboardingCreateAccountPage(
-                theme = theme,
-                flow = flow,
-                onBackPress = { navController.popBackStack() },
-                onCreateAccount = onAccountCreated,
-                onUpdateSystemBars = onUpdateSystemBars,
-            )
-        }
-
-        composable(ROUTE_LOG_IN) {
-            val viewModel: OnboardingLogInViewModel = hiltViewModel()
-            OnboardingLoginPage(
-                viewModel = viewModel,
-                theme = theme,
-                flow = flow,
-                onBackPress = {
-                    navController.popBackStack()
-                },
-                onLoginComplete = { subscription ->
-                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                },
-                onForgotPasswordClick = { navController.navigate(FORGOT_PASSWORD) },
-                onUpdateSystemBars = onUpdateSystemBars,
-                onContinueWithGoogleComplete = { _, subscription ->
-                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                },
-            )
-        }
-
-        composable(FORGOT_PASSWORD) {
-            OnboardingForgotPasswordPage(
-                theme = theme,
-                onBackPress = { navController.popBackStack() },
-                onComplete = { exitOnboarding(OnboardingExitInfo.Simple) },
-                onUpdateSystemBars = onUpdateSystemBars,
-            )
-        }
-
-        composable(ENCOURAGE_FREE_ACCOUNT) {
-            val viewModel = hiltViewModel<OnboardingAccountBenefitsViewModel>()
-
-            CallOnce {
-                viewModel.onScreenShown()
-            }
-
-            AppTheme(theme) {
-                AccountBenefitsPage(
-                    mainCtaColor = MaterialTheme.theme.colors.primaryInteractive01,
-                    mainCtaLabel = stringResource(LR.string.onboarding_create_account),
-                    onGetStartedClick = {
-                        viewModel.onGetStartedClick()
-                        navController.navigate(ROUTE_SIGN_UP)
-                    },
-                    onLogIn = {
-                        viewModel.onLogInClick()
-                        navController.navigate(ROUTE_LOG_IN)
-                    },
-                    onClose = {
-                        viewModel.onDismissClick()
-                        exitOnboarding(OnboardingExitInfo.Simple)
-                    },
-                    onShowBenefit = { benefit ->
-                        viewModel.onBenefitShown(benefit.analyticsValue)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
         }
 
         composable(

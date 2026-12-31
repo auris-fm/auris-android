@@ -56,8 +56,6 @@ import au.com.shiftyjelly.pocketcasts.payment.SubscriptionTier
 import au.com.shiftyjelly.pocketcasts.payment.flatMap
 import au.com.shiftyjelly.pocketcasts.payment.getOrNull
 import au.com.shiftyjelly.pocketcasts.referrals.ReferralSubscriptionPlan
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsClaimGuestPassBannerCard
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsIcon
 import au.com.shiftyjelly.pocketcasts.referrals.ReferralsViewModel
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import java.util.Date

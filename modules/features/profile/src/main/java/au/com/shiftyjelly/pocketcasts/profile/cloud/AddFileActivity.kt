@@ -12,7 +12,6 @@ import android.provider.OpenableColumns
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -36,21 +35,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
-import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
-import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
-import au.com.shiftyjelly.pocketcasts.deeplink.CloudFilesDeepLink
 import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
-import au.com.shiftyjelly.pocketcasts.models.type.UserEpisodeServerStatus
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
 import au.com.shiftyjelly.pocketcasts.repositories.playback.EpisodeFileMetadata
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.ui.theme.ThemeColor
 import au.com.shiftyjelly.pocketcasts.utils.Util
@@ -61,7 +53,6 @@ import coil3.request.ImageRequest
 import coil3.target.Target
 import coil3.toBitmap
 import com.automattic.eventhorizon.EventHorizon
-import com.automattic.eventhorizon.UpgradeBannerDismissedEvent
 import com.automattic.eventhorizon.UploadedFilesInvalidFileErrorEvent
 import com.automattic.eventhorizon.UploadedFilesUploadFailedEvent
 import com.automattic.eventhorizon.UserFileEditSaveEvent
@@ -92,8 +83,7 @@ private const val STATE_NAME = "NAME"
 @AndroidEntryPoint
 class AddFileActivity :
     AppCompatActivity(),
-    CoroutineScope,
-    OnboardingLauncher {
+    CoroutineScope {
     companion object {
 
         fun newFileChooser(context: Context): Intent {
@@ -147,16 +137,12 @@ class AddFileActivity :
 
     @Inject lateinit var eventHorizon: EventHorizon
 
-    private val viewModel: AddFileViewModel by viewModels()
-
     val uuid = UUID.randomUUID().toString()
     var bitmap: Bitmap? by mutableStateOf(null)
 
     var player: ExoPlayer? = null
     var length: Long? = null
     var sizeInBytes: Long? = null
-
-    var freeSubscription = true
 
     var tintColor: Int = 0
         set(value) {
@@ -174,6 +160,7 @@ class AddFileActivity :
     private var launchedFileChooser = false
 
     private var toolbarTitle by mutableStateOf<Int?>(null)
+
     private var name by mutableStateOf("")
     private var fileName by mutableStateOf("")
     private var fileSize by mutableStateOf("")
@@ -182,9 +169,12 @@ class AddFileActivity :
     private var artworkImage by mutableStateOf<Bitmap?>(null)
     private var imageButtonRes by mutableIntStateOf(LR.string.profile_files_add_custom_image)
     private var isLoading by mutableStateOf(false)
-    private var isReadOnly by mutableStateOf(false)
-    private var isUpgradeVisible by mutableStateOf(false)
-    private var isImageClickable by mutableStateOf(false)
+
+    // The form is always editable and saving is local only: no Pocket
+    // Casts call, no banner and no upsell.
+    private val isReadOnly = false
+    private val isUpgradeVisible = false
+    private val isImageClickable = true
     private var selectedIndex by mutableIntStateOf(1)
     private var colours = emptyList<AddFileColour>()
     private lateinit var contentView: ComposeView
@@ -196,12 +186,6 @@ class AddFileActivity :
         get() = intent.getBooleanExtra(EXTRA_FILE_CHOOSER, false)
 
     var dataUri: Uri? = null
-
-    fun updateForm(readOnly: Boolean, loading: Boolean) {
-        isLoading = loading
-        isReadOnly = readOnly
-        isUpgradeVisible = readOnly && !settings.getUpgradeClosedAddFile() && !loading
-    }
 
     @UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -243,29 +227,14 @@ class AddFileActivity :
                     onImageClick = if (isImageClickable) ::onImageClick else null,
                     onImageButtonClick = ::onImageClick,
                     onColourClick = ::selectColour,
-                    onLockedColourClick = ::openOnboardingFlow,
-                    onUpgradeClick = ::openOnboardingFlow,
-                    onUpgradeCloseClick = {
-                        eventHorizon.track(
-                            UpgradeBannerDismissedEvent(
-                                source = SourceView.FILES.analyticsValue,
-                            ),
-                        )
-                        settings.setUpgradeClosedAddFile(true)
-                        isUpgradeVisible = false
-                    },
+                    onLockedColourClick = {},
+                    onUpgradeClick = {},
+                    onUpgradeCloseClick = {},
                     toolbarModifier = Modifier.pointerInput(Unit) {
                         detectTapGestures(onLongPress = { theme.toggleDarkLightThemeActivity(this@AddFileActivity) })
                     },
                 )
             }
-        }
-
-        updateForm(readOnly = true, loading = true)
-        viewModel.signInState.observe(this) { signInState ->
-            freeSubscription = signInState.isNoAccountOrFree
-            updateForm(freeSubscription, false)
-            isImageClickable = true
         }
 
         val existingUuid = this.existingUuid
@@ -330,11 +299,7 @@ class AddFileActivity :
     }
 
     private fun onImageClick() {
-        if (!freeSubscription) {
-            startImagePicker()
-        } else {
-            openOnboardingFlow()
-        }
+        startImagePicker()
     }
 
     private fun selectColour(index: Int) {
@@ -342,22 +307,6 @@ class AddFileActivity :
         if (index <= colours.size) {
             tintColor = colours.getOrNull(index - 1)?.color ?: 0
         }
-    }
-
-    private fun openOnboardingFlow() {
-        openOnboardingFlow(OnboardingFlow.Upsell(OnboardingUpgradeSource.FILES))
-    }
-
-    override fun launchIntent(onboardingFlow: OnboardingFlow): Intent {
-        return OnboardingActivity.newInstance(this, onboardingFlow)
-    }
-
-    override fun openOnboardingFlow(onboardingFlow: OnboardingFlow) {
-        // Just starting the activity without registering for a result because
-        // we don't need the result since we don't want to break the user's flow
-        // by sending them back to the Discover screen with an
-        // OnboardingFinish.DoneGoToDiscover result.
-        startActivity(launchIntent(onboardingFlow))
     }
 
     @UnstableApi
@@ -526,12 +475,7 @@ class AddFileActivity :
                     userEpisodeManager.autoUploadToCloudIfReq(userEpisode)
 
                     launch(Dispatchers.Main) {
-                        if (isFileChooserMode) {
-                            finish()
-                        } else {
-                            startActivity(CloudFilesDeepLink.toIntent(this@AddFileActivity))
-                            finish()
-                        }
+                        finish()
                     }
                 } catch (e: Exception) {
                     eventHorizon.track(
@@ -585,23 +529,14 @@ class AddFileActivity :
                     val imageFile = saveBitmapToFile()
                     if (imageFile != null) {
                         userEpisode.artworkUrl = imageFile.absolutePath
-                        if (userEpisode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                            viewModel.updateImageOnServer(userEpisode, imageFile)
-                        }
                     }
                 } else {
                     userEpisode.hasCustomImage = false
-                    if (userEpisode.artworkUrl?.isNotEmpty() == true) {
-                        viewModel.deleteImageFromServer(userEpisode)
-                    }
                     userEpisode.artworkUrl = null
                 }
 
                 userEpisode.title = name
                 userEpisode.tintColorIndex = selectedIndex
-                if (userEpisode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                    viewModel.updateFileMetadataOnServer(userEpisode)
-                }
                 userEpisodeManager.update(userEpisode)
 
                 finish()

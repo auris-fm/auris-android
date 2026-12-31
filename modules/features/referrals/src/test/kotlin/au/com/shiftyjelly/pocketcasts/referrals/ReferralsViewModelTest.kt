@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.referrals
 
+import app.cash.turbine.expectNoEvents
 import app.cash.turbine.test
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
@@ -59,7 +60,7 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `referrals gift icon is not shown if signed out`() = runTest {
+    fun `referrals gift icon is hard off for a signed out account`() = runTest {
         initViewModel(SignInState.SignedOut)
 
         viewModel.state.test {
@@ -68,7 +69,7 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `referrals gift icon is not shown for free account`() = runTest {
+    fun `referrals gift icon is hard off for an account without a subscription`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription = null),
         )
@@ -79,24 +80,24 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `referrals gift icon is shown for plus account`() = runTest {
+    fun `referrals gift icon is hard off for a plus account`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription.copy(tier = SubscriptionTier.Plus)),
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showIcon)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showIcon)
         }
     }
 
     @Test
-    fun `referrals gift icon is shown for patron account`() = runTest {
+    fun `referrals gift icon is hard off for a patron account`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription.copy(tier = SubscriptionTier.Patron)),
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showIcon)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showIcon)
         }
     }
 
@@ -123,26 +124,26 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `profile banner is shown if signed in as free and referral code not empty`() = runTest {
+    fun `profile banner is hidden when signed in without a subscription and the referral code is not empty`() = runTest {
         initViewModel(
             signInState = SignInState.SignedIn(email, subscription = null),
             referralCode = referralClaimCode,
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showProfileBanner)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showProfileBanner)
         }
     }
 
     @Test
-    fun `profile banner is shown if signed out and referral code not empty`() = runTest {
+    fun `profile banner is hidden if signed out and referral code not empty`() = runTest {
         initViewModel(
             signInState = SignInState.SignedOut,
             referralCode = referralClaimCode,
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showProfileBanner)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showProfileBanner)
         }
     }
 
@@ -161,7 +162,7 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `profile banner follows referral code changes`() = runTest {
+    fun `profile banner stays hidden whatever the referral code`() = runTest {
         val referralCodeFlow = MutableStateFlow(referralClaimCode)
         val referralCodeSetting = mock<UserSetting<String>>()
         whenever(referralCodeSetting.flow).thenReturn(referralCodeFlow)
@@ -171,13 +172,13 @@ class ReferralsViewModelTest {
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showProfileBanner)
-
-            referralCodeFlow.value = ""
             assertEquals(false, (awaitItem() as UiState.Loaded).showProfileBanner)
 
+            referralCodeFlow.value = ""
             referralCodeFlow.value = "new_referral_code"
-            assertEquals(true, (awaitItem() as UiState.Loaded).showProfileBanner)
+
+            // The banner never shows, whatever the code: no further state is emitted.
+            expectNoEvents()
         }
     }
 

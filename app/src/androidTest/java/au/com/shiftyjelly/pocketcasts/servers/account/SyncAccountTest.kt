@@ -11,12 +11,16 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SignInSource
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManagerImpl
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
 import au.com.shiftyjelly.pocketcasts.servers.di.NetworkModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
 import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy
 import java.net.HttpURLConnection
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -60,6 +64,12 @@ internal class SyncAccountTest {
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
             sessionRefresher = mock(),
+            termsAcceptanceGate = object : TermsSessionFeeding {
+                override fun updateFromSession(account: AurisAccount) = Unit
+            },
+            termsOutdated = object : TermsOutdatedReading {
+                override val outdated = MutableStateFlow(false)
+            },
             moshi = moshi,
             notificationManager = mock(),
         )

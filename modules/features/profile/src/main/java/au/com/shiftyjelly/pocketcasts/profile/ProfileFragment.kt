@@ -21,8 +21,6 @@ import au.com.shiftyjelly.pocketcasts.podcasts.view.ProfileEpisodeListFragment
 import au.com.shiftyjelly.pocketcasts.profile.blogs.BlogsFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
 import au.com.shiftyjelly.pocketcasts.profile.whatsnew.WhatsNewFeedFragment
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment.ReferralsPageType
 import au.com.shiftyjelly.pocketcasts.referrals.ReferralsViewModel
 import au.com.shiftyjelly.pocketcasts.settings.FeedbackFragment
 import au.com.shiftyjelly.pocketcasts.settings.SettingsFragment
@@ -46,7 +44,6 @@ class ProfileFragment :
     BaseFragment(),
     TopScrollable {
     private val profileViewModel by viewModels<ProfileViewModel>()
-    private val referralsViewModel by viewModels<ReferralsViewModel>()
 
     private val scrollToTopSignal = MutableSharedFlow<Unit>()
 
@@ -72,7 +69,8 @@ class ProfileFragment :
             miniPlayerPadding = profileViewModel.miniPlayerInset.collectAsState().value.pxToDp(requireContext()).dp,
             headerState = profileViewModel.profileHeaderState.collectAsState().value,
             statsState = profileViewModel.profileStatsState.collectAsState().value,
-            referralsState = referralsViewModel.state.collectAsState().value,
+            // The referral claim is retired: the banner the state fed is gone.
+            referralsState = ReferralsViewModel.UiState.NoOffer,
             refreshState = profileViewModel.refreshState.collectAsState().value,
         )
 

@@ -19,7 +19,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.ChapterSeekResult
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
-import au.com.shiftyjelly.pocketcasts.repositories.transcript.BookmarkTranscript
 import au.com.shiftyjelly.pocketcasts.repositories.transcript.TranscriptManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.sharing.SharingRequest
@@ -76,7 +75,6 @@ class TranscriptViewModel @AssistedInject constructor(
     private val paymentClient: PaymentClient,
     private val eventHorizon: EventHorizon,
     private val sharingClient: TranscriptSharingClient,
-    private val bookmarkManager: BookmarkManager,
     private val chatManager: ChatManager,
     val fingerprintTimingManager: FingerprintTimingManager,
     val playbackManager: PlaybackManager,
@@ -468,42 +466,8 @@ class TranscriptViewModel @AssistedInject constructor(
     }
 
     fun createBookmarkFromSelection(selectedText: String) {
-        val transcript = (uiState.value.transcriptState as? TranscriptState.Loaded)?.transcript as? Transcript.Text ?: return
-        viewModelScope.launch {
-            val result = buildBookmarkFromSelection(transcript, selectedText)
-            if (result == null) {
-                _messages.send(TranscriptMessage.BookmarkFailed)
-            } else {
-                val (bookmark, isNew) = result
-                _messages.send(TranscriptMessage.OpenBookmarkEditor(bookmark.uuid, isNewBookmark = isNew, fromEpisode = source == Source.Episode))
-            }
-        }
-    }
-
-    private suspend fun buildBookmarkFromSelection(transcript: Transcript.Text, selectedText: String): Pair<Bookmark, Boolean>? {
-        if (!transcript.isGenerated) return null
-        val model = BookmarkTranscript.from(transcript)
-        val span = model.selectionDisplaySpan(selectedText) ?: return null
-        val passage = model.passage(span)
-        if (passage.text.isEmpty()) return null
-        val referenceTimeMs = model.referenceTimeMsAt(span.start) ?: return null
-        val episode = episodeManager.findByUuid(transcript.episodeUuid) ?: return null
-
-        val playbackMs = fingerprintTimingManager.playbackTimeMs(forReferenceTime = referenceTimeMs / 1000.0) ?: return null
-        val timeSecs = playbackMs / 1000
-        val referenceTimeSecs = (referenceTimeMs / 1000).toInt()
-
-        val isNew = bookmarkManager.findByEpisodeTime(episode, timeSecs) == null
-        val bookmark = bookmarkManager.add(
-            episode = episode,
-            timeSecs = timeSecs,
-            title = context.getString(LR.string.bookmark),
-            creationSource = BookmarkSourceType.Transcript,
-            passage = passage.text,
-            passageLocation = passage.location,
-            referenceTime = referenceTimeSecs,
-        )
-        return bookmark to isNew
+        // Hard off: see isBookmarkFromSelectionAvailable.
+        return
     }
 
     private suspend fun trackTranscriptShown(transcript: Transcript, episodeUuid: String) {
@@ -618,15 +582,13 @@ data class UiState(
     val isGeneratedTextTranscript get() = ((transcriptState as? TranscriptState.Loaded)?.transcript as? Transcript.Text)?.isGenerated == true
 
     val isTapToSeekAvailable get() = isGeneratedTextTranscript &&
-        !isPaywallVisible &&
         transcriptEpisodeUuid != null &&
         transcriptEpisodeUuid == playingEpisodeUuid
 
-    // Passages only exist against the generated transcript, which needs the fingerprint mapping
-    // (playing + synced) to place the bookmark on the audio.
-    val isBookmarkFromSelectionAvailable get() = isPlusUser &&
-        isGeneratedTextTranscript &&
-        isSyncedActive
+    // Bookmarks made from generated-transcript passages upload to Pocket
+    // Casts' bookmark sync: hard off in code, whatever the entitlement or
+    // flags say.
+    val isBookmarkFromSelectionAvailable get() = false
 
     companion object {
         val Empty = UiState(

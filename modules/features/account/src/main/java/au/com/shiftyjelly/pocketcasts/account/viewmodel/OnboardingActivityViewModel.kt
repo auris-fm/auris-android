@@ -39,11 +39,9 @@ class OnboardingActivityViewModel @Inject constructor(
                     when (signInState) {
                         is SignInState.SignedIn -> {
                             showPlusPromotionForFreeUserFlow.value = false
-                            if (signInState.subscription != null) {
-                                _finishState.emit(OnboardingFinish.Done)
-                            } else {
-                                _finishState.emit(OnboardingFinish.DoneShowPlusPromotion)
-                            }
+                            // The entitlement grants every Plus feature, so
+                            // sign-in never shows a Plus promotion or paywall.
+                            _finishState.emit(OnboardingFinish.Done)
                         }
 
                         is SignInState.SignedOut -> Unit

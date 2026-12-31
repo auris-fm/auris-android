@@ -198,6 +198,7 @@ dependencies {
     // variant under test (docs/specs/build-variants.md, Tests).
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.compose.ui.test.junit)
     // MainActivity is an @AndroidEntryPoint: the foreground terms notice wiring is
     // exercised against the real activity under Robolectric with Hilt's test application.
     testImplementation(libs.dagger.hilt.android.testing)

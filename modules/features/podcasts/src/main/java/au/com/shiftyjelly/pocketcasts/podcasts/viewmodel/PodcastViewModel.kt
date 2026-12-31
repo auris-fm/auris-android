@@ -47,7 +47,6 @@ import au.com.shiftyjelly.pocketcasts.views.multiselect.MultiSelectBookmarksHelp
 import au.com.shiftyjelly.pocketcasts.views.multiselect.MultiSelectEpisodesHelper
 import com.automattic.eventhorizon.BookmarkShareTappedEvent
 import com.automattic.eventhorizon.BookmarksEmptyGoToHeadphoneSettingsEvent
-import com.automattic.eventhorizon.BookmarksGetBookmarksButtonTappedEvent
 import com.automattic.eventhorizon.BookmarksSortByChangedEvent
 import com.automattic.eventhorizon.EpisodeBulkArchivedEvent
 import com.automattic.eventhorizon.EpisodeBulkUnarchivedEvent
@@ -719,14 +718,6 @@ class PodcastViewModel @Inject constructor(
     fun onHeadsetSettingsClicked() {
         eventHorizon.track(
             BookmarksEmptyGoToHeadphoneSettingsEvent(
-                source = SourceView.PODCAST_SCREEN.analyticsValue,
-            ),
-        )
-    }
-
-    fun onGetBookmarksClicked() {
-        eventHorizon.track(
-            BookmarksGetBookmarksButtonTappedEvent(
                 source = SourceView.PODCAST_SCREEN.analyticsValue,
             ),
         )

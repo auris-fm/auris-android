@@ -8,6 +8,7 @@ import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.SourceViewType
 import com.automattic.eventhorizon.Trackable
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookmarkGenerationAnalyticsTest {
@@ -47,5 +48,18 @@ class BookmarkGenerationAnalyticsTest {
         assertEquals("server_error", event.reason)
         assertEquals(BookmarkTitleGeneratorType.Server, event.generator)
         assertEquals(10L, event.durationMs)
+    }
+
+    @Test
+    fun `a hard off generation reports nothing`() {
+        analytics.report(
+            generation = TitleGeneration(title = null, durationMs = 0, failureReason = TitleGeneration.HARD_OFF_REASON),
+            episodeUuid = "episode-id",
+            podcastUuid = null,
+            trigger = BookmarkEnrichmentTriggerType.EditSheet,
+            source = SourceViewType.Player,
+        )
+
+        assertTrue("a call that never ran must not be reported as a failure", events.isEmpty())
     }
 }

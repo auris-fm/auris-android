@@ -11,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.crashlogging.InitializeRemoteLogging
 import au.com.shiftyjelly.pocketcasts.discover.worker.CuratedPodcastsSyncWorker
-import au.com.shiftyjelly.pocketcasts.endofyear.playback2026.Playback2026
 import au.com.shiftyjelly.pocketcasts.engage.EngageSdkBridge
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextDao
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
@@ -21,8 +20,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudPrefetchObserver
 import au.com.shiftyjelly.pocketcasts.repositories.di.ProcessLifecycle
 import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadStatusObserver
-import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
-import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSync
 import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
 import au.com.shiftyjelly.pocketcasts.repositories.file.StorageOptions
 import au.com.shiftyjelly.pocketcasts.repositories.jobs.VersionMigrationsWorker
@@ -147,8 +144,6 @@ class PocketCastsApplication :
     @Inject lateinit var databaseExportHelper: DatabaseExportHelper
 
     @Inject lateinit var engageSdkBridge: EngageSdkBridge
-
-    @Inject lateinit var endOfYearSync: EndOfYearSync
 
     @Inject lateinit var notificationManager: NotificationManager
 
@@ -399,11 +394,8 @@ class PocketCastsApplication :
 
         keepPlayerWidgetsUpdated()
 
-        if (FeatureFlag.isEnabled(Feature.SYNC_EOY_DATA_ON_STARTUP)) {
-            val year = if (FeatureFlag.isEnabled(Feature.PLAYBACK_2026)) Playback2026.YEAR else EndOfYearManager.YEAR_TO_SYNC
-            applicationScope.launch { endOfYearSync.sync(year) }
-        }
-
+        // Year-in-review sync is a hard off in code: EndOfYearSync never sends
+        // playback history or ratings to Pocket Casts.
         PlaybackStatsSyncWorker.scheduleOneTimeWork(this)
         PlaybackStatsSyncWorker.schedulePeriodicWork(this)
 

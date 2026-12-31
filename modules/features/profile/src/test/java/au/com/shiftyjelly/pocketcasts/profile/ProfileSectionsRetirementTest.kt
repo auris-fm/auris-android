@@ -6,6 +6,7 @@ import androidx.compose.ui.test.performClick
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,5 +69,12 @@ class ProfileSectionsRetirementTest {
         assertEquals(1, clicks)
         // Also confirms the string resource the retired row would have used still resolves.
         assert(LR.string.profile_navigation_files != 0)
+    }
+
+    @Test
+    fun `blog section is hard off in code`() {
+        // The blog-to-podcast flow calls Pocket Casts' web-feeds service:
+        // no flag, remote or local, may enable it.
+        assertFalse(ProfileSection.visibleEntries().contains(ProfileSection.Blogs))
     }
 }

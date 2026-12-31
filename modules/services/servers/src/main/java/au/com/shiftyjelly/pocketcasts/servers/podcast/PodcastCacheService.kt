@@ -4,8 +4,6 @@ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastRatings
 import au.com.shiftyjelly.pocketcasts.models.to.EpisodeItem
 import au.com.shiftyjelly.pocketcasts.servers.search.CombinedSearchRequest
 import au.com.shiftyjelly.pocketcasts.servers.search.CombinedSearchResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichResponse
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import java.util.Date
@@ -135,9 +133,4 @@ interface PodcastCacheService {
     suspend fun episodeChatStarterQuestions(
         @Body request: EpisodeChatStarterQuestionsRequest,
     ): EpisodeChatStarterQuestionsResponse
-
-    @POST("/mobile/bookmark/enrich")
-    suspend fun enrichBookmark(
-        @Body request: BookmarkEnrichRequest,
-    ): BookmarkEnrichResponse
 }

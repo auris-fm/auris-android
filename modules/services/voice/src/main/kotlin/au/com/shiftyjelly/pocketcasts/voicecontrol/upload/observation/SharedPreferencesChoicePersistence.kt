@@ -74,6 +74,5 @@ class SharedPreferencesChoicePersistence(
         const val FIELD_PENDING_OFF = "pending_off"
         const val PENDING = "pending"
         const val ABSENT = "-"
-        const val TAG = "VoiceSharingChoice"
     }
 }

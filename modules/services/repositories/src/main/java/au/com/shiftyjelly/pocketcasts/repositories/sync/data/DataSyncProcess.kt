@@ -13,7 +13,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.FolderManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.ratings.RatingsManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncHistoryTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.UpNextSyncWorker
@@ -56,7 +55,6 @@ class DataSyncProcess(
     private val userEpisodeManager: UserEpisodeManager,
     private val playbackManager: PlaybackManager,
     private val statsManager: StatsManager,
-    private val subscriptionManager: SubscriptionManager,
     private val ratingsManager: RatingsManager,
     private val whatsNewManager: WhatsNewManager,
     private val appDatabase: AppDatabase,
@@ -83,7 +81,6 @@ class DataSyncProcess(
                     val newSyncTime = syncData(lastSyncTime)
                     settings.setLastModified(newSyncTime.toString())
                     syncSettings(lastSyncTime)
-                    syncCloudFiles()
                     syncBrokenFiles()
                     syncPlaybackHistory()
                     syncPodcastRatings()
@@ -128,33 +125,11 @@ class DataSyncProcess(
             logProcess("playlists-data-full") {
                 playlistSync.fullSync()
             }
-            val hasBookmarks = logProcess("bookmarks-data-full") {
+            logProcess("bookmarks-data-full") {
                 bookmarkSync.fullSync()
-            }
-            if (hasBookmarks) {
-                logProcess("bookmarks-passages-full") {
-                    runCatching { rehydrateBookmarkPassages() }
-                        .onFailure { error ->
-                            if (error is CancellationException) throw error
-                            logError("bookmark passage rehydration failed", error)
-                        }
-                }
             }
             runCatching { Instant.parse(lastSyncAt) }.getOrDefault(Instant.now())
         }
-    }
-
-    // The full-sync bookmark list omits the passage fields; they only travel on the incremental
-    // sync records, so pull them once with a since-zero update after the initial full sync.
-    private suspend fun rehydrateBookmarkPassages() {
-        if (!FeatureFlag.isEnabled(Feature.SMART_BOOKMARKS)) return
-        val request = syncUpdateRequest {
-            deviceUtcTimeMs = System.currentTimeMillis()
-            lastModified = Instant.EPOCH.toEpochMilli()
-            deviceId = settings.getUniqueDeviceId()
-        }
-        val response = syncManager.syncUpdateOrThrow(request)
-        bookmarkSync.processIncrementalResponse(response.recordsList.mapNotNull(Record::bookmarkOrNull))
     }
 
     private suspend fun syncIncrementalData(lastSyncTime: Instant): Instant {
@@ -202,15 +177,6 @@ class DataSyncProcess(
     private suspend fun syncSettings(lastSyncTime: Instant) {
         logProcess("settings") {
             SyncSettingsTask.run(settings, lastSyncTime, syncManager).getOrThrow()
-        }
-    }
-
-    private suspend fun syncCloudFiles() {
-        logProcess("cloud-files") {
-            val subscription = subscriptionManager.fetchFreshSubscription()
-            if (subscription != null) {
-                userEpisodeManager.syncFiles(playbackManager)
-            }
         }
     }
 

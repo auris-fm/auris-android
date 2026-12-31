@@ -1148,12 +1148,8 @@ Language: ru
     <string name="empty_play_state">Выберите, с какого выпуска начать</string>
     <string name="settings_beta_features">Функции в бета-режиме</string>
     <string name="settings_watch_logs">Журналы часов</string>
-    <string name="settings_help_phone_unavailable_message">Повторите попытку, когда телефон будет подключён к часам.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Если сопряжение с телефоном установлено, он покажет всплывающее окно с журналами.</string>
     <string name="settings_help_send_logs_to_phone">Отправить журналы на телефон</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Перед тем как продолжить, установите сопряжение часов с телефоном, на котором установлено приложение Auris.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Чтобы просмотреть журналы или связаться со службой поддержки, установите сопряжение часов с телефоном, на котором установлено приложение Auris.</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Если сопряжение с телефоном установлено, он покажет всплывающее окно для отправки в службу поддержки эл. письма с приложенными журналами.</string>
     <string name="podcast_loading">Загрузка подкастов</string>
     <string name="podcasts_subscribe_on_phone">Подписывайтесь на подкасты на телефоне, и они появятся здесь.</string>
     <string name="settings_could_not_open_on_phone">Не удалось открыть на телефоне</string>
@@ -1164,7 +1160,6 @@ Language: ru
     <string name="error_invalid_password_length">Введите пароль длиной не менее 6 символов.</string>
     <string name="error_invalid_email_address">Укажите действительный адрес эл. почты.</string>
     <string name="error_no_network">Сетевое подключение не обнаружено. Повторите попытку позже.</string>
-    <string name="settings_privacy_crash_link_short">Привязать учетную запись</string>
     <string name="log_in_with_plus">Войдите с учетной записью Plus</string>
     <string name="log_in_watch_requires_plus">Войдите с учётной записью Plus, чтобы использовать это приложение или расширить возможности посещения</string>
     <string name="enter_password">Введите пароль</string>
@@ -1402,8 +1397,6 @@ Language: ru
     <string name="end_of_year_launch_modal_primary_button_title">Просмотреть мою историю прослушиваний за 2025 год</string>
     <string name="settings_show_played_summary">Выпуски, которые вы уже прослушали, будут по-прежнему отображаться</string>
     <string name="settings_show_played">Показывать прослушанные выпуски</string>
-    <string name="settings_privacy_crash_link_summary">Разрешите подключить вашу учётную запись Auris к отчётам о сбоях.</string>
-    <string name="settings_privacy_crash_link">Подключить учётную запись к данным о сбоях</string>
     <string name="settings_privacy_crash_summary">Разрешите собирать отчёты о сбоях.</string>
     <string name="settings_privacy_crash">Отчёты о сбоях</string>
     <string name="settings_privacy_analytics_summary">Разрешите собирать аналитические данные.</string>
@@ -1712,7 +1705,6 @@ Language: ru
     <string name="settings_status_service_refresh">Сервис обновления</string>
     <string name="settings_status_service_internet_help">Не удаётся подключиться к Интернету. Попробуйте подключиться через другую сеть (например, мобильную).</string>
     <string name="settings_status_service_internet_summary">Проверьте статус своей сети.</string>
-    <string name="settings_status_send_report">Отправить отчет</string>
     <string name="settings_status_run">Запустить сейчас</string>
     <string name="settings_status_service_internet">Подключение к Интернету</string>
     <string name="settings_status_description">Проверьте подключение к важным службам. Это помогает диагностировать проблемы с сетью, прокси-серверами, VPN, приложениями для блокировки рекламы и безопасности.</string>
@@ -1838,7 +1830,6 @@ Language: ru
     <string name="settings_import_opml_progress">Подкасты: %1$d из %2$d</string>
     <string name="settings_import_file">Выбрать файл</string>
     <string name="settings_import_choose_file">Выберите файл OPML.</string>
-    <string name="settings_help_contact_support">Обратиться в службу поддержки</string>
     <string name="settings_help_cant_load">Не удалось загрузить помощь и отзывы.\nПроверьте подключение к Интернету и повторите попытку.</string>
     <string name="settings_get_plus_and_more">Приобретите Pocket Casts Plus, чтобы разблокировать эту и множество других функций!</string>
     <string name="settings_general_player">Плеер</string>
@@ -1902,7 +1893,6 @@ Language: ru
     <string name="discover">Поиск</string>
     <string name="plus_slash_month">%s в месяц</string>
     <string name="settings_notification_vibrate_never">Никогда</string>
-    <string name="settings_logs">Журналы</string>
     <string name="settings_show_archived_summary_show">В новых подкастах, на которые вы подписаны, будут показываться архивные выпуски.</string>
     <string name="settings_show_archived_summary_hide">В новых подкастах, на которые вы подписаны, не будут показываться архивные выпуски.</string>
     <string name="settings_podcast_episode_grouping_summary_none">В новых подкастах, на которые вы подписаны, выпуски не будут сгруппированы.</string>
@@ -2751,6 +2741,11 @@ Language: ru
     <string name="onboarding_setup_terms_link">Условиями обслуживания</string>
     <string name="onboarding_setup_privacy_link">Политикой конфиденциальности</string>
     <string name="onboarding_setup_account_guest">Продолжить как гость</string>
+    <string name="feedback_form_title">Отправить отзыв</string>
+    <string name="feedback_form_message_placeholder">Ваше сообщение, диагностический журнал приложения, ваш ID аккаунта Auris (если вы вошли), версия приложения и сведения об устройстве отправляются команде Auris и читаются с помощью ИИ. Мы читаем каждое сообщение, но не можем обещать ответ.</string>
+    <string name="feedback_form_send">Отправить</string>
+    <string name="feedback_form_sent">Спасибо, ваш отзыв будет отправлен</string>
+    <string name="feedback_form_send_failed">Не удалось отправить отзыв. Попробуйте ещё раз.</string>
     <string name="voice_control_handsfree_secondary">Команды воспроизведения без рук</string>
     <string name="voice_control_notification_channel_description">Уведомление о прослушивании для голосового управления</string>
     <string name="voice_control_notification_downloading">Загрузка моделей голосового управления…</string>

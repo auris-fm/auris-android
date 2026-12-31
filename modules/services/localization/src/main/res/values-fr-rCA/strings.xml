@@ -1150,10 +1150,6 @@ Language: fr
     <string name="settings_watch_logs">Journaux de la montre</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Si votre téléphone est actuellement jumelé avec votre montre, une fenêtre contextuelle avec vos journaux s’affichera.</string>
     <string name="settings_help_send_logs_to_phone">Envoyer les journaux au téléphone</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Veuillez jumeler votre montre avec un téléphone sur lequel Auris est installé avant de continuer.</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Si votre téléphone est actuellement jumelé avec votre montre, une fenêtre contextuelle s’affichera pour envoyer un e-mail à l’assistance avec vos journaux en pièces jointes.</string>
-    <string name="settings_help_phone_unavailable_message">Veuillez réessayer lorsque votre téléphone sera connecté à votre montre.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Veuillez jumeler votre montre avec un téléphone sur lequel Auris est installé pour afficher vos journaux ou contactez l’assistance</string>
     <string name="podcast_loading">Chargement de vos podcasts</string>
     <string name="podcasts_subscribe_on_phone">Abonnez-vous à des podcasts sur votre téléphone et ils apparaîtront ici.</string>
     <string name="settings_could_not_open_on_phone">Ouverture impossible sur le téléphone</string>
@@ -1164,7 +1160,6 @@ Language: fr
     <string name="error_invalid_password_length">Veuillez saisir un mot de passe d’au moins 6 caractères.</string>
     <string name="error_invalid_email_address">Veuillez saisir une adresse e-mail valide.</string>
     <string name="error_no_network">Aucune connexion réseau n’a été détectée. Veuillez réessayer plus tard.</string>
-    <string name="settings_privacy_crash_link_short">Associer votre compte</string>
     <string name="log_in_with_plus">Veuillez vous connecter avec un compte Plus</string>
     <string name="log_in_watch_requires_plus">Connectez-vous avec un compte Plus pour utiliser cette application ou souscrivez une option payante en vous rendant sur le site</string>
     <string name="enter_password">Saisissez un mot de passe</string>
@@ -1402,14 +1397,12 @@ Language: fr
     <string name="end_of_year_launch_modal_primary_button_title">Voir ma rétrospective 2025</string>
     <string name="settings_show_played_summary">Les épisodes que vous avez terminé de lire continueront à s’afficher</string>
     <string name="settings_show_played">Voir les épisodes lus</string>
-    <string name="settings_privacy_crash_link_summary">Permettez-nous d\'associer votre compte Auris aux rapports d\'incident.</string>
     <string name="settings_privacy_crash_summary">Permettez-nous de collecter des rapports d\'incident.</string>
     <string name="settings_privacy_crash">Rapports d\'incident</string>
     <string name="settings_privacy_analytics_summary">Permettez-nous de collecter des statistiques.</string>
     <string name="settings_privacy_analytics">Statistiques</string>
     <string name="settings_title_privacy">Confidentialité</string>
     <string name="profile_privacy_policy_read">Lire notre politique de confidentialité</string>
-    <string name="settings_privacy_crash_link">Associez votre compte aux incidents</string>
     <string name="settings_privacy_summary">En nous autorisant à collecter des statistiques et des rapports d\'incident, vous nous permettez de créer une meilleure application. Nous comprendrions toutefois que vous préfériez ne pas partager ces informations.</string>
     <string name="token_refresh_sign_in_error_description">Un problème s\'est produit, et vous avez été déconnecté(e). Appuyez ici pour vous reconnecter.</string>
     <string name="token_refresh_sign_in_error_title">Erreur de connexion</string>
@@ -1713,7 +1706,6 @@ Language: fr
     <string name="settings_status_service_refresh">Service d’actualisation</string>
     <string name="settings_status_service_internet_help">Impossible de se connecter à Internet. Essayez de vous connecter sur un réseau différent (par exemple, les données mobiles).</string>
     <string name="settings_status_service_internet_summary">Vérifiez l’état de votre réseau.</string>
-    <string name="settings_status_send_report">Envoyer un rapport</string>
     <string name="settings_status_run">Exécuter maintenant</string>
     <string name="settings_status_service_internet">Connexion Internet</string>
     <string name="settings_status_description">Vérifiez votre connexion avec les services importants. Cela permet de diagnostiquer les problèmes avec votre réseau, les proxys, le VPN, les applications de blocage de publicités et de sécurité.</string>
@@ -1831,7 +1823,6 @@ Language: fr
     <string name="settings_import_opml_progress">%1$d sur %2$d podcasts</string>
     <string name="settings_import_file">Choisir un fichier</string>
     <string name="settings_import_choose_file">Sélectionner un fichier OPML.</string>
-    <string name="settings_help_contact_support">Contacter l’assistance</string>
     <string name="settings_help_cant_load">Impossible de charger Aide et commentaires.\nVeuillez vérifier votre connexion Internet et réessayer.</string>
     <string name="settings_get_plus_and_more">Obtenez Pocket Casts Plus pour débloquer cette fonctionnalité et plus encore !</string>
     <string name="settings_general_player">Lecteur</string>
@@ -1902,7 +1893,6 @@ Language: fr
     <string name="settings_auto_up_next_limit_reached_top">Ajouter uniquement au début</string>
     <string name="plus_slash_month">%s /mois</string>
     <string name="settings_notification_vibrate_never">Jamais</string>
-    <string name="settings_logs">Journaux</string>
     <string name="settings_show_archived_summary_hide">Les nouveaux podcasts auxquels vous vous abonnez n’afficheront pas d’épisodes archivés.</string>
     <string name="settings_export_send_email_summary">Exportez vos podcasts au format OPML super geek (mais largement pris en charge).</string>
     <string name="settings_podcast_episode_grouping_summary_none">Les épisodes des nouveaux podcasts auxquels vous vous abonnez ne seront pas groupés.</string>
@@ -2707,6 +2697,11 @@ Language: fr
     <string name="onboarding_setup_terms_link">Conditions d\'utilisation</string>
     <string name="onboarding_setup_privacy_link">Politique de confidentialité</string>
     <string name="onboarding_setup_account_guest">Continuer en tant qu\'invité</string>
+    <string name="feedback_form_title">Envoyer des commentaires</string>
+    <string name="feedback_form_message_placeholder">Ton message, le journal de diagnostic de l\'app, ton identifiant de compte Auris si tu es connecté(e), la version de l\'app et les détails de l\'appareil sont envoyés à l\'équipe Auris et lus avec l\'aide de l\'IA. Nous lisons chaque message, mais ne pouvons pas promettre de réponse.</string>
+    <string name="feedback_form_send">Envoyer</string>
+    <string name="feedback_form_sent">Merci, tes commentaires seront envoyés</string>
+    <string name="feedback_form_send_failed">Tes commentaires n\'ont pas pu être envoyés. Réessaie.</string>
     <string name="voice_control_handsfree_secondary">Commandes mains libres</string>
     <string name="voice_control_notification_channel_description">Notification d’écoute du contrôle vocal</string>
     <string name="voice_control_notification_downloading">Téléchargement des modèles de contrôle vocal…</string>

@@ -60,6 +60,9 @@ interface SyncManager : NamedSettingsCaller {
     fun isLoggedIn(): Boolean
     fun getLoginIdentity(): LoginIdentity?
     fun getEmail(): String?
+
+    /** The Auris account ID of the signed-in session, or null when signed out. */
+    fun getUuid(): String?
     fun emailFlow(): Flow<String?>
     suspend fun signOut(action: suspend () -> Unit = {})
 

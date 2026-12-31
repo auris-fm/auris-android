@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
 import android.content.Context
 import android.net.NetworkCapabilities
-import au.com.shiftyjelly.pocketcasts.crashlogging.ConnectionStatusProvider
 import au.com.shiftyjelly.pocketcasts.crashlogging.di.CrashLoggingModule
 import au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider
 import au.com.shiftyjelly.pocketcasts.repositories.playback.NetworkConnectionWatcher
@@ -27,20 +26,20 @@ import kotlinx.coroutines.flow.StateFlow
  * infrastructure the voice Service never touches. These are the bindings that assembly needs.
  *
  * WHAT THEY ARE, AND ARE NOT. Substitutions at the external-infrastructure boundary: foreground
- * reporting, connectivity, playlist seeding, image loading, Remote Config, encrypted logging. None
+ * reporting, connectivity, playlist seeding, image loading, Remote Config. None
  * of them is a service decision. Start, stop, dispatch, settlement, quiescence, teardown ordering,
  * engine job ownership and resource release all remain production code under test.
  *
  * HOW THE SET WAS DERIVED — by measurement, not inference. The generated component's
  * `[Dagger/MissingBinding]` errors were read and supplied one layer at a time until the real service
- * constructed: five missing bindings, then Remote Config, then encrypted logging. Each replacement
+ * constructed: five missing bindings, then Remote Config. Each replacement
  * below is here because removing it produces a concrete, observed failure.
  *
  * REPLACE vs SUPPLY. [FirebaseModule] and [CrashLoggingModule] ship production providers, so they are
  * REPLACED — and note that replacing `CrashLoggingModule` also requires supplying `CrashLogging`
  * ourselves, because uninstalling the module removes its binding as well. [NetworkConnectionWatcher],
- * [AppLifecycleProvider], [ImageLoader], [DefaultPlaylistsInitializer] and [ConnectionStatusProvider]
- * have no provider on this classpath, so they are SUPPLIED. Using `replaces` for a missing binding is
+ * [AppLifecycleProvider], [ImageLoader] and [DefaultPlaylistsInitializer] have no provider on this
+ * classpath, so they are SUPPLIED. Using `replaces` for a missing binding is
  * a compile error; supplying one that already exists is a duplicate-binding error.
  */
 @Module
@@ -91,18 +90,6 @@ object RealServiceReplacements {
                 }
             },
         )
-
-    /**
-     * Encrypted logging, replaced at its production module.
-     *
-     * The real implementation builds a Volley queue that needs Apache HTTP, which is an UNDECLARED
-     * transitive of `com.automattic:encryptedlogging` and is therefore absent from the JVM unit-test
-     * runtime classpath (`NoClassDefFoundError: org/apache/http/StatusLine`). Log transport is
-     * infrastructure; nothing about the service lifecycle depends on it.
-     */
-    @Provides
-    @Singleton
-    fun provideEncryptedLogging(): com.automattic.encryptedlogging.EncryptedLogging = org.mockito.Mockito.mock(com.automattic.encryptedlogging.EncryptedLogging::class.java)
 
     /** Uninstalling [CrashLoggingModule] also removes this binding, so it is supplied here. */
     @Provides
@@ -216,10 +203,6 @@ object TestRouteMonitorScopeModule {
 @Module
 @InstallIn(SingletonComponent::class)
 object RealServiceSupplements {
-    @Provides
-    @Singleton
-    fun provideConnectionStatusProvider(): ConnectionStatusProvider = ConnectionStatusProvider { false }
-
     @Provides
     @Singleton
     fun provideNetworkConnectionWatcher(): NetworkConnectionWatcher = InertNetworkConnectionWatcher()

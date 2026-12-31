@@ -16,7 +16,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentEndNs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentStartMs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
-import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceTurnRequestId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
@@ -1510,16 +1509,12 @@ class VoiceAsrEngine @Inject constructor(
         // A different-speaker drop is the ONLY close that must not re-arm the grace timer
         // (the utterance never extended the window); the body reports it through this flag.
         var droppedBySpeakerCheck = false
-        // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
-        // set at admission, cleared when the segment settles, so later lines are unattributed.
-        VoiceTurnRequestId.current = request.admittedId
         try {
             transcribeSegmentBody(segment, request, timing, onSpeakerDrop = { droppedBySpeakerCheck = true }) { dispatched = true }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
         } finally {
-            VoiceTurnRequestId.current = null
             gracePeriodSignal.noteUtteranceSettled(resetTimer = !droppedBySpeakerCheck)
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
@@ -1613,18 +1608,19 @@ class VoiceAsrEngine @Inject constructor(
             sampleRateHz = sampleRateHz,
             utteranceDurationMs = durationMs,
         )
+        // Content-free: lengths only, never the recognized text (voice-control-core.md, Logging).
         val trimNote = when {
             !request.wakePositive -> null
-            asrResult.text != transcript -> "trim '${asrResult.text}' → '$transcript'"
+            asrResult.text != transcript -> "trim ${asrResult.text.length}→${transcript.length} chars"
             else -> null
         }
         if (transcript.isBlank() || isWakeOnly(request)) {
             Timber.i(
-                "[VoicePipeline] asr %s %dms lang=%s '%s'%s → drop (%s)",
+                "[VoicePipeline] asr %s %dms lang=%s chars=%d%s → drop (%s)",
                 b::class.simpleName,
                 asrMs,
                 asrResult.detectedLanguage ?: "?",
-                asrResult.text,
+                asrResult.text.length,
                 trimNote?.let { " $it" } ?: "",
                 if (request.wakePositive) "wake-only" else "empty",
             )
@@ -1669,12 +1665,12 @@ class VoiceAsrEngine @Inject constructor(
         // lookalikes (², ½) count as content while ".", "…" and "?!" do not.
         if (!hasLetterOrNumber(transcript)) {
             Timber.i(
-                "[VoicePipeline] asr %s %dms lang=%s id=%s '%s'%s → drop (non-content)",
+                "[VoicePipeline] asr %s %dms lang=%s id=%s chars=%d%s → drop (non-content)",
                 b::class.simpleName,
                 asrMs,
                 asrResult.detectedLanguage ?: "?",
                 request.admittedId,
-                transcript,
+                transcript.length,
                 trimNote?.let { " $it" } ?: "",
             )
             // No usable command text, but the backend DID observe this transcript and DID measure a
@@ -1734,17 +1730,13 @@ class VoiceAsrEngine @Inject constructor(
                 )
             }
         }
-        // Source-first: lang + first quote are ASR; translate note carries the English result.
-        // Printing post-translate fields first made lines like
-        // Lang=en 'Play.' translate=yue→en '播放。'
-        // read as English ASR that somehow translated into Chinese.
         Timber.i(
-            "[VoicePipeline] asr %s %dms lang=%s id=%s '%s'%s%s",
+            "[VoicePipeline] asr %s %dms lang=%s id=%s chars=%d%s%s",
             b::class.simpleName,
             asrMs,
             trimmedResult.detectedLanguage ?: "?",
             request.admittedId,
-            trimmedResult.text,
+            trimmedResult.text.length,
             trimNote?.let { " $it" } ?: "",
             routePrep.translateNote?.let { " $it" } ?: "",
         )
@@ -1877,10 +1869,10 @@ class VoiceAsrEngine @Inject constructor(
 
         if (intent != null) {
             Timber.i(
-                "[VoicePipeline] intent %s %dms ← '%s'",
-                intent,
+                "[VoicePipeline] intent %s %dms chars=%d",
+                intentCategory(intent) ?: intent::class.simpleName,
                 elapsedMs,
-                input.routerTranscript,
+                input.routerTranscript.length,
             )
             // A cloud turn outlives the window it was issued in, so it carries
             // that window's identity and cannot extend a later one.
@@ -1940,11 +1932,11 @@ class VoiceAsrEngine @Inject constructor(
         val stage = diagnostic?.failedStage ?: "unknown"
         val reason = diagnostic?.reason ?: "none"
         Timber.i(
-            "[VoicePipeline] intent none %dms stage=%s reason=%s ← '%s'",
+            "[VoicePipeline] intent none %dms stage=%s reason=%s chars=%d",
             elapsedMs,
             stage,
             reason,
-            input.routerTranscript,
+            input.routerTranscript.length,
         )
 
         // P1: the recognizer's OWN reported decision travels — a null
@@ -2018,7 +2010,7 @@ class VoiceAsrEngine @Inject constructor(
                 routed("cloud_escalation")
                 pendingExecutionContext = capture
                 pendingCaptureIdentity = captureIdentity
-                Timber.i("[VoicePipeline] cloud escalation ← '%s' (reason=%s)", input.routerTranscript, reason)
+                Timber.i("[VoicePipeline] cloud escalation chars=%d (reason=%s)", input.routerTranscript.length, reason)
                 onDispatch(true)
                 invokeHandler(
                     handler,
@@ -2151,7 +2143,7 @@ class VoiceAsrEngine @Inject constructor(
                 routerTranscript = translated,
                 translationKind = TranslationKind.PLATFORM,
             ),
-            translateNote = "translate=$detected→en '$translated' (${android.os.SystemClock.elapsedRealtime() - translateStartMs}ms)",
+            translateNote = "translate=$detected→en chars=${translated.length} (${android.os.SystemClock.elapsedRealtime() - translateStartMs}ms)",
             dropWithError = false,
             // A translated RESULT was observed; the on-device model's own identity/version is not
             // observable here, so the model is honest absence rather than a fixed label.

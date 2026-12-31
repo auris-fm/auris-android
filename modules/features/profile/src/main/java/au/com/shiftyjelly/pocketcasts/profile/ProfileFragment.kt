@@ -22,7 +22,7 @@ import au.com.shiftyjelly.pocketcasts.profile.blogs.BlogsFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
 import au.com.shiftyjelly.pocketcasts.profile.whatsnew.WhatsNewFeedFragment
 import au.com.shiftyjelly.pocketcasts.referrals.ReferralsViewModel
-import au.com.shiftyjelly.pocketcasts.settings.HelpFragment
+import au.com.shiftyjelly.pocketcasts.settings.FeedbackFragment
 import au.com.shiftyjelly.pocketcasts.settings.SettingsFragment
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
@@ -171,7 +171,7 @@ class ProfileFragment :
             ProfileSection.Starred -> ProfileEpisodeListFragment.newInstance(ProfileEpisodeListFragment.Mode.Starred)
             ProfileSection.Bookmarks -> BookmarksContainerFragment.newInstance(sourceView = SourceView.PROFILE)
             ProfileSection.ListeningHistory -> ProfileEpisodeListFragment.newInstance(ProfileEpisodeListFragment.Mode.History)
-            ProfileSection.Help -> HelpFragment()
+            ProfileSection.Help -> FeedbackFragment()
         }
         fragmentHostListener.addFragment(fragment)
     }

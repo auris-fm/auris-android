@@ -351,7 +351,7 @@ class LfmIntentRouterTest {
     }
 
     @Test
-    fun routingRecord_isWrittenToTheShareableLogBufferWithTranscriptAndOutcome() = runTest {
+    fun routingRecord_isWrittenToTheShareableLogBufferWithOutcomeAndNoSpokenText() = runTest {
         val logDir = tempDir.newFolder("logs")
         LogBuffer.setup(logDir.absolutePath)
         val inference = FakeLfmInference().apply { classifyLabel = "no_match:" }
@@ -363,7 +363,8 @@ class LfmIntentRouterTest {
         val line = File(logDir, "debug.log")
             .readLines()
             .single { it.contains("request_id=") }
-        assertTrue(line.contains("transcript='play that thing'"))
+        assertTrue(line.contains("chars=${"play that thing".length}"))
+        assertFalse("the spoken text must not be logged", line.contains("play that thing"))
         assertTrue(line.contains("outcome=${RouterStageDiagnostic.OUTCOME_NO_INTENT}"))
         assertTrue(line.contains("stage=${RouterStageDiagnostic.STAGE_NO_MATCH}"))
         assertTrue(line.contains("reason=${RouterStageDiagnostic.REASON_NO_MATCH}"))

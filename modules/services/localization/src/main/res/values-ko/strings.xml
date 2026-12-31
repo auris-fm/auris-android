@@ -1148,12 +1148,8 @@ Language: ko_KR
     <string name="empty_play_state">시작할 에피소드 선택</string>
     <string name="settings_beta_features">베타 기능</string>
     <string name="settings_watch_logs">시계 로그</string>
-    <string name="settings_help_phone_unavailable_message">스마트폰이 시계에 연결되면 다시 시도하세요.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">스마트폰이 현재 페어링되어 있으면 로그가 있는 팝업이 표시됩니다.</string>
     <string name="settings_help_send_logs_to_phone">스마트폰에 로그 보내기</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">진행하기 전에 Auris가 설치되어 있는 스마트폰과 시계를 페어링하세요.</string>
-    <string name="settings_help_contact_support_no_phone_connection">로그를 보거나 지원을 문의하려면 Auris가 설치되어 있는 스마트폰과 시계를 페어링하세요.</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">스마트폰이 현재 페어링되어 있으면 로그가 첨부된 이메일을 지원팀에 보내는 팝업이 표시됩니다.</string>
     <string name="podcast_loading">팟캐스트 로드하기</string>
     <string name="podcasts_subscribe_on_phone">스마트폰에서 팟캐스트를 팔로우하면 여기에 팟캐스트가 표시됩니다.</string>
     <string name="settings_could_not_open_on_phone">스마트폰을 열 수 없음</string>
@@ -1164,7 +1160,6 @@ Language: ko_KR
     <string name="error_invalid_password_length">비밀번호를 6자 이상 입력하세요.</string>
     <string name="error_invalid_email_address">유효한 이메일 주소를 입력하세요.</string>
     <string name="error_no_network">네트워크 연결이 감지되지 않았습니다. 나중에 다시 시도해 주세요.</string>
-    <string name="settings_privacy_crash_link_short">계정 연결</string>
     <string name="log_in_with_plus">Plus 계정으로 로그인하세요.</string>
     <string name="log_in_watch_requires_plus">이 앱을 사용하거나 방문을 업그레이드하려면 Plus 계정으로 로그인하세요.</string>
     <string name="enter_password">비밀번호 입력</string>
@@ -1402,8 +1397,6 @@ Language: ko_KR
     <string name="end_of_year_launch_modal_primary_button_title">2025년에 청취한 목록 보기</string>
     <string name="settings_show_played_summary">재생을 마친 에피소드가 계속 표시됩니다.</string>
     <string name="settings_show_played">재생한 에피소드 표시</string>
-    <string name="settings_privacy_crash_link_summary">Auris 계정을 충돌 보고서에 연결하도록 허용합니다.</string>
-    <string name="settings_privacy_crash_link">충돌에 계정 연결</string>
     <string name="settings_privacy_crash_summary">충돌 보고서를 수집하도록 허용합니다.</string>
     <string name="settings_privacy_crash">충돌 보고서</string>
     <string name="settings_privacy_analytics_summary">분석을 수집하도록 허용합니다.</string>
@@ -1667,7 +1660,6 @@ Language: ko_KR
     <string name="settings_status_service_refresh">새로 고침 서비스</string>
     <string name="settings_status_service_internet_help">인터넷에 연결할 수 없습니다. 다른 네트워크에 연결해 보세요(예: 모바일 데이터).</string>
     <string name="settings_status_service_internet_summary">네트워크 상태를 확인하세요.</string>
-    <string name="settings_status_send_report">보고서 보내기</string>
     <string name="settings_status_run">지금 실행</string>
     <string name="settings_status_service_internet">인터넷 연결</string>
     <string name="settings_status_description">중요한 서비스의 연결을 확인하세요. 네트워크, 프록시, VPN, 광고 차단 및 보안 앱의 문제 진단에 도움이 됩니다.</string>
@@ -1828,7 +1820,6 @@ Language: ko_KR
     <string name="settings_import_opml_progress">팟캐스트 %1$d/%2$d개</string>
     <string name="settings_import_file">파일 선택</string>
     <string name="settings_import_choose_file">OPML 파일을 선택합니다.</string>
-    <string name="settings_help_contact_support">후원 문의</string>
     <string name="settings_help_cant_load">도움말 및 피드백을 로드할 수 없습니다.\n인터넷 연결을 확인하고 다시 시도하세요.</string>
     <string name="settings_get_plus_and_more">이 기능 등을 잠금 해제하려면 Pocket Casts Plus를 받으세요!</string>
     <string name="settings_general_player">플레이어</string>
@@ -1902,7 +1893,6 @@ Language: ko_KR
     <string name="plus_learn_more_about_plus">Pocket Casts Plus 더 알아보기</string>
     <string name="plus_desktop_apps">데스크톱 앱</string>
     <string name="settings_notification_vibrate_never">안 함</string>
-    <string name="settings_logs">로그</string>
     <string name="settings_show_archived_summary_show">팔로우하는 새 팟캐스트에 아카이빙한 에피소드가 표시됩니다.</string>
     <string name="settings_show_archived_summary_hide">팔로우하는 새 팟캐스트에 아카이빙한 에피소드가 표시되지 않습니다.</string>
     <string name="settings_podcast_episode_grouping_summary_none">팔로우하는 새 팟캐스트의 에피소드가 그룹화되지 않습니다.</string>
@@ -2667,6 +2657,11 @@ Language: ko_KR
     <string name="onboarding_setup_terms_link">서비스 약관</string>
     <string name="onboarding_setup_privacy_link">개인정보 처리방침</string>
     <string name="onboarding_setup_account_guest">게스트로 계속하기</string>
+    <string name="feedback_form_title">피드백 보내기</string>
+    <string name="feedback_form_message_placeholder">메시지, 앱의 진단 로그, 로그인한 경우 Auris 계정 ID, 앱 버전 및 기기 정보가 Auris 팀에 전송되며 AI의 도움을 받아 읽힙니다. 모든 메시지를 읽지만 답장을 약속드릴 수는 없습니다.</string>
+    <string name="feedback_form_send">보내기</string>
+    <string name="feedback_form_sent">감사합니다. 피드백이 전송됩니다</string>
+    <string name="feedback_form_send_failed">피드백을 보내지 못했습니다. 다시 시도해 주세요.</string>
     <string name="voice_control_handsfree_secondary">핸즈프리 재생 명령</string>
     <string name="voice_control_notification_channel_description">음성 제어 수신 알림</string>
     <string name="voice_control_notification_downloading">음성 제어 모델 다운로드 중…</string>

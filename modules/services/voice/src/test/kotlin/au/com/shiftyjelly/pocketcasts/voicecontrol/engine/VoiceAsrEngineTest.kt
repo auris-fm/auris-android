@@ -1877,10 +1877,10 @@ class VoiceAsrEngineTest {
     }
 
     @Test
-    fun `asr log keeps source lang and text with english only in translate note`() = runTest {
-        // Merlin's Pixel line was confusing because post-translate fields were printed first:
-        //   lang=en 'Play.' translate=yue→en '播放。'
-        // Desired left-to-right story: ASR first, English result in the translate note.
+    fun `asr log keeps source lang and content-free counts with the translate note`() = runTest {
+        // The log states the source language first and the translation outcome in the translate
+        // note, like: lang=yue chars=3 translate=yue→en chars=5 (12ms). It never holds the spoken
+        // or the translated text (voice-control-core.md, Logging).
         val logs = mutableListOf<String>()
         val tree = object : timber.log.Timber.Tree() {
             override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
@@ -1936,13 +1936,56 @@ class VoiceAsrEngineTest {
                 it.startsWith("[VoicePipeline] asr ") && !it.contains("→ drop")
             }
             assertTrue(
-                "Expected source-first log, got: $asrLog",
+                "Expected content-free source-first log, got: $asrLog",
                 asrLog.matches(
-                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.' \((\d+)ms\)"""),
+                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ chars=3 translate=yue→en chars=5 \((\d+)ms\)"""),
                 ),
             )
+            assertFalse("the spoken text must not be logged, got: $asrLog", asrLog.contains("播放"))
+            assertFalse("the translated text must not be logged, got: $asrLog", asrLog.contains("Play."))
             assertTrue(recognizer.calls.contains("recognize:Play."))
 
+            engine.stop()
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
+
+    @Test
+    fun `intent log names the intent category and never the request text`() = runTest {
+        // voice-control-core.md, Logging: no log line holds text the user spoke or typed. The
+        // intent line names the routed intent by the same category the record publishes, never
+        // the intent's own toString() -- CloudRoute(request=...) carries the spoken request, and
+        // ByTitle/Rename/Remove their titles.
+        val logs = mutableListOf<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                logs += message
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val recognizer = RecordingRecognizer(VoiceIntent.CloudRoute(request = "play the secret thing"))
+            this.nondiscardFixture(recognizer)
+            engine.start(
+                backend = FakeAsrBackend("play the secret thing"),
+                audioRoute = AudioRoute.Speaker,
+                listeningMode = ListeningMode.Continuous,
+                playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+                micExposureProvider = { MicExposure.Exposed },
+                onIntent = { _, _, _ -> false },
+            )
+            advanceUntilIdle()
+
+            val intentLog = logs.single { it.startsWith("[VoicePipeline] intent ") }
+            assertTrue(
+                "Expected the intent category, got: $intentLog",
+                intentLog.matches(Regex("""\[VoicePipeline\] intent cloud_route \d+ms chars=\d+""")),
+            )
+            assertFalse(
+                "the request text must not be logged, got: $intentLog",
+                intentLog.contains("play the secret thing"),
+            )
             engine.stop()
         } finally {
             timber.log.Timber.uproot(tree)

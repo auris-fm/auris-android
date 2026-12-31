@@ -25,6 +25,7 @@ object LogBuffer {
     const val TAG_CONNECTIVITY = "Connectivity"
     const val TAG_DOWNLOAD = "Download"
 
+    private const val TAG_LOG_BUFFER = "LogBuffer"
     private const val LOG_FILE_NAME = "debug.log"
     private const val LOG_BACKUP_FILE_NAME = "debug.log.1"
 
@@ -35,6 +36,12 @@ object LogBuffer {
     private var logPath: String? = null
     private var logBackupPath: String? = null
 
+    /**
+     * True while a LogBuffer line is being re-emitted to Timber, so [LogBufferTree] does not
+     * write that same line into the file a second time.
+     */
+    private val emittingToTimber = ThreadLocal<Boolean>()
+
     fun setup(dirPath: String) {
         val dirFile = File(dirPath)
         if (!dirFile.exists()) {
@@ -43,6 +50,14 @@ object LogBuffer {
         logPath = File(dirPath, LOG_FILE_NAME).absolutePath
         logBackupPath = File(dirPath, LOG_BACKUP_FILE_NAME).absolutePath
     }
+
+    /**
+     * Runs [block] while no line is written and no file rotated: the same monitor [add] holds.
+     * A reader of the log files (the feedback attachment) takes it so a rotation between its
+     * length check and its read cannot leave it with a partial file or a line seen twice.
+     */
+    @Synchronized
+    fun <T> locked(block: () -> T): T = block()
 
     @Synchronized
     private fun add(message: String?) {
@@ -70,7 +85,9 @@ object LogBuffer {
                 writer.flush()
             }
         } catch (e: IOException) {
-            Timber.w(e, "Unable to write log buffer %s", logPath)
+            // Not Timber: LogBufferTree writes every Timber line back through add(), so a
+            // failing write reported through Timber would recurse until StackOverflowError.
+            Log.w(TAG_LOG_BUFFER, "Unable to write log buffer $path", e)
         }
     }
 
@@ -133,35 +150,50 @@ object LogBuffer {
             }
         }
 
-        var prefix: String
-        val timberPrefix = "$tag: "
-        when (priority) {
-            Log.DEBUG -> {
-                prefix = "D "
-                Timber.tag(tag).d("%s%s", timberPrefix, logMessage)
-            }
+        emitToTimber(priority, tag, "$tag: $logMessage")
+        add("${prefix(priority)}${LOG_FILE_DATE_FORMAT.format(LocalDateTime.now())} $logMessage")
+    }
 
-            Log.INFO -> {
-                prefix = "I "
-                Timber.tag(tag).i("%s%s", timberPrefix, logMessage)
+    /** Emits a LogBuffer line to Timber; [LogBufferTree] skips what this emits. */
+    private fun emitToTimber(priority: Int, tag: String, message: String) {
+        val wasEmitting = emittingToTimber.get()
+        emittingToTimber.set(true)
+        try {
+            when (priority) {
+                Log.DEBUG -> Timber.tag(tag).d("%s", message)
+                Log.INFO -> Timber.tag(tag).i("%s", message)
+                Log.WARN -> Timber.tag(tag).w("%s", message)
+                Log.ERROR -> Timber.tag(tag).e("%s", message)
             }
-
-            Log.WARN -> {
-                prefix = "W "
-                Timber.tag(tag).w("%s%s", timberPrefix, logMessage)
-            }
-
-            Log.ERROR -> {
-                prefix = "E "
-                Timber.tag(tag).e("%s%s", timberPrefix, logMessage)
-            }
-
-            else -> prefix = ""
+        } finally {
+            emittingToTimber.set(wasEmitting)
         }
+    }
 
-        prefix += LOG_FILE_DATE_FORMAT.format(LocalDateTime.now())
+    /**
+     * Writes one Timber line (info and above) to the log file. Called by [LogBufferTree] for
+     * every Timber call in the app, so the attached log holds Timber's lines in every build
+     * type. A line LogBuffer itself emitted is not written again.
+     */
+    fun writeTimberLine(priority: Int, message: String, throwable: Throwable?) {
+        if (priority < Log.INFO || emittingToTimber.get() == true) {
+            return
+        }
+        val text = when {
+            message.isEmpty() && throwable == null -> return
+            message.isEmpty() -> getStackTraceString(throwable!!)
+            throwable != null -> message + "\n" + getStackTraceString(throwable)
+            else -> message
+        }
+        add("${prefix(priority)}${LOG_FILE_DATE_FORMAT.format(LocalDateTime.now())} $text")
+    }
 
-        add("$prefix $logMessage")
+    private fun prefix(priority: Int): String = when (priority) {
+        Log.DEBUG -> "D "
+        Log.INFO -> "I "
+        Log.WARN -> "W "
+        Log.ERROR -> "E "
+        else -> ""
     }
 
     private fun getStackTraceString(t: Throwable): String {

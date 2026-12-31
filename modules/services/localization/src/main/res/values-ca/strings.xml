@@ -1148,12 +1148,8 @@ Language: ca
     <string name="empty_play_state">Tria un episodi per a començar</string>
     <string name="settings_beta_features">Característiques beta</string>
     <string name="settings_watch_logs">Registres del rellotge</string>
-    <string name="settings_help_phone_unavailable_message">Torna-ho a provar quan el telèfon estigui connectat al teu rellotge.</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Emparella el teu rellotge amb un telèfon que tingui Auris instal·lat abans de continuar.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Si el telèfon està actualment emparellat, mostrarà una finestra emergent amb els registres</string>
     <string name="settings_help_send_logs_to_phone">Envia els registres al telèfon</string>
-    <string name="settings_help_contact_support_no_phone_connection">Emparella el teu rellotge amb un telèfon que tingui Auris instal·lat per a veure els teus registres o contactar amb el suport</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Si el telèfon està actualment emparellat, mostrarà una finestra emergent per a enviar un correu electrònic al suport tècnic amb els teus registres adjunts</string>
     <string name="podcast_loading">Carregant els teus pòdcasts</string>
     <string name="podcasts_subscribe_on_phone">Subscriu-te a pòdcasts al teu mòbil i apareixeran aquí.</string>
     <string name="settings_could_not_open_on_phone">No es pot obrir al telèfon</string>
@@ -1164,7 +1160,6 @@ Language: ca
     <string name="error_server_failed">S\'ha produït un error intern del servidor. Torna-ho a provar més tard.</string>
     <string name="error_invalid_password_length">Introdueix una contrasenya que tingui almenys 6 caràcters.</string>
     <string name="error_invalid_email_address">Introdueix una adreça de correu electrònic vàlida.</string>
-    <string name="settings_privacy_crash_link_short">Enllaça el teu compte</string>
     <string name="log_in_with_plus">Inicia sessió amb un compte Plus</string>
     <string name="log_in_watch_requires_plus">Inicia sessió amb un compte Plus per a utilitzar aquesta app o millorar l\'experiència de la visita</string>
     <string name="effects">Efectes</string>
@@ -1404,8 +1399,6 @@ Language: ca
     <string name="settings_show_played">Mostra els episodis reproduïts</string>
     <string name="profile_privacy_policy_read">Llegeix la política de privacitat</string>
     <string name="settings_title_privacy">Privacitat</string>
-    <string name="settings_privacy_crash_link_summary">Permet-nos enllaçar el teu compte de Auris amb els informes d\'errors.</string>
-    <string name="settings_privacy_crash_link">Enllaça el teu compte als errors</string>
     <string name="settings_privacy_crash_summary">Permet-nos recollir informes d\'errors.</string>
     <string name="settings_privacy_crash">Informes d\'errors</string>
     <string name="settings_privacy_analytics_summary">Permet-nos recopilar dades analítiques.</string>
@@ -1766,7 +1759,6 @@ Language: ca
     <string name="settings_inactive_episodes">Episodis inactius</string>
     <string name="settings_import_opml_progress">%1$d de %2$d pòdcasts</string>
     <string name="settings_import_choose_file">Tria un fitxer OPML.</string>
-    <string name="settings_help_contact_support">Contacta amb el suport</string>
     <string name="settings_help_cant_load">No s\'han pogut carregar l\'ajuda i els comentaris. Comprova la teva connexió a Internet i torna-ho a intentar.</string>
     <string name="settings_general_player">Reproductor</string>
     <string name="settings_general_defaults">Per defecte</string>
@@ -1813,7 +1805,6 @@ Language: ca
     <string name="settings_notification_advanced">Configuració avançada</string>
     <string name="settings_notification_actions">Accions</string>
     <string name="settings_notifications_new_episodes">Episodis nous</string>
-    <string name="settings_logs">Registres</string>
     <string name="settings_lock_image">imatge de bloqueig</string>
     <string name="settings_keep_screen_awake_summary">Si aquesta opció està activada, la pantalla no es bloquejarà mentre es reprodueixi alguna cosa.</string>
     <string name="settings_auto_archive_limit_1">1 episodi més recent</string>
@@ -1849,7 +1840,6 @@ Language: ca
     <string name="settings_import_opml_toast">Important els pòdcasts…</string>
     <string name="settings_podcast_episode_grouping_summary">Els nous pòdcasts als quals et subscriguis agruparan els episodis per %s.</string>
     <string name="settings_import_file_summary">Si tens subscripcions de pòdcast en una altra app o servei, Auris les pot importar des d\'un fitxer OPML.</string>
-    <string name="settings_status_send_report">Envia l\'informe</string>
     <string name="settings_archive_played">Arxiva els episodis reproduïts</string>
     <string name="settings_view">Mostra</string>
     <string name="settings_title_import_export">Importa i exporta OPML</string>
@@ -2709,6 +2699,11 @@ Language: ca
     <string name="onboarding_setup_terms_link">Condicions del servei</string>
     <string name="onboarding_setup_privacy_link">Política de privadesa</string>
     <string name="onboarding_setup_account_guest">Continua com a convidat</string>
+    <string name="feedback_form_title">Envia comentaris</string>
+    <string name="feedback_form_message_placeholder">El teu missatge, el registre de diagnòstic de l\'app, el teu ID de compte d\'Auris si has iniciat sessió, la versió de l\'app i els detalls del dispositiu s\'envien a l\'equip d\'Auris i es llegeixen amb l\'ajuda de la IA. Llegim cada missatge, però no podem prometre una resposta.</string>
+    <string name="feedback_form_send">Envia</string>
+    <string name="feedback_form_sent">Gràcies, els teus comentaris s\'enviaran</string>
+    <string name="feedback_form_send_failed">No s\'han pogut enviar els teus comentaris. Torna-ho a provar.</string>
     <string name="voice_control_handsfree_secondary">Ordres de reproducció mans lliures</string>
     <string name="voice_control_notification_channel_description">Notificació d’escolta del control de veu</string>
     <string name="voice_control_notification_downloading">S’estan baixant els models de control de veu…</string>

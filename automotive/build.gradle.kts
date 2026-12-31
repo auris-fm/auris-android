@@ -110,7 +110,6 @@ dependencies {
     implementation(libs.coroutines.reactive)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
-    implementation(libs.encryptedlogging)
     implementation(libs.guava)
     implementation(libs.hilt.work)
     implementation(libs.material)

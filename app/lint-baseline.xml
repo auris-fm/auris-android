@@ -549,16 +549,6 @@
             column="24"/>
     </issue>
 
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 35"
-        errorLine1="            if (Build.VERSION.SDK_INT >= 30) {"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/support/Support.kt"
-            line="234"
-            column="17"/>
-    </issue>
 
     <issue
         id="ObsoleteSdkInt"

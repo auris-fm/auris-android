@@ -1148,12 +1148,8 @@ Language: es
     <string name="empty_play_state">Elige un episodio para empezar</string>
     <string name="settings_beta_features">Funciones beta</string>
     <string name="settings_watch_logs">Registros del reloj</string>
-    <string name="settings_help_phone_unavailable_message">Vuelve a intentarlo cuando el teléfono esté conectado con el reloj.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Si actualmente el teléfono está emparejado, se mostrará una ventana emergente con los registros</string>
     <string name="settings_help_send_logs_to_phone">Enviar registros al teléfono</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Antes de continuar, empareja tu reloj con un teléfono que tenga Auris instalado.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Empareja tu reloj con un teléfono que tenga Auris instalado para ver los registros o contactar con el soporte técnico</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Si actualmente el teléfono está emparejado, se mostrará una ventana emergente para enviar un correo electrónico con los registros adjuntos al soporte técnico</string>
     <string name="podcast_loading">Cargando los pódcast</string>
     <string name="podcasts_subscribe_on_phone">Sigue los pódcasts en tu teléfono y aparecerán aquí.</string>
     <string name="settings_could_not_open_on_phone">No se puede abrir en el teléfono</string>
@@ -1164,7 +1160,6 @@ Language: es
     <string name="error_invalid_email_address">Introduce una dirección de correo electrónico válida.</string>
     <string name="error_invalid_password_length">Introduce una contraseña que tenga al menos 6 caracteres.</string>
     <string name="error_no_network">No se ha detectado ninguna conexión de red. Inténtalo de nuevo más tarde.</string>
-    <string name="settings_privacy_crash_link_short">Vincular tu cuenta</string>
     <string name="log_in_with_plus">Accede con una cuenta Plus</string>
     <string name="log_in_watch_requires_plus">Para utilizar esta aplicación o mejorar la experiencia de visita, accede con una cuenta Plus.</string>
     <string name="enter_password">Escribe contraseña</string>
@@ -1402,8 +1397,6 @@ Language: es
     <string name="end_of_year_launch_modal_primary_button_title">Ver Mi Playback 2025</string>
     <string name="settings_show_played_summary">Se seguirán mostrando los episodios que hayas terminado de reproducir.</string>
     <string name="settings_show_played">Mostrar episodios reproducidos</string>
-    <string name="settings_privacy_crash_link_summary">Permítenos vincular tu cuenta de Auris a los informes de errores.</string>
-    <string name="settings_privacy_crash_link">Vincular tu cuenta a los errores</string>
     <string name="settings_privacy_crash_summary">Permítenos recopilar informes de errores.</string>
     <string name="settings_privacy_crash">Informes de errores</string>
     <string name="settings_privacy_analytics_summary">Permítenos recopilar análisis.</string>
@@ -1707,7 +1700,6 @@ Language: es
     <string name="settings_status_service_refresh">Servicio de actualización</string>
     <string name="settings_status_service_internet_help">No se ha podido conectar a Internet. Intenta conectarte a una red diferente (por ejemplo, a los datos móviles).</string>
     <string name="settings_status_service_internet_summary">Comprueba el estado de la red.</string>
-    <string name="settings_status_send_report">Enviar un informe</string>
     <string name="settings_status_run">Ejecutar ahora</string>
     <string name="settings_status_service_internet">Conexión a Internet</string>
     <string name="settings_status_description">Comprueba tu conexión con servicios importantes. Esto nos ayuda a diagnosticar problemas de redes, proxies, VPN, bloqueadores de publicidad y aplicaciones de seguridad.</string>
@@ -1832,7 +1824,6 @@ Language: es
     <string name="settings_import_opml_progress">%1$d de %2$d podcasts</string>
     <string name="settings_import_file">Elegir archivo</string>
     <string name="settings_import_choose_file">Elige un archivo OPML.</string>
-    <string name="settings_help_contact_support">Contactar con el soporte</string>
     <string name="settings_help_cant_load">No se ha podido cargar Ayuda y comentarios.\nPor favor, revisa tu conexión a Internet e inténtalo de nuevo.</string>
     <string name="settings_get_plus_and_more">Consigue Pocket Casts Plus para desbloquear esta función y mucho más.</string>
     <string name="settings_general_player">Reproductor</string>
@@ -1902,7 +1893,6 @@ Language: es
     <string name="settings_podcast_artwork">Carátula del podcast</string>
     <string name="plus_slash_month">%s/mes</string>
     <string name="settings_notification_vibrate_never">Nunca</string>
-    <string name="settings_logs">Registros</string>
     <string name="settings_show_archived_summary_show">Los pódcasts que sigas mostrarán los episodios archivados.</string>
     <string name="settings_show_archived_summary_hide">Los pódcasts nuevos que sigas no mostrarán los episodios archivados.</string>
     <string name="settings_podcast_episode_grouping_summary_none">Los pódcasts nuevos que sigas no agruparán sus episodios.</string>
@@ -2707,6 +2697,11 @@ Language: es
     <string name="onboarding_setup_terms_link">Términos del servicio</string>
     <string name="onboarding_setup_privacy_link">Política de privacidad</string>
     <string name="onboarding_setup_account_guest">Continuar como invitado</string>
+    <string name="feedback_form_title">Enviar comentarios</string>
+    <string name="feedback_form_message_placeholder">Tu mensaje, el registro de diagnóstico de la app, tu ID de cuenta de Auris si has iniciado sesión, la versión de la app y los detalles del dispositivo se envían al equipo de Auris y se leen con ayuda de IA. Leemos todos los mensajes, pero no podemos prometer una respuesta.</string>
+    <string name="feedback_form_send">Enviar</string>
+    <string name="feedback_form_sent">Gracias, tus comentarios se enviarán</string>
+    <string name="feedback_form_send_failed">No se pudieron enviar tus comentarios. Inténtalo de nuevo.</string>
     <string name="voice_control_handsfree_secondary">Comandos de reproducción sin manos</string>
     <string name="voice_control_notification_channel_description">Notificación de escucha del control por voz</string>
     <string name="voice_control_notification_downloading">Descargando modelos de control por voz…</string>

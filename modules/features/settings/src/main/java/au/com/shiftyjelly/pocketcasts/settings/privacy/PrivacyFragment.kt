@@ -80,9 +80,6 @@ class PrivacyFragment : BaseFragment() {
                 onCrashReportsClick = {
                     viewModel.updateCrashReportsSetting(it)
                 },
-                onLinkAccountClick = {
-                    viewModel.updateLinkAccountSetting(it)
-                },
                 onPrivacyPolicyClick = {
                     eventHorizon.track(SettingsShowPrivacyPolicyEvent)
                     context.startActivityViewUrl(Settings.INFO_PRIVACY_URL)
@@ -106,7 +103,6 @@ class PrivacyFragment : BaseFragment() {
         onAnalyticsClick: (Boolean) -> Unit,
         onStatsClick: (Boolean) -> Unit,
         onCrashReportsClick: (Boolean) -> Unit,
-        onLinkAccountClick: (Boolean) -> Unit,
         onPrivacyPolicyClick: () -> Unit,
         onBackPress: () -> Unit,
         bottomInset: Dp,
@@ -170,20 +166,6 @@ class PrivacyFragment : BaseFragment() {
                             ) { onCrashReportsClick(!state.crashReports) },
                             indent = false,
                         )
-                    }
-                    if (state.shouldShowLinkUserSetting()) {
-                        item {
-                            SettingRow(
-                                primaryText = stringResource(LR.string.settings_privacy_crash_link),
-                                secondaryText = stringResource(LR.string.settings_privacy_crash_link_summary),
-                                toggle = SettingRowToggle.Switch(checked = state.linkAccount),
-                                modifier = Modifier.toggleable(
-                                    value = state.linkAccount,
-                                    role = Role.Switch,
-                                ) { onLinkAccountClick(!state.linkAccount) },
-                                indent = false,
-                            )
-                        }
                     }
                     item {
                         LinkText(

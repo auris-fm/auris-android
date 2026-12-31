@@ -33,8 +33,4 @@ class UserAnalyticsSettings @Inject constructor(
         )
         settings.sendCrashReports.set(enabled, updateModifiedAt = true)
     }
-
-    fun updateLinkAccountSetting(enabled: Boolean) {
-        settings.linkCrashReportsToUser.set(enabled, updateModifiedAt = true)
-    }
 }

@@ -285,8 +285,6 @@ subprojects {
                 buildConfigField("String", "GOOGLE_SIGN_IN_SERVER_CLIENT_ID", "\"${project.property("googleSignInServerClientId")}\"")
                 buildConfigField("String", "SENTRY_DSN", "\"${project.property("pocketcastsSentryDsn")}\"")
                 buildConfigField("String", "BUILD_PLATFORM", "\"${project.property("buildPlatform")}\"")
-                buildConfigField("String", "ENCRYPTION_KEY", "\"${project.property("encryptionKey")}\"")
-                buildConfigField("String", "APP_SECRET", "\"${project.property("appSecret")}\"")
                 buildConfigField("String", "META_APP_ID", "\"${project.property("metaAppId")}\"")
 
                 buildConfigField("String", "SERVER_MAIN_URL", "\"https://refresh.pocketcasts.com\"")

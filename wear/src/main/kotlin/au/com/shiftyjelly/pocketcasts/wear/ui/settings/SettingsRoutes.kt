@@ -15,7 +15,6 @@ fun NavGraphBuilder.settingsRoutes(navController: NavController) {
             signInClick = { navController.navigate(AUTHENTICATION_SUB_GRAPH) },
             navigateToPrivacySettings = { navController.navigate(PrivacySettingsScreen.ROUTE) },
             navigateToAbout = { navController.navigate(WearAboutScreen.ROUTE) },
-            navigateToHelp = { navController.navigate(HelpScreen.ROUTE) },
         )
     }
 
@@ -32,11 +31,5 @@ fun NavGraphBuilder.settingsRoutes(navController: NavController) {
             onTermsOfServiceClick = { navController.navigate(UrlScreenRoutes.TERMS_OF_SERVICES) },
             onPrivacyClick = { navController.navigate(UrlScreenRoutes.PRIVACY) },
         )
-    }
-
-    composable(
-        route = HelpScreen.ROUTE,
-    ) {
-        HelpScreen()
     }
 }

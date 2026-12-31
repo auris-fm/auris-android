@@ -121,6 +121,8 @@ project.apply {
         }
         set("pocketcastsSentryDsn", sentryDsn)
         set("googleSignInServerClientId", secretProperties.getProperty("googleSignInServerClientId", ""))
+        set("measureBuildsEnabled", secretProperties.getProperty("measureBuildsEnabled", ""))
+        set("appsMetricsToken", secretProperties.getProperty("appsMetricsToken", ""))
         set("metaAppId", secretProperties.getProperty("metaAppId", ""))
         // Sentry release-lane credentials (see root build.gradle.kts aurisSentry* state machine):
         // delivered to findProperty through these root extras, never through the environment.

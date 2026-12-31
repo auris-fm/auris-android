@@ -46,7 +46,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: microphone permission required",
+            LR.string.voice_control_status_blocked_mic_permission,
             voiceControlStatus(ListeningMode.Continuous, gate, MicExposure.NoMic, permissionGranted = false),
         )
     }
@@ -59,7 +59,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Disabled in settings",
+            LR.string.voice_control_status_disabled_in_settings,
             voiceControlStatus(ListeningMode.Continuous, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -72,7 +72,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: model download failed",
+            LR.string.voice_control_status_model_download_failed,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -85,7 +85,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: model download in progress",
+            LR.string.voice_control_status_model_download_in_progress,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -98,7 +98,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: models not downloaded",
+            LR.string.voice_control_status_models_not_downloaded,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -111,7 +111,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: setup",
+            LR.string.voice_control_status_blocked_setup,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -124,7 +124,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: phone call in progress",
+            LR.string.voice_control_status_blocked_phone_call,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -137,7 +137,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: casting active",
+            LR.string.voice_control_status_blocked_casting,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -150,7 +150,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: battery saver",
+            LR.string.voice_control_status_blocked_battery_saver,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -163,7 +163,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: another app is playing audio",
+            LR.string.voice_control_status_blocked_other_app_audio,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -173,7 +173,7 @@ class VoiceControlStatusTest {
         val gate = gateState(contextPassed = false)
 
         assertEquals(
-            "Inactive: no playback or foreground context",
+            LR.string.voice_control_status_inactive_no_context,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -183,7 +183,7 @@ class VoiceControlStatusTest {
         val gate = gateState()
 
         assertEquals(
-            "No microphone on this route",
+            LR.string.voice_control_status_no_microphone,
             voiceControlStatus(ListeningMode.Off, gate, MicExposure.NoMic, permissionGranted = true),
         )
     }
@@ -193,7 +193,7 @@ class VoiceControlStatusTest {
         val gate = gateState()
 
         assertEquals(
-            "Built-in microphone; a headset or earbud microphone is required",
+            LR.string.voice_control_status_exposed_microphone,
             voiceControlStatus(ListeningMode.Off, gate, MicExposure.Exposed, permissionGranted = true),
         )
     }
@@ -203,7 +203,7 @@ class VoiceControlStatusTest {
         val gate = gateState()
 
         assertEquals(
-            "Active (grace period)",
+            LR.string.voice_control_status_active_grace,
             voiceControlStatus(ListeningMode.Continuous, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -213,7 +213,7 @@ class VoiceControlStatusTest {
         val gate = gateState()
 
         assertEquals(
-            "Active (wake word required)",
+            LR.string.voice_control_status_active_wake_word,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -223,7 +223,7 @@ class VoiceControlStatusTest {
         val gate = gateState()
 
         assertEquals(
-            "Off",
+            LR.string.voice_control_status_off,
             voiceControlStatus(ListeningMode.Off, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -240,7 +240,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Disabled in settings",
+            LR.string.voice_control_status_disabled_in_settings,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -257,7 +257,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: model download failed",
+            LR.string.voice_control_status_model_download_failed,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -270,7 +270,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: phone call in progress",
+            LR.string.voice_control_status_blocked_phone_call,
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.NoMic, permissionGranted = true),
         )
     }
@@ -280,7 +280,7 @@ class VoiceControlStatusTest {
         val gate = gateState(contextPassed = false)
 
         assertEquals(
-            "Inactive: no playback or foreground context",
+            LR.string.voice_control_status_inactive_no_context,
             voiceControlStatus(ListeningMode.Off, gate, MicExposure.Exposed, permissionGranted = true),
         )
     }
@@ -290,7 +290,7 @@ class VoiceControlStatusTest {
         val gate = gateState()
 
         assertEquals(
-            "Off",
+            LR.string.voice_control_status_off,
             voiceControlStatus(
                 ListeningMode.WakeWord,
                 gate,

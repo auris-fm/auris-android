@@ -1663,8 +1663,6 @@ Language: de
     <string name="plus_year">Jahr</string>
     <string name="plus_yearly">Jährlich</string>
     <string name="settings_notification_vibrate_new_episodes">Neue Folgen</string>
-    <string name="settings_status_service_hosts_help">Die gängigste Ursache ist, dass du auf deinem Handy oder in deinem Netzwerk einen Werbeblocker eingerichtet hast. Du musst die Blockierung dieser Domain aufheben, um Podcasts herunterladen zu können. Bitte beachte, dass Auris die Podcasts nicht hostet oder entscheidet, wo sie gehostet werden. Das ist Sache des Autors der Show und wir haben keinen Einfluss darauf.</string>
-    <string name="settings_status_service_ad_blocker_help_plural">Die gängigste Ursache ist, dass du auf deinem Handy oder in deinem Netzwerk einen Werbeblocker eingerichtet hast. Du musst die Sperrung der Domains %s aufheben</string>
     <string name="settings_status_service_ad_blocker_help_singular">Die gängigste Ursache ist, dass du auf deinem Handy oder in deinem Netzwerk einen Werbeblocker eingerichtet hast. Du musst die Sperrung der Domain %s aufheben</string>
     <string name="error_storage_permission">Abgelehnt! Diese Datei kann von Auris nicht abgespielt werden. Prüfe deine Speicherberechtigungen.</string>
     <string name="error_playing_format_external">Diese Folge weist anscheinend ein Format auf, das wir nicht abspielen können. Möglicherweise können andere Apps das aber.</string>
@@ -1676,13 +1674,7 @@ Language: de
     <string name="error_chartable">Der Produzent verwendet das Tool Chartable Analytics, das blockiert wird. Wenn du eine Filter-App wie AdGuard verwendest, musst du chtbl.com auf die Positivliste setzen, um die Folge abspielen zu können.</string>
     <string name="settings_status_service_support_summary">Zugriff auf die FAQ zum Support und Kontaktaufnahme.</string>
     <string name="settings_status_service_support">Support</string>
-    <string name="settings_status_service_hosts_summary">Podcast-Autoren hosten Folgen-Dateien bei verschiedenen Hosting-Anbietern, die nicht von Auris verwaltet werden.</string>
-    <string name="settings_status_service_hosts">Gängige Podcast-Hosts</string>
-    <string name="settings_status_service_discover_summary">Der Abschnitt „Entdecken“ der App, einschließlich Podcast-Suche.</string>
-    <string name="settings_status_service_discover">Entdecken und suchen</string>
     <string name="settings_status_service_account">Kontodienst</string>
-    <string name="settings_status_service_refresh_summary">Mit dem Dienst wurden neue Folgen gefunden.</string>
-    <string name="settings_status_service_refresh">Dienst aktualisieren</string>
     <string name="settings_status_service_internet_help">Es kann keine Internetverbindung hergestellt werden. Versuche, ein anderes Netzwerk zu verbinden (z. B. mobile Daten).</string>
     <string name="settings_status_service_internet_summary">Prüfe den Status deines Netzwerks.</string>
     <string name="settings_status_run">Jetzt ausführen</string>

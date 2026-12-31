@@ -1657,11 +1657,8 @@ Language: ca
     <string name="settings_stats_funny_empty">No has escoltat durant molt temps, no?</string>
     <string name="settings_status_description">Comprova la teva connexió amb serveis importants. Us ajudem a diagnosticar problemes de xarxes, proxies, VPN, bloquejadors de publicitat i aplicacions de seguretat.</string>
     <string name="settings_status_service_account">Servei del compte</string>
-    <string name="settings_status_service_hosts">Proveïdors d\'allotjament més comuns de pòdcasts</string>
-    <string name="settings_status_service_hosts_summary">Els autors de pòdcast allotgen fitxers d\'episodi en diversos proveïdors d\'allotjament no gestionats per Auris.</string>
     <string name="settings_status_service_internet_help">No és possible connectar-se a Internet. Prova de connectar a una xarxa diferent, per exemple a les dades mòbils.</string>
     <string name="settings_status_service_internet_summary">Comprova l\'estat de la xarxa.</string>
-    <string name="settings_status_service_refresh">Servei d\'actualizació</string>
     <string name="settings_storage_phone">Telèfon</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_theme_classic">Clàssic</string>
@@ -1829,7 +1826,6 @@ Language: ca
     <string name="settings_storage_background_refresh_on">Auris comprovarà periòdicament si hi ha nous episodis i els descarregarà automàticament en segon pla.</string>
     <string name="settings_developer">Desenvolupador</string>
     <string name="settings_auto_play">Reproducció automàtica</string>
-    <string name="settings_status_service_ad_blocker_help_plural">La causa més comuna és que tens un bloquejador de publicitat configurat al teu telèfon o xarxa. Necessitaràs desbloquejar els dominis %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">La causa més comuna és que tens un bloquejador de publicitat configurat al teu telèfon o xarxa. Haureu de desbloquejar el domini %s</string>
     <string name="settings_stats_funny_tweets">Durant aquest temps s\'han enviat %1$,.0f tuits. Piu! Piu!</string>
     <string name="settings_storage_move_podcasts">Movent pòdcasts…</string>
@@ -1858,7 +1854,6 @@ Language: ca
     <string name="settings_auto_archive_inactive">Arxiva els episodis inactius</string>
     <string name="plus_upgrade_to_pocket_casts_plus">Actualitza a Pocket Casts Plus</string>
     <string name="discover">Descobreix</string>
-    <string name="settings_status_service_discover">Descobreix i cerca</string>
     <string name="settings_status_run">Executa ara</string>
     <string name="settings_select_podcasts">Selecciona pòdcasts</string>
     <string name="settings_auto_up_next_limit_reached_stop_summary">Els nous episodis deixaran d\'afegir-se quan «Tot seguit» arribi a %d.</string>
@@ -1881,14 +1876,11 @@ Language: ca
     <string name="settings_auto_download_up_next">Episodis afegits a «Tot seguit»</string>
     <string name="settings_apply_to_existing">Aplica als existents</string>
     <string name="plus_select_payment_frequency">Selecciona la freqüència de pagament</string>
-    <string name="settings_status_service_discover_summary">La secció Descobreix: l\'aplicació i la cerca de pòdcast.</string>
     <string name="settings_auto_download_unmetered_summary">Si desactives aquesta opció, es podran descarregar arxius amb xarxes mòbils i amb un altre tipus de xarxes d\'ús mesurat. Comprova la configuració de xarxa per a més informació.</string>
     <string name="error_streaming_try_downloading">S\'ha produït un error en la reproducció en directe. Prova de descarregar l\'episodi.</string>
     <string name="error_incorrect_password">Aquesta contrasenya és incorrecta</string>
     <string name="error_chartable_streaming">Hi ha hagut un error amb l\'emissió en directe. El productor utilitza les estadístiques de Chartable, que estan bloquejades. Si utilitzes alguna aplicació de filtratge, com ara AdGuard, has d\'afegir chtbl.com a la llista blanca per a reproduir l\'episodi.</string>
     <string name="error_chartable">El productor utilitza les estadístiques de Chartable, que estan bloquejades. Si utilitzes alguna aplicació de filtratge, com ara AdGuard, has d\'afegir chtbl.com a la llista blanca per a reproduir l\'episodi.</string>
-    <string name="settings_status_service_hosts_help">La causa més comuna és que tens un bloquejador d\'anuncis configurat al teu telèfon o xarxa. Has de desbloquejar aquest domini per a baixar pòdcasts. Tingues en compte que Auris no allotja ni tria on s\'allotgen els pòdcasts, això depèn de l\'autor del programa i està fora del nostre control.</string>
-    <string name="settings_status_service_refresh_summary">Aquest servei s\'empra per a cercar episodis nous.</string>
     <string name="settings_support_please_wait">Espera un moment mentre recollim les dades per a ajudar al nostre equip de suport</string>
     <string name="settings_up_next_swipe">Desplaçar per a incloure a la llista «Tot seguit»</string>
     <string name="settings_playback_resumption">Represa intel·ligent de la reproducció</string>

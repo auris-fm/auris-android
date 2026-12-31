@@ -1605,14 +1605,10 @@ Language: el_GR
     <string name="settings_website_link">σύνδεσμος ιστότοπου</string>
     <string name="plus_themes_icons">Θέματα και Εικονίδια</string>
     <string name="settings_theme">Θέμα</string>
-    <string name="settings_status_service_refresh_summary">Η υπηρεσία που χρησιμοποιείται για την εύρεση νέων επεισοδίων.</string>
     <string name="error_chartable">Ο παραγωγός χρησιμοποιεί το Chartable analytics, το οποίο έχει αποκλειστεί, αν τρέχεις κάποια εφαρμογή φιλτραρίσματος, όπως το AdGuard, θα πρέπει να βάλεις το chtbl.com στη λευκή λίστα για να αναπαράγεις το επεισόδιο.</string>
-    <string name="settings_status_service_hosts_help">Η πιο συνηθισμένη αιτία είναι ότι έχεις ρυθμίσει έναν αποκλειστή διαφημίσεων στο τηλέφωνό σου ή στο δίκτυό σου. Θα χρειαστεί να ξεμπλοκάρεις αυτόν τον τομέα για να κατεβάσεις podcasts. Σημείωσε ότι το Auris δεν φιλοξενεί ούτε επιλέγει πού φιλοξενούνται τα podcasts, αυτό είναι θέμα του δημιιουργού της εκπομπής και είναι εκτός ελέγχου μας.</string>
-    <string name="settings_status_service_ad_blocker_help_plural">Η πιο συνηθισμένη αιτία είναι ότι έχεις ρυθμίσει έναν αποκλειστή διαφημίσεων στο τηλέφωνό σου ή στο δίκτυό σου. Θα χρειαστεί να ξεμπλοκάρεις τους τομείς %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">Η πιο συνηθισμένη αιτία είναι ότι έχεις ρυθμίσει έναν αποκλειστή διαφημίσεων στο τηλέφωνό σου ή στο δίκτυό σου. Θα χρειαστεί να ξεμπλοκάρεις τον τομέα %s</string>
     <string name="settings_storage_folder_not_found">Ο φάκελος δεν μπορεί να βρεθεί ή δημιουργηθεί.</string>
     <string name="settings_storage_folder_blank">Ο φάκελος δεν μπορεί να είναι κενός.</string>
-    <string name="settings_status_service_discover_summary">Η ενότητα ανακάλυψης της εφαρμογής, συμπεριλαμβανομένης της αναζήτησης podcast.</string>
     <string name="plus_thanks_for_your_support_bang">Ευχαριστούμε για την υποστήριξή σου!</string>
     <string name="settings_status_service_support">Υποστήριξη</string>
     <string name="settings_skip_back_time">Χρόνος αναδρομής</string>
@@ -1628,7 +1624,6 @@ Language: el_GR
     <string name="settings_podcast_episode_grouping_title_season">Σεζόν</string>
     <string name="settings_subscribe_to_played_summary">Τα podcasts που ακούς θα προστεθούν αυτόματα στην καρτέλα Podcasts</string>
     <string name="settings_podcast_episode_grouping">Ομαδοποίηση επεισοδίων podcast</string>
-    <string name="settings_status_service_hosts_summary">Οι συντάκτες podcast φιλοξενούν αρχεία επεισοδίων σε διάφορους παρόχους φιλοξενίας που δεν διαχειρίζεται το Auris.</string>
     <string name="settings_podcast_artwork">Εξώφυλλο Podcast</string>
     <string name="settings_storage_background_refresh_on">Το Auris θα ελέγχει περιοδικά για νέα επεισόδια και θα πραγματοποιεί αυτόματες λήψεις στο παρασκήνιο.</string>
     <string name="settings_storage_background_refresh_off">Το Auris θα ανανεώνεται μόνο όταν ανοίγεις την εφαρμογή.\n\nΟι ειδοποιήσεις επεισοδίων και οι αυτόματες λήψεις θα συμβαίνουν μόνο όταν ανοίγεις την εφαρμογή.</string>
@@ -1691,7 +1686,6 @@ Language: el_GR
     <string name="settings_instagram">Σύνδεσμος Instagram</string>
     <string name="settings_inactive_episodes">Ανενεργά επεισόδια</string>
     <string name="settings_import_opml_toast">Εισαγωγή podcasts…</string>
-    <string name="settings_status_service_discover">Ανακάλυψη &amp; Αναζήτηση</string>
     <string name="settings_opml_exporting">Εξαγωγή podcasts…</string>
     <string name="settings_no_email_app_title">Αδυναμία αποστολής email</string>
     <string name="settings_theme_radioactivity">Ραδιενέργεια</string>
@@ -1852,9 +1846,7 @@ Language: el_GR
     <string name="error_streaming_internet">Η ροή απέτυχε, έλεγξε τη σύνδεση στο διαδίκτυο.</string>
     <string name="error_chartable_streaming">Η ροή απέτυχε. Ο παραγωγός χρησιμοποιεί αναλύσεις Chartable που μπλοκάρονται, αν τρέχεις κάποια εφαρμογή φιλτραρίσματος όπως το AdGuard, θα χρειαστεί να προσθέσεις το chtbl.com στη λίστα επιτρεπόμενων για να παίξεις το επεισόδιο.</string>
     <string name="settings_status_service_support_summary">Μπες στις Συχνές ερωτήσεις υποστήριξης και επικοινώνησε μαζί μας.</string>
-    <string name="settings_status_service_hosts">Κοινοί Οικοδεσπότες Podcast</string>
     <string name="settings_status_service_account">Υπηρεσία Λογαριασμού</string>
-    <string name="settings_status_service_refresh">Υπηρεσία Ανανέωσης</string>
     <string name="settings_status_service_internet_help">Δεν είναι δυνατή η σύνδεση στο διαδίκτυο. Προσπάθησε να συνδεθείς σε διαφορετικό δίκτυο (πχ. δεδομένα κινητής τηλεφωνίας).</string>
     <string name="settings_status_service_internet_summary">Έλεγξε την κατάσταση του δικτύου σου.</string>
     <string name="settings_export_save_file">Αποθήκευση αρχείου</string>

@@ -1695,13 +1695,7 @@ Language: pt_BR
     <string name="error_webview_not_installed">Não foi possível carregar as observações do programa pois não há um sistema WebView instalado.</string>
     <string name="settings_status_service_support_summary">Acesso às seções de perguntas frequentes e contato.</string>
     <string name="settings_status_service_support">Suporte</string>
-    <string name="settings_status_service_hosts_summary">Os autores de podcasts hospedam os arquivos de episódios em diversos servidores de hospedagem que não são gerenciados pelo Auris.</string>
-    <string name="settings_status_service_hosts">Hosts comuns de podcast</string>
-    <string name="settings_status_service_discover_summary">A seção Explorar do aplicativo, incluindo pesquisa de podcast.</string>
-    <string name="settings_status_service_discover">Explorar e pesquisar</string>
     <string name="settings_status_service_account">Serviço de conta</string>
-    <string name="settings_status_service_refresh_summary">O serviço usado para encontrar novos episódios.</string>
-    <string name="settings_status_service_refresh">Atualizar serviço</string>
     <string name="settings_status_service_internet_help">Não foi possível se conectar à Internet. Tente se conectar em outra rede (rede móvel, por exemplo).</string>
     <string name="settings_status_service_internet_summary">Verifique o status da sua rede.</string>
     <string name="settings_status_run">Executar agora</string>
@@ -1885,8 +1879,6 @@ Language: pt_BR
     <string name="plus_trial_finished">O teste do Pocket Casts Plus acabou</string>
     <string name="plus_themes_icons">Temas e ícones</string>
     <string name="plus_learn_more_button">Saiba mais</string>
-    <string name="settings_status_service_hosts_help">A causa mais comum é ter um bloqueador de anúncios configurado no seu telefone ou na sua rede. Você precisa desbloquear este domínio para fazer download dos podcasts. O Auris não hospeda nem escolhe onde os podcasts são hospedados. Isso cabe ao autor do programa e está fora da nossa alçada.</string>
-    <string name="settings_status_service_ad_blocker_help_plural">A causa mais comum é ter um bloqueador de anúncios configurado no seu telefone ou na sua rede. Você precisa desbloquear os domínios %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">A causa mais comum é ter um bloqueador de anúncios configurado no seu telefone ou na sua rede. Você precisa desbloquear o domínio %s</string>
     <string name="plus_slash_month">%s/mês</string>
     <string name="settings_notification_vibrate_never">Nunca</string>

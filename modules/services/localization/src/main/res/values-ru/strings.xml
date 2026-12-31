@@ -1693,13 +1693,7 @@ Language: ru
     <string name="error_webview_not_installed">Не удаётся скачать комментарии к шоу, поскольку в системе не установлен WebView.</string>
     <string name="settings_status_service_support_summary">Ознакомьтесь с ответами на часто задаваемые вопросы по работе службы поддержки и свяжитесь с нами.</string>
     <string name="settings_status_service_support">Поддержка</string>
-    <string name="settings_status_service_hosts_summary">Авторы подкастов размещают файлы выпусков у различных хостинг-провайдеров, которые не контролируются Auris.</string>
-    <string name="settings_status_service_hosts">Распространённые хостинги подкастов</string>
-    <string name="settings_status_service_discover_summary">Поисковый раздел приложения, включая поиск подкастов.</string>
-    <string name="settings_status_service_discover">Поиск</string>
     <string name="settings_status_service_account">Сервис учётной записи</string>
-    <string name="settings_status_service_refresh_summary">Этот сервис используется для поиска новых выпусков.</string>
-    <string name="settings_status_service_refresh">Сервис обновления</string>
     <string name="settings_status_service_internet_help">Не удаётся подключиться к Интернету. Попробуйте подключиться через другую сеть (например, мобильную).</string>
     <string name="settings_status_service_internet_summary">Проверьте статус своей сети.</string>
     <string name="settings_status_run">Запустить сейчас</string>
@@ -1879,8 +1873,6 @@ Language: ru
     <string name="plus_trial_finished">Пробный период использования Pocket Casts Plus завершён</string>
     <string name="plus_themes_icons">Темы и значки</string>
     <string name="plus_learn_more_button">Подробнее</string>
-    <string name="settings_status_service_hosts_help">Чаще всего это связано с тем, что на вашем телефоне или в сети настроен блокировщик рекламы. Для скачивания подкастов вам потребуется разблокировать этот домен. Обратите внимание, что Auris не размещает подкасты на своих серверах и не выбирает место их размещения. Этим занимаются авторы программ, и мы не можем это контролировать.</string>
-    <string name="settings_status_service_ad_blocker_help_plural">Чаще всего это связано с тем, что на вашем телефоне или в сети настроен блокировщик рекламы. Вам потребуется разблокировать домены %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">Чаще всего это связано с тем, что на вашем телефоне или в сети настроен блокировщик рекламы. Вам потребуется разблокировать домен %s</string>
     <string name="settings_storage_data_warning_summary">Предупреждать перед началом скачивания или трансляции выпусков по сетям с тарификацией.</string>
     <string name="settings_storage_clear_download_cache">Очистить кэш загрузки</string>

@@ -1692,13 +1692,7 @@ Language: nl
     <string name="error_webview_not_installed">Kan show-opmerkingen niet laden omdat er geen systeem-WebView is geïnstalleerd.</string>
     <string name="settings_status_service_support_summary">Open de FAQ en neem contact met ons op.</string>
     <string name="settings_status_service_support">Ondersteuning</string>
-    <string name="settings_status_service_hosts_summary">Schrijvers van podcasts hosten afleveringbestanden in verschillende providers die niet worden beheerd door Auris.</string>
-    <string name="settings_status_service_hosts">Veelgebruikte Podcast-hosts</string>
-    <string name="settings_status_service_discover_summary">Het gedeelte Ontdekken van de app, waaronder podcasts zoeken.</string>
-    <string name="settings_status_service_discover">Ontdekken en zoeken</string>
     <string name="settings_status_service_account">Accountservice</string>
-    <string name="settings_status_service_refresh_summary">De service die wordt gebruikt om nieuwe afleveringen te vinden.</string>
-    <string name="settings_status_service_refresh">Service vernieuwen</string>
     <string name="settings_status_service_internet_help">Kan geen verbinding maken met het internet. Probeer verbinding te maken met een ander netwerk (bij. mobiele data).</string>
     <string name="settings_status_service_internet_summary">Controleer de status van je netwerk.</string>
     <string name="settings_status_run">Nu uitvoeren</string>
@@ -1874,8 +1868,6 @@ Language: nl
     <string name="plus_trial_finished">Proefperiode Pocket Casts Plus afgelopen</string>
     <string name="plus_themes_icons">Thema\'s en pictogrammen</string>
     <string name="plus_learn_more_button">Meer weten</string>
-    <string name="settings_status_service_hosts_help">De meestvoorkomende oorzaak is dat je een adblocker hebt geconfigureerd op je telefoon of netwerk. Je moet dit domein deblokkeren om podcasts te downloaden. Auris host niet of kiest niet waar podcasts worden gehost, dat is aan de schrijver van de show en hier hebben we geen invloed op.</string>
-    <string name="settings_status_service_ad_blocker_help_plural">De meestvoorkomende oorzaak is dat je een adblocker hebt geconfigureerd op je telefoon of netwerk. Je moet de domeinen deblokkeren %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">De meestvoorkomende oorzaak is dat je een adblocker hebt geconfigureerd op je telefoon of netwerk. Je moet het domein deblokkeren %s</string>
     <string name="settings_apply_archived_show">Wil je gearchiveerde afleveringen tonen voor al je huidige podcasts?</string>
     <string name="settings_podcast_episode_grouping">Groepering van podcast-afleveringen</string>

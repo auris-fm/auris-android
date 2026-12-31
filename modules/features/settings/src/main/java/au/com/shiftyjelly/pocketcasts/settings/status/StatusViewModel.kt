@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
+internal const val AURIS_API_HOST = "api.auris.fm"
+
 @HiltViewModel
 class StatusViewModel @Inject constructor(
     private val serviceStatusChecker: ServiceStatusChecker,
@@ -35,38 +37,11 @@ class StatusViewModel @Inject constructor(
             check = Internet,
         ),
         Service(
-            title = LR.string.settings_status_service_refresh,
-            summary = LR.string.settings_status_service_refresh_summary,
-            help = LR.string.settings_status_service_ad_blocker_help_singular,
-            helpArgs = listOf("refresh.pocketcasts.com"),
-            check = Urls(listOf("https://refresh.pocketcasts.com/health.html")),
-        ),
-        Service(
             title = LR.string.settings_status_service_account,
             summary = LR.string.settings_status_service_account_summary_2,
             help = LR.string.settings_status_service_ad_blocker_help_singular,
-            helpArgs = listOf("api.pocketcasts.com"),
-            check = Urls(listOf("https://api.pocketcasts.com/health")),
-        ),
-        Service(
-            title = LR.string.settings_status_service_discover,
-            summary = LR.string.settings_status_service_discover_summary,
-            help = LR.string.settings_status_service_ad_blocker_help_plural,
-            helpArgs = listOf("static.pocketcasts.com, cache.pocketcasts.com and podcasts.pocketcasts.com"),
-            check = Urls(
-                listOf(
-                    "https://static.pocketcasts.com/discover/android/content.json",
-                    "https://cache.pocketcasts.com/mobile/podcast/full/e7a6f7d0-02f2-0133-1c51-059c869cc4eb",
-                ),
-            ),
-        ),
-        Service(
-            title = LR.string.settings_status_service_hosts,
-            summary = LR.string.settings_status_service_hosts_summary,
-            help = LR.string.settings_status_service_hosts_help,
-            check = Urls(
-                listOf("https://dts.podtrac.com/redirect.mp3/static.pocketcasts.com/assets/feeds/status/episode1.mp3"),
-            ),
+            helpArgs = listOf(AURIS_API_HOST),
+            check = Urls(listOf("https://$AURIS_API_HOST/healthz")),
         ),
     )
 

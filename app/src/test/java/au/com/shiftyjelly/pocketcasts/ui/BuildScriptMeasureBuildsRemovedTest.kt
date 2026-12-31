@@ -13,7 +13,16 @@ import org.junit.Test
  */
 class BuildScriptMeasureBuildsRemovedTest {
 
-    private val repoRoot = File(System.getProperty("user.dir") ?: ".", "..").canonicalFile
+    // Gradle runs tests with the module directory as cwd; a run from the repo root is fine too.
+    private val repoRoot: File = File(System.getProperty("user.dir") ?: ".").canonicalFile.let { cwd ->
+        if (File(cwd, "settings.gradle.kts").exists()) {
+            cwd
+        } else {
+            requireNotNull(cwd.parentFile) { "cannot locate the repo root from $cwd" }.also {
+                require(File(it, "settings.gradle.kts").exists()) { "cannot locate the repo root from $cwd" }
+            }
+        }
+    }
 
     private val scanned = listOf(
         "settings.gradle.kts",

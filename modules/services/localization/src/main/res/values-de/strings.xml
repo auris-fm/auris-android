@@ -460,7 +460,6 @@ Language: de
     <string name="playlists_not_found">Keine Playlists gefunden</string>
     <string name="number_one">eine</string>
     <string name="notification_filters_message_2">Erstelle Playlists, um deine Folgen zu organisieren.</string>
-    <string name="settings_status_service_account_summary_2">Der Dienst, mit dem Folgenfortschritt, abonnierte Podcasts, Playlists usw. gespeichert wurden</string>
     <string name="settings_choose_playlists">Playlists auswählen</string>
     <string name="settings_auto_download_playlists">Playlists automatisch herunterladen</string>
     <string name="playlists_selected_all">Alle Playlists ausgewählt</string>

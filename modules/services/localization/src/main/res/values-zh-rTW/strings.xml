@@ -459,7 +459,6 @@ Language: zh_TW
     <string name="filters_filter_name">播放清單名稱</string>
     <string name="playlists_not_found">找不到播放清單</string>
     <string name="notification_filters_message_2">建立用來整理單集的智慧播放清單。</string>
-    <string name="settings_status_service_account_summary_2">該服務可儲存單集進度、你追蹤的 Podcast、播放清單等。</string>
     <string name="settings_choose_playlists">選擇播放清單</string>
     <string name="number_one">1</string>
     <string name="settings_auto_download_playlists">自動下載播放清單</string>

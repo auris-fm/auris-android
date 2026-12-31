@@ -435,7 +435,6 @@ Language: el_GR
     <string name="filters_filter_name">Όνομα λίστας αναπαραγωγής</string>
     <string name="playlists_not_found">Δεν βρέθηκαν λίστες αναπαραγωγής</string>
     <string name="notification_filters_message_2">Δημιούργησε λίστες αναπαραγωγής για να οργανώσεις τα επεισόδιά σου.</string>
-    <string name="settings_status_service_account_summary_2">Η υπηρεσία που χρησιμοποιείται για την αποθήκευση της προόδου επεισοδίων, των podcasts που ακολουθείς, των λιστών αναπαραγωγής κλπ.</string>
     <string name="settings_choose_playlists">Επιλογή λιστών αναπαραγωγής</string>
     <string name="number_one">ένα</string>
     <string name="settings_auto_download_playlists">Αυτόματη λήψη λιστών αναπαραγωγής</string>

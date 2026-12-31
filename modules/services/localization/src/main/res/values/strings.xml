@@ -2007,7 +2007,7 @@
     <string name="settings_status_service_internet_summary">Check the status of your network.</string>
     <string name="settings_status_service_internet_help">Unable to connect to the internet. Try connecting on a different network (e.g. mobile data).</string>
     <string name="settings_status_service_account">Account Service</string>
-    <string name="settings_status_service_account_summary_2">The service used to store episode progress, podcasts you follow, playlists, etc.</string>
+    <string name="settings_status_service_account_summary_3">The Auris service behind your account and sign-in.</string>
     <string name="settings_status_service_ad_blocker_help_singular">The most common cause is that you have an ad-blocker configured on your phone or network. You’ll need to unblock the domain %s</string>
     <string name="settings_status_service_support">Support</string>
     <string name="settings_status_service_support_summary">Access to the support FAQ and contact us.</string>

@@ -459,7 +459,6 @@ Language: ko_KR
     <string name="filters_filter_name">재생목록 이름</string>
     <string name="playlists_not_found">재생목록을 찾을 수 없음</string>
     <string name="notification_filters_message_2">재생목록을 생성하여 에피소드를 정리하세요.</string>
-    <string name="settings_status_service_account_summary_2">에피소드 진행률, 팔로우한 팟캐스트, 재생목록 등을 저장하는 데 사용하는 서비스입니다.</string>
     <string name="settings_choose_playlists">재생목록 선택</string>
     <string name="number_one">1</string>
     <string name="settings_auto_download_playlists">재생목록 자동 다운로드</string>

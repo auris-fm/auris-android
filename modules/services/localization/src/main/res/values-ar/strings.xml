@@ -459,7 +459,6 @@ Language: ar
     <string name="filters_filter_name">اسم قائمة التشغيل</string>
     <string name="playlists_not_found">لم يُعثر على أي قوائم تشغيل</string>
     <string name="notification_filters_message_2">أنشئ قوائم تشغيل لتتمكن من تنظيم حلقاتك.</string>
-    <string name="settings_status_service_account_summary_2">الخدمة المُستخدمة لتخزين تقدُّم الحلقة، وحلقات البث الصوتي التي تتابعها، وقوائم التشغيل، وغير ذلك.</string>
     <string name="settings_choose_playlists">اختيار قوائم التشغيل</string>
     <string name="number_one">واحد</string>
     <string name="settings_auto_download_playlists">تنزيل قوائم التشغيل تلقائيًا</string>

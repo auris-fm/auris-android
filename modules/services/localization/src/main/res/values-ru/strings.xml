@@ -459,7 +459,6 @@ Language: ru
     <string name="filters_filter_name">Название списка воспроизведения</string>
     <string name="playlists_not_found">Списки воспроизведения не найдены</string>
     <string name="notification_filters_message_2">Создавайте списки воспроизведения, чтобы упорядочивать выпуски.</string>
-    <string name="settings_status_service_account_summary_2">Этот сервис используется для хранения информации о прослушивании выпусков, подписках на подкасты, списках воспроизведения и т. д.</string>
     <string name="settings_choose_playlists">Выберите списки воспроизведения</string>
     <string name="number_one">один</string>
     <string name="settings_auto_download_playlists">Автоматически скачивать списки воспроизведения</string>

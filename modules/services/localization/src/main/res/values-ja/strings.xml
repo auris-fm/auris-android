@@ -459,7 +459,6 @@ Language: ja_JP
     <string name="filters_filter_name">プレイリスト名</string>
     <string name="playlists_not_found">プレイリストが見つかりません</string>
     <string name="notification_filters_message_2">プレイリストを作成してエピソードを整理します。</string>
-    <string name="settings_status_service_account_summary_2">エピソードの進捗、フォローするポッドキャスト、プレイリストなどを保存するために使用するサービスです。</string>
     <string name="settings_choose_playlists">プレイリストを選択</string>
     <string name="number_one">1</string>
     <string name="settings_auto_download_playlists">プレイリストを自動ダウンロード</string>

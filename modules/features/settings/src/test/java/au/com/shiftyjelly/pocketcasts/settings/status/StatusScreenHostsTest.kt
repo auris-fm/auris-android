@@ -95,4 +95,50 @@ class StatusScreenHostsTest {
             fail("Status screen no longer checks the Auris health route (/healthz).")
         }
     }
+
+    private val localizationResDir = File(
+        System.getProperty("user.dir") ?: ".",
+        "../../services/localization/src/main/res",
+    ).canonicalFile
+
+    @Test
+    fun `the status strings name only what the health probe stands for`() {
+        assertTrue(
+            "Expected the localization res dir at $localizationResDir",
+            localizationResDir.isDirectory,
+        )
+        val localeDirs = localizationResDir.listFiles { f -> f.isDirectory && f.name.startsWith("values") }.orEmpty()
+            .sortedBy { it.name }
+        assertTrue("Expected locale dirs under $localizationResDir", localeDirs.size > 15)
+
+        // The old Pocket Casts sync blurb still described a sync service we no
+        // longer call; the status screen shows the Auris service behind /healthz.
+        val retiredKeys = listOf("settings_status_service_account_summary_2")
+        val offenders = localeDirs.flatMap { dir ->
+            val strings = File(dir, "strings.xml").takeIf { it.isFile }?.readText().orEmpty()
+            retiredKeys.filter { strings.contains("name=\"$it\"") }.map { "${dir.name}/strings.xml: $it" }
+        }
+        if (offenders.isNotEmpty()) {
+            fail(
+                "Retired Pocket Casts status strings are still in the locale files:\n" +
+                    offenders.joinToString("\n"),
+            )
+        }
+
+        val english = File(localizationResDir, "values/strings.xml").readText()
+        val summary = Regex("""<string name="settings_status_service_account_summary_3">([^<]*)</string>""")
+            .find(english)?.groupValues?.get(1)
+        if (summary == null) {
+            fail("Missing settings_status_service_account_summary_3 in values/strings.xml")
+            return
+        }
+        val banned = listOf("episode progress", "podcasts you follow", "playlists")
+        banned.filter { summary.contains(it, ignoreCase = true) }.forEach {
+            fail("Status summary still claims Pocket Casts sync: \"$summary\" (contains \"$it\")")
+        }
+        assertTrue(
+            "Status summary should name Auris: \"$summary\"",
+            summary.contains("Auris", ignoreCase = true),
+        )
+    }
 }

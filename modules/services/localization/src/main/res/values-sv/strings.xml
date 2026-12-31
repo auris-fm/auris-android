@@ -462,7 +462,6 @@ Language: sv_SE
     <string name="number_one">en</string>
     <string name="playlists_selected_all">Alla spellistor valda</string>
     <string name="notification_filters_message_2">Skapa spellistor för att organisera dina avsnitt.</string>
-    <string name="settings_status_service_account_summary_2">Tjänsten som används för att lagra avsnittsförlopp, podcasts du följer, spellistor, osv.</string>
     <string name="settings_auto_download_playlists">Ladda ner spellistor automatiskt</string>
     <string name="podcasts_selected_all">Alla podcasts valda</string>
     <string name="smart_playlists">Smarta spellistor</string>

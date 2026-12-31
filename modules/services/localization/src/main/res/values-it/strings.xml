@@ -463,7 +463,6 @@ Language: it
     <string name="settings_auto_download_playlists">Scarica automaticamente le playlist</string>
     <string name="playlists_selected_all">Tutte le playlist selezionate</string>
     <string name="notification_filters_message_2">Crea playlist per organizzare gli episodi.</string>
-    <string name="settings_status_service_account_summary_2">Il servizio usato per archiviare l\'avanzamento dell\'episodio, i podcast che segui, le playlist ecc.</string>
     <string name="podcasts_selected_all">Tutti i podcast selezionati</string>
     <string name="smart_playlists">Playlist intelligenti</string>
     <string name="select_smart_playlists">Seleziona Playlist intelligenti</string>

@@ -459,7 +459,6 @@ Language: ca
     <string name="filters_filter_name">Nom de la llista de reproducció</string>
     <string name="playlists_not_found">No s\'han trobat llistes de reproducció</string>
     <string name="notification_filters_message_2">Crea llistes de reproducció per a organitzar els teus episodis.</string>
-    <string name="settings_status_service_account_summary_2">El servei es fa servir per a emmagatzemar el progrés dels episodis, les subscripcions, els filtres, etc.</string>
     <string name="settings_choose_playlists">Tria llistes de reproducció</string>
     <string name="number_one">un</string>
     <string name="playlists_selected_all">Totes les llistes de reproducció seleccionades</string>

@@ -460,7 +460,6 @@ Language: nl
     <string name="playlists_not_found">Geen playlists gevonden</string>
     <string name="number_one">één</string>
     <string name="notification_filters_message_2">Maak playlists aan om je afleveringen te organiseren.</string>
-    <string name="settings_status_service_account_summary_2">De service die wordt gebruikt om afleveringsvoortgang, gevolgde podcasts, playlists, etc. op te slaan.</string>
     <string name="settings_choose_playlists">Playlists kiezen</string>
     <string name="settings_auto_download_playlists">Playlists automatisch downloaden</string>
     <string name="playlists_selected_all">Alle playlists geselecteerd</string>

@@ -460,7 +460,6 @@ Language: pt_BR
     <string name="playlists_not_found">Nenhuma playlist encontrada</string>
     <string name="number_one">um</string>
     <string name="notification_filters_message_2">Crie playlists para organizar seus episódios.</string>
-    <string name="settings_status_service_account_summary_2">O serviço usado para armazenar o progresso dos episódios, podcasts que você segue, playlists, etc.</string>
     <string name="settings_choose_playlists">Escolher playlists</string>
     <string name="playlists_selected_all">Todas as playlists selecionadas</string>
     <string name="settings_auto_download_playlists">Download automático de playlists</string>

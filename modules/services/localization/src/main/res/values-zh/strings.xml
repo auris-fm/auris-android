@@ -459,7 +459,6 @@ Language: zh_CN
     <string name="filters_filter_name">播放列表名称</string>
     <string name="playlists_not_found">未找到播放列表</string>
     <string name="notification_filters_message_2">创建播放列表来整理您的剧集。</string>
-    <string name="settings_status_service_account_summary_2">该服务用于存储剧集进度、您关注的播客、播放列表等。</string>
     <string name="settings_choose_playlists">选择播放列表</string>
     <string name="number_one">第一</string>
     <string name="settings_auto_download_playlists">自动下载播放列表</string>

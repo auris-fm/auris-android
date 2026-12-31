@@ -40,7 +40,7 @@ class StatusViewModel @Inject constructor(
         ),
         Service(
             title = LR.string.settings_status_service_account,
-            summary = LR.string.settings_status_service_account_summary_2,
+            summary = LR.string.settings_status_service_account_summary_3,
             help = LR.string.settings_status_service_ad_blocker_help_singular,
             helpArgs = listOf(aurisApiHost),
             check = Urls(listOf("${BuildConfig.AURIS_ACCOUNT_BASE_URL}/healthz")),

@@ -607,8 +607,6 @@ Language: pt_BR
     <string name="banner_ad_plus_prompt">Diga adeus aos anúncios de banner e muito mais com o Pocket Casts Plus</string>
     <string name="price_per_month">%1$.2f %2$s/mês</string>
     <string name="price_per_month_usd">\u0024 %1$.2f/mês</string>
-    <string name="ad">Anúncio</string>
-    <string name="ad_options">Opções de publicidade</string>
     <string name="notification_snack_cta">Abrir configurações</string>
     <string name="notification_snack_message">Permita notificações nas configurações do seu dispositivo</string>
     <string name="notification_prompt_cta">Permitir notificações</string>

@@ -582,8 +582,6 @@ Language: el_GR
     <string name="banner_ad_plus_prompt">Πες αντίο στις διαφημίσεις μπάνερ και άλλα με το Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/μήνα</string>
     <string name="price_per_month">%1$.2f %2$s/μήνα</string>
-    <string name="ad_options">Επιλογές διαφήμισης</string>
-    <string name="ad">Διαφ</string>
     <string name="notification_mockup_image_description">Mockup εικόνα</string>
     <string name="notification_snack_cta">Άνοιγμα Ρυθμίσεων</string>
     <string name="notification_snack_message">Παρακαλούμε επέτρεψε τις ειδοποιήσεις στις ρυθμίσεις συσκευής σου</string>

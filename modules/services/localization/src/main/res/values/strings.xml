@@ -240,8 +240,6 @@
     <string name="price_per_month_usd">\u0024%1$.2f/month</string>
     <string name="best_value">Best Value</string>
     <!-- "Ad" means here advertisement. It should be a short form if possible. -->
-    <string name="ad">Ad</string>
-    <string name="ad_options">Advertisement options</string>
     <string name="banner_ad_plus_prompt">Say goodbye to banner ads and more with Pocket Casts Plus</string>
     <string name="add_episodes">Add episodes</string>
     <string name="your_podcasts">Your podcasts</string>

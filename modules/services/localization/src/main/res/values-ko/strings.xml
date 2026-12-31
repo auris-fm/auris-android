@@ -607,8 +607,6 @@ Language: ko_KR
     <string name="banner_ad_plus_prompt">Pocket Casts Plus로 배너 광고를 제거하고 다양한 기능을 이용해 보세요</string>
     <string name="price_per_month_usd">\u0024%1$.2f/월</string>
     <string name="price_per_month">%1$.2f %2$s/월</string>
-    <string name="ad_options">광고 옵션</string>
-    <string name="ad">광고</string>
     <string name="notification_mockup_image_description">목업 이미지</string>
     <string name="notification_snack_cta">설정 열기</string>
     <string name="notification_snack_message">기기 설정에서 알림을 허용하세요.</string>

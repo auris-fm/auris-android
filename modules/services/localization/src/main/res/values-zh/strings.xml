@@ -607,8 +607,6 @@ Language: zh_CN
     <string name="banner_ad_plus_prompt">使用 Pocket Casts Plus，告别横幅广告等干扰</string>
     <string name="price_per_month_usd">\u0024%1$.2f/月</string>
     <string name="price_per_month">%1$.2f %2$s/月</string>
-    <string name="ad_options">广告选项</string>
-    <string name="ad">广告</string>
     <string name="notification_snack_cta">打开设置</string>
     <string name="notification_snack_message">请在您的设备设置中允许通知</string>
     <string name="notification_prompt_cta">允许通知</string>

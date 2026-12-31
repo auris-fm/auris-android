@@ -607,7 +607,6 @@ Language: nl
     <string name="banner_ad_plus_prompt">Zeg vaarwel tegen banneradvertenties en meer met Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/maand</string>
     <string name="price_per_month">%1$.2f %2$s/maand</string>
-    <string name="ad_options">Advertentie-opties</string>
     <string name="notification_mockup_image_description">Mockup-afbeelding</string>
     <string name="notification_snack_cta">Instellingen openen</string>
     <string name="notification_snack_message">Sta meldingen toe in je apparaatinstellingen</string>

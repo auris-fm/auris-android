@@ -607,8 +607,6 @@ Language: ar
     <string name="banner_ad_plus_prompt">قل وداعًا لإعلانات الشعارات وغيرها باستخدام Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/شهريًا</string>
     <string name="price_per_month">%1$.2f ⁦%2$s⁩/شهريًا</string>
-    <string name="ad_options">خيارات الإعلان</string>
-    <string name="ad">إعلان</string>
     <string name="notification_mockup_image_description">صورة نموذج بالحجم الطبيعي</string>
     <string name="notification_snack_cta">فتح الإعدادات</string>
     <string name="notification_snack_message">يُرجى السماح بالتنبيهات في إعدادات جهازك</string>

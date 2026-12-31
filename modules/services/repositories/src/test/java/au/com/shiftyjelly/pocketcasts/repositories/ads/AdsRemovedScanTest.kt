@@ -61,4 +61,29 @@ class AdsRemovedScanTest {
             )
         }
     }
+
+    @Test
+    fun `the ad strings are gone from every locale file`() {
+        val resDirs = listOf(
+            File(repoRoot, "modules/services/localization/src/main/res"),
+        ).filter { it.isDirectory }
+        val localeDirs = resDirs.flatMap { dir ->
+            dir.listFiles { f -> f.isDirectory && f.name.startsWith("values") }.orEmpty().toList()
+        }
+        if (localeDirs.isEmpty()) {
+            fail("No locale dirs found under ${resDirs.joinToString { it.path }}; the scan would pass vacuously.")
+        }
+        val banned = listOf("ad", "ad_options")
+        val offenders = localeDirs.flatMap { dir ->
+            val strings = File(dir, "strings.xml").takeIf { it.isFile }?.readLines().orEmpty()
+            strings.mapIndexed { index, line -> "${dir.name}/strings.xml:${index + 1}" to line }
+                .filter { (_, line) -> banned.any { Regex("""<string name="$it">""").containsMatchIn(line) } }
+        }
+        if (offenders.isNotEmpty()) {
+            fail(
+                "Ad strings with no users left are still in the locale files:\n" +
+                    offenders.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
+            )
+        }
+    }
 }

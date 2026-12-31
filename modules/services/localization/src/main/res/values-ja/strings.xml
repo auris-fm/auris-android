@@ -607,8 +607,6 @@ Language: ja_JP
     <string name="banner_ad_plus_prompt">Pocket Casts Plus でバナー広告などにさよならしましょう</string>
     <string name="price_per_month_usd">\u0024%1$.2f/ 月</string>
     <string name="price_per_month">%1$.2f %2$s/ 月</string>
-    <string name="ad_options">広告オプション</string>
-    <string name="ad">広告</string>
     <string name="notification_mockup_image_description">モックアップ画像</string>
     <string name="notification_snack_cta">設定を開く</string>
     <string name="notification_snack_message">端末設定で通知を許可してください</string>

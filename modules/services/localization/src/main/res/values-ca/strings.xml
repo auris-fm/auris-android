@@ -607,8 +607,6 @@ Language: ca
     <string name="banner_ad_plus_prompt">Digues adeu als anuncis publicitaris i més amb Pocket Casts Plus</string>
     <string name="price_per_month_usd">\u0024%1$.2f/mes</string>
     <string name="price_per_month">%1$.2f %2$s/mes</string>
-    <string name="ad_options">Opcions de publicitat</string>
-    <string name="ad">Anunci</string>
     <string name="notification_mockup_image_description">Imatge de mockup</string>
     <string name="notification_snack_cta">Obre la configuració</string>
     <string name="notification_prompt_message">Les notificacions són la millor manera de fer un seguiment dels nous episodis, obtenir recomanacions de nous espectacles i consells sobre Auris.</string>

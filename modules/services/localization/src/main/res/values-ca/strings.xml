@@ -2737,7 +2737,7 @@ Language: ca
     <string name="voice_control_title">Control per veu</string>
     <string name="voice_control_enable_primary">Activa el control per veu</string>
     <string name="voice_control_enable_secondary">Escolta ordres de veu durant la reproducció</string>
-    <string name="voice_control_wake_word_model_label">Model de paraula d'activació</string>
+    <string name="voice_control_wake_word_model_label">Model de paraula d\'activació</string>
     <string name="voice_control_recognition_model_label">Model de reconeixement de la veu</string>
     <string name="voice_control_model_downloading">Baixant: %1$d%%</string>
     <string name="voice_control_model_download_failed">La baixada ha fallat</string>

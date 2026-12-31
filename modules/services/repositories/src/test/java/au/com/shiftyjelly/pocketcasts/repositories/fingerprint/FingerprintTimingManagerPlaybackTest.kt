@@ -206,11 +206,20 @@ class FingerprintTimingManagerPlaybackTest {
     }
 
     @Test
-    fun `closing the transcript keeps a chat quote preparation when generated chapters are hidden`() {
-        val manager = createManager(GeneratedChaptersFixture(initialShowGeneratedChapters = false))
+    fun `closing the transcript keeps a chat quote preparation when playback registration is blocked`() {
+        val manager = createManager(GeneratedChaptersFixture())
         play(generatedChapters)
-        manager.onChatQuoteShown(episode.uuid)
+        // Let the playback-triggered preparation settle before the chat quote arrives: until it
+        // reaches Preparing the manager still reports Idle, and a trigger call in that window
+        // starts a second preparation of its own.
         awaitState(manager) { it is FingerprintTimingManager.State.Unavailable }
+
+        // With registration blocked from here on, dismissing the transcript resets to Idle
+        // unless the chat quote trigger was retained, so the final assert needs the retention.
+        warnOnMeteredNetwork.value = true
+        isActiveNetworkMetered.value = true
+        manager.onChatQuoteShown(episode.uuid)
+        Thread.sleep(NO_FETCH_WAIT_MS)
         manager.onTranscriptShown(episode.uuid)
         Thread.sleep(NO_FETCH_WAIT_MS)
 
@@ -221,11 +230,14 @@ class FingerprintTimingManagerPlaybackTest {
     }
 
     @Test
-    fun `closing the transcript keeps the playback preparation when generated chapters are shown`() {
+    fun `closing the transcript keeps the playback preparation when registration is allowed`() {
         val manager = createManager(GeneratedChaptersFixture())
         play(generatedChapters)
-        manager.onTranscriptShown(episode.uuid)
+        // Wait for the playback-triggered preparation to settle first: a trigger that arrives
+        // while it is still starting (state still Idle) starts a second preparation of its own.
         awaitState(manager) { it is FingerprintTimingManager.State.Unavailable }
+        manager.onTranscriptShown(episode.uuid)
+        Thread.sleep(NO_FETCH_WAIT_MS)
 
         manager.onTranscriptDismissed(episode.uuid)
         Thread.sleep(NO_FETCH_WAIT_MS)

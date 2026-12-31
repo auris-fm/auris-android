@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.podcasts.view.podcasts
 
-import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
@@ -9,7 +8,6 @@ import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import androidx.appcompat.widget.Toolbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +36,6 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
@@ -85,7 +81,6 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.utils.extensions.hideShadow
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
-import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.views.adapter.LockingDragAndDropCallback
 import au.com.shiftyjelly.pocketcasts.views.extensions.quickScrollToTop
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
@@ -110,9 +105,6 @@ import com.automattic.eventhorizon.PodcastsListPodcastTappedEvent
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import javax.inject.Inject
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import au.com.shiftyjelly.pocketcasts.images.R as IR
@@ -503,29 +495,7 @@ class PodcastsFragment :
     private fun setupEmptyStateView() {
         val folderUuid = folderUuid
 
-        val emptyViewVisibilityFlow = callbackFlow<Boolean> {
-            val view = binding.emptyView
-            var isVisible = view.isVisible
-            send(isVisible)
-
-            val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
-                override fun onGlobalLayout() {
-                    val newVisibility = view.isVisible
-                    if (isVisible != newVisibility) {
-                        isVisible = newVisibility
-                    }
-                    trySendBlocking(isVisible)
-                }
-            }
-            view.viewTreeObserver.addOnGlobalLayoutListener(listener)
-            awaitClose {
-                view.viewTreeObserver.removeOnGlobalLayoutListener(listener)
-            }
-        }
-
         binding.emptyView.setContentWithViewCompositionStrategy {
-            val isViewVisible by emptyViewVisibilityFlow.collectAsState(false)
-
             AppTheme(themeType = theme.activeTheme) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -564,8 +534,8 @@ class PodcastsFragment :
 
     private fun setupGridView(savedInstanceState: Parcelable? = listState) {
         val layoutManager = when (settings.podcastGridLayout.value) {
-            PodcastGridLayoutType.LARGE_ARTWORK -> createAdGridLayoutManager(UiUtil.getGridColumnCount(false, context))
-            PodcastGridLayoutType.SMALL_ARTWORK -> createAdGridLayoutManager(UiUtil.getGridColumnCount(true, context))
+            PodcastGridLayoutType.LARGE_ARTWORK -> GridLayoutManager(requireActivity(), UiUtil.getGridColumnCount(false, context))
+            PodcastGridLayoutType.SMALL_ARTWORK -> GridLayoutManager(requireActivity(), UiUtil.getGridColumnCount(true, context))
             PodcastGridLayoutType.LIST_VIEW -> LinearLayoutManager(activity, RecyclerView.VERTICAL, false)
         }
         val badgeType = settings.podcastBadgeType.value
@@ -594,21 +564,6 @@ class PodcastsFragment :
 
         realBinding?.recyclerView?.layoutManager = layoutManager
         layoutManager.onRestoreInstanceState(savedInstanceState)
-    }
-
-    private fun createAdGridLayoutManager(spanCount: Int): GridLayoutManager {
-        return GridLayoutManager(requireActivity(), spanCount).apply {
-            val defaultLookup = GridLayoutManager.DefaultSpanSizeLookup()
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int {
-                    val itemViewTtype = adapter?.getItemViewType(position)
-                    return when (itemViewTtype) {
-                        AdapterViewTypeIds.BANNER_AD_ID -> spanCount
-                        else -> defaultLookup.getSpanSize(position)
-                    }
-                }
-            }
-        }
     }
 
     override fun onPodcastClick(podcast: Podcast, view: View) {

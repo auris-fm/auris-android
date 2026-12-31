@@ -25,7 +25,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,7 +40,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -66,7 +64,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -96,14 +93,12 @@ import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.player.R
 import au.com.shiftyjelly.pocketcasts.player.view.bookmark.BookmarkActivity
 import au.com.shiftyjelly.pocketcasts.player.view.bookmark.BookmarkActivityContract
-import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.ArtworkImage
 import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.ArtworkImageState
 import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.ArtworkOrVideo
 import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.ArtworkOrVideoState
 import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.EpisodeTitles
 import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.PlayerControls
 import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.PlayerSeekBar
-import au.com.shiftyjelly.pocketcasts.player.view.nowplaying.VideoBox
 import au.com.shiftyjelly.pocketcasts.player.view.shelf.PlayerShelf
 import au.com.shiftyjelly.pocketcasts.player.view.video.VideoActivity
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.PlayerViewModel
@@ -125,7 +120,6 @@ import au.com.shiftyjelly.pocketcasts.transcripts.ui.TranscriptShareButton
 import au.com.shiftyjelly.pocketcasts.ui.extensions.inPortrait
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
-import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.views.dialog.ConfirmationDialog
 import au.com.shiftyjelly.pocketcasts.views.dialog.ConfirmationDialog.ButtonType.Danger
 import au.com.shiftyjelly.pocketcasts.views.extensions.applyLightToastStyle
@@ -776,7 +770,7 @@ class PlayerHeaderFragment :
                     },
                 ),
         ) {
-            AdAndArtwork(
+            Artwork(
                 artworkOrVideoState = artworkOrVideoState,
                 isTranscriptOpen = transitionData.isTranscriptOpen,
                 playerColors = playerColors,
@@ -857,7 +851,7 @@ class PlayerHeaderFragment :
             exit = shelfExitTransition,
             modifier = modifier,
         ) {
-            HorizontalPlayerContentWithoutAd(
+            HorizontalPlayerContentBody(
                 artworkOrVideoState = artworkOrVideoState,
                 headerData = headerData,
                 playerColors = playerColors,
@@ -866,7 +860,7 @@ class PlayerHeaderFragment :
     }
 
     @Composable
-    private fun HorizontalPlayerContentWithoutAd(
+    private fun HorizontalPlayerContentBody(
         artworkOrVideoState: ArtworkOrVideoState,
         headerData: PlayerViewModel.PlayerHeader,
         playerColors: PlayerColors,
@@ -1003,7 +997,7 @@ class PlayerHeaderFragment :
     }
 
     @Composable
-    private fun AdAndArtwork(
+    private fun Artwork(
         artworkOrVideoState: ArtworkOrVideoState,
         isTranscriptOpen: Boolean,
         playerColors: PlayerColors,

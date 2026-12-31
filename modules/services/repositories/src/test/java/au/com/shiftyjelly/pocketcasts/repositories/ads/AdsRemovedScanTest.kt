@@ -16,17 +16,28 @@ class AdsRemovedScanTest {
     @Test
     fun `no blaze ads client code remains in any main source set`() {
         val roots = listOf(
-            File(repoRoot, "modules/features"),
-            File(repoRoot, "modules/services"),
-            File(repoRoot, "app/src/main"),
+            File(repoRoot, "modules"),
+            File(repoRoot, "app/src"),
+            File(repoRoot, "automotive/src"),
+            File(repoRoot, "tv/src"),
+            File(repoRoot, "wear/src"),
         )
         val sources = roots
             .filter { it.isDirectory }
             .flatMap { dir ->
                 dir.walkTopDown()
+                    .onEnter { it.name != "build" }
                     .filter { it.isDirectory && it.name == "main" }
-                    .flatMap { mainDir -> mainDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
+                    .flatMap { mainDir ->
+                        mainDir.walkTopDown()
+                            .onEnter { it.name != "build" }
+                            .filter { it.isFile && it.extension == "kt" }
+                            .toList()
+                    }
             }
+        if (sources.isEmpty()) {
+            fail("No main Kotlin sources found under ${roots.joinToString { it.path }}; the scan would pass vacuously.")
+        }
         val banned = listOf(
             Regex("""promotions\.json"""),
             Regex("""BlazeAd"""),

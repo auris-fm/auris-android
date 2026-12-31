@@ -36,18 +36,14 @@ FIXTURE_JAVA_HOME="$(dirname "$(dirname "$SAVED_KEYTOOL")")"
 
 mkdir -p app .buildkite/commands .buildkite/scripts bin
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
-# The variant guards run against a real AAB, which these fixtures do not build:
-# carry stubs that record the call, so the step proves it invokes them and their own
-# control tests prove what they check.
-cat > .buildkite/scripts/debuglog-release-guard.sh <<'GUARDSTUB'
-#!/bin/bash
-echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
-GUARDSTUB
+# The variant guard runs against a real AAB, which these fixtures do not build:
+# carry a stub that records the call, so the step proves it invokes the guard and its
+# own control test proves what it checks.
 cat > .buildkite/scripts/release-variant-check.sh <<'CHECKSTUB'
 #!/bin/bash
 echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
 CHECKSTUB
-chmod +x .buildkite/scripts/debuglog-release-guard.sh .buildkite/scripts/release-variant-check.sh
+chmod +x .buildkite/scripts/release-variant-check.sh
 cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/

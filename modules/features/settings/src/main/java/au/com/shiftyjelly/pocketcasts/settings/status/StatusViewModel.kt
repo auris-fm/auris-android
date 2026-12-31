@@ -1,15 +1,11 @@
 package au.com.shiftyjelly.pocketcasts.settings.status
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import au.com.shiftyjelly.pocketcasts.repositories.support.Support
 import au.com.shiftyjelly.pocketcasts.settings.status.ServiceStatusChecker.Check.Internet
 import au.com.shiftyjelly.pocketcasts.settings.status.ServiceStatusChecker.Check.Urls
-import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
-import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
@@ -25,7 +21,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 @HiltViewModel
 class StatusViewModel @Inject constructor(
     private val serviceStatusChecker: ServiceStatusChecker,
-    val support: Support,
 ) : ViewModel(),
     CoroutineScope {
 
@@ -103,25 +98,6 @@ class StatusViewModel @Inject constructor(
                     updateServicesUi(running = true)
                 }
                 updateServicesUi(running = false)
-            }
-        }
-    }
-
-    fun sendReport(context: Context) {
-        val log = "Status Report\n" + services.joinToString("\n") { it.toSummary(context) }
-        LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, log)
-
-        launch {
-            try {
-                val intent = support.shareLogs(
-                    subject = "Android status report.",
-                    intro = "Hi there, just needed help with something...",
-                    emailSupport = true,
-                    context = context,
-                )
-                context.startActivity(intent)
-            } catch (e: ActivityNotFoundException) {
-                UiUtil.displayDialogNoEmailApp(context)
             }
         }
     }

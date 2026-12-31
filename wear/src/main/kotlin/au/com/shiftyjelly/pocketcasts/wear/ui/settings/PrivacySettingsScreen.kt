@@ -43,7 +43,6 @@ fun PrivacySettingsScreen(
             state = state,
             onAnalyticsChange = viewModel::onAnalyticsChanged,
             onCrashReportingChange = viewModel::onCrashReportingChanged,
-            onLinkUserAccountChange = viewModel::onLinkCrashReportsToUserChanged,
         )
     }
 }
@@ -54,7 +53,6 @@ private fun Content(
     state: PrivacySettingsViewModel.State,
     onAnalyticsChange: (Boolean) -> Unit,
     onCrashReportingChange: (Boolean) -> Unit,
-    onLinkUserAccountChange: (Boolean) -> Unit,
 ) {
     ScalingLazyColumn(columnState = scrollState) {
         item {
@@ -90,19 +88,6 @@ private fun Content(
         item {
             DescriptionText(LR.string.settings_privacy_crash_summary)
         }
-
-        item {
-            val analyticsLabel = stringResource(LR.string.settings_privacy_crash_link_short)
-            ToggleChip(
-                label = analyticsLabel,
-                checked = state.linkCrashReportsToUser,
-                onToggle = onLinkUserAccountChange,
-            )
-        }
-
-        item {
-            DescriptionText(LR.string.settings_privacy_crash_link_summary)
-        }
     }
 }
 
@@ -126,11 +111,9 @@ private fun Preview() {
             state = PrivacySettingsViewModel.State(
                 sendAnalytics = true,
                 sendCrashReports = true,
-                linkCrashReportsToUser = false,
             ),
             onAnalyticsChange = {},
             onCrashReportingChange = {},
-            onLinkUserAccountChange = {},
         )
     }
 }

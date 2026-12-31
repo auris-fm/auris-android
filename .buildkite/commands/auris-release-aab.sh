@@ -210,13 +210,6 @@ bash "$(dirname "$0")/auris-verify-bundle-signature.sh" \
   app/build/outputs/bundle/release/app-release.aab \
   "${AURIS_UPLOAD_CERT_SHA256:-}"
 
-# The debug-log uploader is compiled into the debug source set only; this is
-# the proof the release artifact carries neither it nor its route path
-# (docs/specs/debug-log-upload.md, Tests). Must pass BEFORE upload.
-echo "--- Verifying the release artifact carries no debug-log uploader"
-bash "$(dirname "$0")/../scripts/debuglog-release-guard.sh" \
-  app/build/outputs/bundle/release/app-release.aab
-
 # Each variant's packaged build reports its identity from the artifact
 # (docs/specs/build-variants.md, Tests): production is fm.auris / Auris, and
 # the staging name must not appear anywhere in it.

@@ -253,7 +253,7 @@ internal class Media3LibrarySessionCallback(
                     future.set(LibraryResult.ofItemList(paginated, params))
                 }
             } catch (e: Exception) {
-                Timber.e(e, "Failed to get search results for: $query")
+                Timber.e(e, "Failed to get search results (query chars=${query.length})")
                 future.set(LibraryResult.ofError(SessionError.ERROR_UNKNOWN))
             }
         }
@@ -271,7 +271,7 @@ internal class Media3LibrarySessionCallback(
                 val results = browseTreeProvider.search(query, contextProvider())
                 session.notifySearchResultChanged(browser, query, results?.size ?: 0, params)
             } catch (e: Exception) {
-                Timber.e(e, "Search failed for query: $query")
+                Timber.e(e, "Search failed (query chars=${query.length})")
             }
         }
         return Futures.immediateFuture(LibraryResult.ofVoid(params))

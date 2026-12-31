@@ -301,20 +301,21 @@ class LfmIntentRouter internal constructor(
             } catch (logError: Throwable) {
                 Timber.w(logError, "Router diagnostic log failed")
             }
-            // The exportable record: written to LogBuffer, which is the buffer the support-bundle
-            // export already shares (Settings -> Logs). Unlike the Timber lines above, this survives
-            // on-device in a release build and carries the transcript, so a missed utterance can be
-            // paired with its routing outcome when the corpus is authored. LogBuffer prefixes each
-            // line with its own timestamp.
+            // The exportable routing record: written to LogBuffer, which the feedback report
+            // attaches. Unlike the Timber lines above, this survives on-device in a release build
+            // and is written in every build, so a missed utterance can be paired with its routing
+            // outcome by request_id and turn id. It carries no transcript text
+            // (voice-control-core.md, Logging): only the length. LogBuffer prefixes each line
+            // with its own timestamp.
             try {
                 LogBuffer.i(
                     TAG_ROUTING_RECORD,
-                    "request_id=%s outcome=%s stage=%s reason=%s transcript='%s'",
+                    "request_id=%s outcome=%s stage=%s reason=%s chars=%d",
                     routed.requestId,
                     diagnostic.finalOutcome,
                     diagnostic.failedStage ?: "ok",
                     diagnostic.reason ?: "-",
-                    routed.transcript,
+                    routed.transcript.length,
                 )
             } catch (recordError: Throwable) {
                 Timber.w(recordError, "Router routing record export failed")

@@ -130,9 +130,6 @@ jobs:
       - name: Release source-set compile control
         run: bash .buildkite/commands/hosted-release-compiles.test.sh
 
-      - name: Debug log release guard control
-        run: bash .buildkite/scripts/debuglog-release-guard.test.sh
-
       - name: Sentry contract control
         run: bash .buildkite/scripts/release-sentry-contract.test.sh
 

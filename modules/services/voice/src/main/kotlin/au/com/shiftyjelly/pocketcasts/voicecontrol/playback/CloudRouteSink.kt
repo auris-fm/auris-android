@@ -497,7 +497,7 @@ class CloudRouteSink internal constructor(
             // at admission, carried unchanged onto the wire. A dispatch without one is a caller bug --
             // refusing here means no wire request exists that client logs cannot name. Never mint here.
             val admitted = logicalRequestId?.takeIf { it.isNotBlank() } ?: run {
-                Timber.w("cloud turn refused: no admitted request identity (request=%.40s)", request)
+                Timber.w("cloud turn refused: no admitted request identity (chars=%d)", request.length)
                 return@retainOrPrepare null
             }
             val origin = capturedOrigin ?: conversationAdmission.currentOriginForTest()
@@ -655,7 +655,7 @@ class CloudRouteSink internal constructor(
             // FAIL CLOSED, BEFORE any admission, state write or connection: a turn without a
             // client-owned identity would need the sink to mint one, and a wire request no client
             // log can name is exactly the divergence spec 3b1def9 removes.
-            Timber.w("cloud turn refused: no admitted request identity (request=%.40s)", request)
+            Timber.w("cloud turn refused: no admitted request identity (chars=%d)", request.length)
             return CloudTurnResult(
                 feedback = VoiceResponse.Silent,
                 action = CloudRouteActionOutcome.None,

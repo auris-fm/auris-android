@@ -135,13 +135,11 @@ class SettingsImplTest {
     fun `clearUserPreferences keeps the analytics consent preferences`() {
         settings.collectAnalytics.set(false, updateModifiedAt = false)
         settings.sendCrashReports.set(false, updateModifiedAt = false)
-        settings.linkCrashReportsToUser.set(true, updateModifiedAt = false)
 
         settings.clearUserPreferences()
 
         assertFalse(settings.collectAnalytics.value)
         assertFalse(settings.sendCrashReports.value)
-        assertTrue(settings.linkCrashReportsToUser.value)
     }
 
     @Test

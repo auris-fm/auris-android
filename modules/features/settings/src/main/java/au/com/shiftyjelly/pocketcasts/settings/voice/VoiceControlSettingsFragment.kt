@@ -229,12 +229,14 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 enabled = !enabled,
                 recognitionRows = recognitionRows,
                 wakeWordReady = detectorReady,
-                statusText = voiceControlStatus(
-                    mode = mode,
-                    gate = gateState,
-                    micExposure = route.toMicExposure(),
-                    permissionGranted = permissionGranted,
-                    capturing = capturing,
+                statusText = stringResource(
+                    voiceControlStatus(
+                        mode = mode,
+                        gate = gateState,
+                        micExposure = route.toMicExposure(),
+                        permissionGranted = permissionGranted,
+                        capturing = capturing,
+                    ),
                 ),
                 onEnabledChange = { checked ->
                     // Onboarding: the system microphone prompt lives HERE (Settings-on-enable)

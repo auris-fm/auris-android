@@ -407,19 +407,6 @@
             </intent-filter>
         </receiver>
 
-        <service
-            android:name=".PocketCastsWearListenerService"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
-                <data
-                    android:scheme="wear"
-                    android:host="*"
-                    android:pathPrefix="/pocket_casts_wear_communication"
-                    />
-            </intent-filter>
-        </service>
-
         <!-- Google play services -->
         <meta-data
                 android:name="com.google.android.gms.version"

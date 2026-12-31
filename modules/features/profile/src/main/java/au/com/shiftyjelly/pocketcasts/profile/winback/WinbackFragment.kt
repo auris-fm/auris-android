@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -33,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.fragment.app.viewModels
 import androidx.fragment.compose.content
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -45,9 +48,8 @@ import au.com.shiftyjelly.pocketcasts.compose.components.TextH50
 import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import au.com.shiftyjelly.pocketcasts.settings.HelpPage
-import au.com.shiftyjelly.pocketcasts.settings.LogsPage
-import au.com.shiftyjelly.pocketcasts.settings.status.StatusPage
+import au.com.shiftyjelly.pocketcasts.settings.FeedbackPage
+import au.com.shiftyjelly.pocketcasts.settings.viewmodel.FeedbackViewModel
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireParcelable
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireSerializable
 import au.com.shiftyjelly.pocketcasts.views.activity.WebViewActivity
@@ -164,26 +166,18 @@ class WinbackFragment : BaseDialogFragment() {
                     )
                 }
                 composable(WinbackNavRoutes.HELP_AND_FEEDBACK) {
-                    HelpPage(
-                        activity = requireActivity(),
-                        appBarInsets = AppBarDefaults.topAppBarWindowInsets.only(WindowInsetsSides.Horizontal),
-                        onShowLogs = { navController.navigate(WinbackNavRoutes.SUPPORT_LOGS) },
-                        onShowStatusPage = { navController.navigate(WinbackNavRoutes.STATUS_CHECK) },
+                    val feedbackViewModel: FeedbackViewModel = hiltViewModel()
+                    val feedbackState by feedbackViewModel.state.collectAsStateWithLifecycle()
+                    FeedbackPage(
+                        state = feedbackState,
+                        onMessageChange = feedbackViewModel::onMessageChange,
+                        onSend = feedbackViewModel::send,
                         onGoBack = { navController.popBackStack() },
-                    )
-                }
-                composable(WinbackNavRoutes.SUPPORT_LOGS) {
-                    LogsPage(
-                        bottomInset = 0.dp,
+                        onAccept = {
+                            Toast.makeText(requireContext(), LR.string.feedback_form_sent, Toast.LENGTH_SHORT).show()
+                            navController.popBackStack()
+                        },
                         appBarInsets = AppBarDefaults.topAppBarWindowInsets.only(WindowInsetsSides.Horizontal),
-                        onBackPress = { navController.popBackStack() },
-                    )
-                }
-                composable(WinbackNavRoutes.STATUS_CHECK) {
-                    StatusPage(
-                        bottomInset = 0.dp,
-                        appBarInsets = AppBarDefaults.topAppBarWindowInsets.only(WindowInsetsSides.Horizontal),
-                        onBackPress = { navController.popBackStack() },
                     )
                 }
                 composable(WinbackNavRoutes.CANCEL_CONFIRMATION) {
@@ -364,8 +358,6 @@ private object WinbackNavRoutes {
     const val MAIN = "main"
     const val AVAILABLE_PLANS = "available_plans"
     const val HELP_AND_FEEDBACK = "help_and_feedback"
-    const val SUPPORT_LOGS = "logs"
-    const val STATUS_CHECK = "connection_status"
     const val CANCEL_CONFIRMATION = "cancel_confirmation"
     const val WINBACK_OFFER = "winback_offer"
     private const val OFFER_CLAIMED = "offer_claimed"

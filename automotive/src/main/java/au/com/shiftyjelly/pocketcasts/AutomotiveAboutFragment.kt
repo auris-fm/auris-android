@@ -38,7 +38,6 @@ import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.extensions.openUrl
 import au.com.shiftyjelly.pocketcasts.localization.BuildConfig
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import au.com.shiftyjelly.pocketcasts.settings.LogsFragment
 import au.com.shiftyjelly.pocketcasts.ui.extensions.getThemeDrawable
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import dagger.hilt.android.AndroidEntryPoint
@@ -56,7 +55,6 @@ class AutomotiveAboutFragment : Fragment() {
         AutomotiveTheme {
             AboutPage(
                 onOpenLicenses = { openLicenses() },
-                onOpenLogs = { onOpenLogs() },
                 onOpenUrl = { openUrl(it) },
             )
         }
@@ -65,16 +63,11 @@ class AutomotiveAboutFragment : Fragment() {
     private fun openLicenses() {
         (activity as? FragmentHostListener)?.addFragment(AutomotiveLicensesFragment())
     }
-
-    private fun onOpenLogs() {
-        (activity as? FragmentHostListener)?.addFragment(LogsFragment())
-    }
 }
 
 @Composable
 private fun AboutPage(
     onOpenLicenses: () -> Unit,
-    onOpenLogs: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -120,10 +113,6 @@ private fun AboutPage(
             text = stringResource(LR.string.settings_title_help),
             onClick = { onOpenUrl(Settings.INFO_FAQ_URL) },
         )
-        TextLinkButton(
-            text = stringResource(LR.string.settings_logs),
-            onClick = { onOpenLogs() },
-        )
         Spacer(Modifier.height(15.dp))
     }
 }
@@ -164,6 +153,6 @@ private fun TextLinkButton(text: String, onClick: () -> Unit, modifier: Modifier
 @Preview
 private fun AboutPageRow() {
     AutomotiveTheme {
-        AboutPage(onOpenLicenses = {}, onOpenLogs = {}, onOpenUrl = {})
+        AboutPage(onOpenLicenses = {}, onOpenUrl = {})
     }
 }

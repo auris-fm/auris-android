@@ -225,7 +225,7 @@ open class LegacyPlaybackService :
                 val items = browseTreeProvider.search(query, this@LegacyPlaybackService)
                 result.sendResult(items?.let { MediaItemCompatConverter.toCompatList(it) } ?: emptyList())
             } catch (e: Exception) {
-                Timber.e(e, "Search failed for: $query")
+                Timber.e(e, "Search failed (query chars=${query.length})")
                 result.sendResult(emptyList())
             }
         }

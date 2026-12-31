@@ -1,8 +1,3 @@
-import java.io.ByteArrayOutputStream
-import javax.inject.Inject
-import org.gradle.api.provider.ValueSource
-import org.gradle.api.provider.ValueSourceParameters
-import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
@@ -67,15 +62,6 @@ android {
             // Disable JNI check overhead so native inference runs at release speed.
             isJniDebuggable = false
 
-            // The source commit every debug-log batch carries (docs/specs/debug-log-upload.md,
-            // Identity). One field, on the ONE module and variant that reads it, so no other
-            // module's BuildConfig recompiles per commit. A ValueSource, so a new HEAD invalidates the configuration
-            // cache instead of freezing an older SHA. Blank without a git checkout.
-            buildConfigField(
-                "String",
-                "AURIS_COMMIT",
-                "\"" + providers.of(HeadCommitValueSource::class) {}.get().trim() + "\"",
-            )
         }
 
         named("debugProd") {
@@ -124,6 +110,7 @@ dependencies {
 
     implementation(platform(libs.compose.bom))
     implementation(platform(libs.firebase.bom))
+    implementation(platform(libs.sentry.bom))
 
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
@@ -143,7 +130,6 @@ dependencies {
             because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
         }
     }
-    implementation(libs.encryptedlogging)
     implementation(libs.firebase.config)
     implementation(libs.fragment.ktx)
     implementation(libs.guava)
@@ -213,9 +199,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.compose.ui.test.junit)
-    // The staging debug-log transport test asserts the real request carries no
-    // Authorization header (docs/specs/debug-log-upload.md).
-    testImplementation(libs.okHttp.mockwebserver)
     // MainActivity is an @AndroidEntryPoint: the foreground terms notice wiring is
     // exercised against the real activity under Robolectric with Hilt's test application.
     testImplementation(libs.dagger.hilt.android.testing)
@@ -254,24 +237,4 @@ dependencies {
 
     androidTestImplementation(projects.modules.services.sharedtest)
     androidTestImplementation(projects.modules.services.analytics.testing)
-}
-
-/** The source commit, computed at execution time so the configuration cache stays honest. */
-abstract class HeadCommitValueSource : ValueSource<String, ValueSourceParameters.None> {
-    @get:Inject
-    abstract val execOperations: ExecOperations
-
-    override fun obtain(): String {
-        val output = ByteArrayOutputStream()
-        try {
-            execOperations.exec {
-                commandLine("git", "rev-parse", "--short", "HEAD")
-                standardOutput = output
-                isIgnoreExitValue = true
-            }
-        } catch (t: Exception) {
-            return ""
-        }
-        return output.toString().trim()
-    }
 }

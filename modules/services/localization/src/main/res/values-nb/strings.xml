@@ -1424,7 +1424,7 @@ Language: nb_NO
     <string name="voice_control_notification_listening_wake_word">Lytter — si aktiveringsordet for å begynne</string>
     <string name="voice_control_notification_listening">Lytter etter talekommandoer</string>
     <string name="voice_control_notification_stop">Stopp</string>
-    <string name="voice_control_status_blocked_mic_permission">Blokkert: mikrofintillatelse kreves</string>
+    <string name="voice_control_status_blocked_mic_permission">Blokkert: mikrofontillatelse kreves</string>
     <string name="voice_control_status_disabled_in_settings">Slått av i innstillinger</string>
     <string name="voice_control_status_blocked_setup">Blokkert: oppsett</string>
     <string name="voice_control_status_blocked_phone_call">Blokkert: telefonsamtale pågår</string>

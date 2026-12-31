@@ -65,9 +65,12 @@ class VoiceControlStringsCoverageTest {
             root,
             "modules/services/voice/src/main/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/service/VoiceControlNotificationManager.kt",
         ).readText()
-        // The channel id and the Timber log lines are the only literals that may remain.
-        val allowed = setOf("voice_control_channel", "[VoicePipeline] notification channel created", "Voice control notification cancelled")
-        val literals = stringLiterals(notificationManager).filterNot { it in allowed || it.contains("%") || it.startsWith("[VoicePipeline]") || it.startsWith("Voice control notification") }
+        // The channel id, the log tags and the log messages are the only literals allowed.
+        val literals = stringLiterals(notificationManager).filterNot { literal ->
+            literal == "voice_control_channel" ||
+                literal.startsWith("[VoicePipeline]") ||
+                literal.startsWith("Voice control notification")
+        }
         assertEquals(
             "the notification manager must build its user-visible text from string resources",
             emptyList<String>(),
@@ -78,11 +81,34 @@ class VoiceControlStringsCoverageTest {
             root,
             "modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/voice/VoiceControlStatus.kt",
         ).readText()
-        val statusLiterals = stringLiterals(statusTable).filter { Regex("[A-Za-z]+ [A-Za-z]+").containsMatchIn(it) }
+        // The table must return exactly these resource ids, in the rule order of the file.
+        val expected = listOf(
+            "voice_control_status_blocked_mic_permission",
+            "voice_control_status_disabled_in_settings",
+            "voice_control_status_blocked_setup",
+            "voice_control_status_blocked_phone_call",
+            "voice_control_status_blocked_casting",
+            "voice_control_status_blocked_battery_saver",
+            "voice_control_status_blocked_other_app_audio",
+            "voice_control_status_inactive_no_context",
+            "voice_control_status_no_microphone",
+            "voice_control_status_exposed_microphone",
+            "voice_control_status_active_grace",
+            "voice_control_status_active_wake_word",
+            "voice_control_status_off",
+            "voice_control_status_model_download_failed",
+            "voice_control_status_models_not_downloaded",
+            "voice_control_status_model_download_in_progress",
+        )
         assertEquals(
             "the status table must return string resource ids, not English text",
+            expected,
+            Regex("LR\\.string\\.(voice_control_status_[a-z_]+)").findAll(statusTable).map { it.groupValues[1] }.toList(),
+        )
+        assertEquals(
+            "the status table must not embed English text",
             emptyList<String>(),
-            statusLiterals,
+            stringLiterals(statusTable).filter { Regex("[A-Za-z]+ [A-Za-z]+").containsMatchIn(it) },
         )
     }
 

@@ -44,7 +44,8 @@ class StatusScreenHostsTest {
     @Test
     fun `status screen names no pocketcasts or podtrac host`() {
         val banned = listOf(
-            Regex("""pocketcasts\.(com|net)"""),
+            // Trailing boundary so the compose module's package (pocketcasts.compose) is not caught.
+            Regex("""pocketcasts\.(com|net)(?![\w.])"""),
             Regex("""podtrac\.com"""),
         )
         val offenders = codeLines()
@@ -66,6 +67,22 @@ class StatusScreenHostsTest {
             fail(
                 "Status screen contacts something other than the Auris health route:\n" +
                     offenders.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
+            )
+        }
+        // The probe URL is built by interpolating the API base, so it carries no
+        // literal scheme. Every code line that builds a URL from the base or from
+        // Urls must also be the health route.
+        // Parsing the base for display is fine: only building a URL (a string starting
+        // at the base or passed to Urls) is held to the health route.
+        val hostLines = codeLines().filter { (_, line) ->
+            Regex("""\$\{?(BuildConfig\.)?AURIS_ACCOUNT_BASE_URL""").containsMatchIn(line) ||
+                (Regex("""\bUrls\(""").containsMatchIn(line) && !line.contains("data class Urls("))
+        }
+        val strayHostLines = hostLines.filterNot { (_, line) -> line.contains("/healthz") }
+        if (strayHostLines.isNotEmpty()) {
+            fail(
+                "Status screen builds a URL from the Auris base other than the health route:\n" +
+                    strayHostLines.joinToString("\n") { (where, line) -> "$where: ${line.trim()}" },
             )
         }
         val healthChecks = codeLines().filter { (_, line) -> line.contains("/healthz") }

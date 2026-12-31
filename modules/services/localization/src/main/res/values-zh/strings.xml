@@ -459,7 +459,6 @@ Language: zh_CN
     <string name="filters_filter_name">播放列表名称</string>
     <string name="playlists_not_found">未找到播放列表</string>
     <string name="notification_filters_message_2">创建播放列表来整理您的剧集。</string>
-    <string name="settings_status_service_account_summary_2">该服务用于存储剧集进度、您关注的播客、播放列表等。</string>
     <string name="settings_choose_playlists">选择播放列表</string>
     <string name="number_one">第一</string>
     <string name="settings_auto_download_playlists">自动下载播放列表</string>
@@ -1682,13 +1681,7 @@ Language: zh_CN
     <string name="error_webview_not_installed">由于未安装系统 WebView，无法加载节目注释。</string>
     <string name="settings_status_service_support_summary">访问支持常见问题并联系我们。</string>
     <string name="settings_status_service_support">支持</string>
-    <string name="settings_status_service_hosts_summary">播客作者在不受 Auris 管理的各种托管提供商中托管剧集文件。</string>
-    <string name="settings_status_service_hosts">常见播客主机</string>
-    <string name="settings_status_service_discover_summary">应用程序的“发现”部分，包括播客搜索。</string>
-    <string name="settings_status_service_discover">发现和搜索</string>
     <string name="settings_status_service_account">账户服务</string>
-    <string name="settings_status_service_refresh_summary">该服务用于查找新剧集。</string>
-    <string name="settings_status_service_refresh">刷新服务</string>
     <string name="settings_status_service_internet_help">无法连接到互联网。 尝试在不同的网络上连接（例如移动数据）。</string>
     <string name="settings_status_service_internet_summary">检查网络的状态。</string>
     <string name="settings_status_run">立即运行</string>
@@ -1871,8 +1864,6 @@ Language: zh_CN
     <string name="plus_trial_finished">Pocket Casts Plus 试用已完成</string>
     <string name="plus_themes_icons">主题和图标</string>
     <string name="plus_learn_more_button">了解更多</string>
-    <string name="settings_status_service_hosts_help">最常见的原因是您的电话或网络上配置了广告拦截器。 您需要取消屏蔽此域名才能下载播客。 请注意，Auris 不托管，也不选择播客的托管位置，这是由节目作者决定的，不受我们的控制。</string>
-    <string name="settings_status_service_ad_blocker_help_plural">最常见的原因是您的电话或网络上配置了广告拦截器。 您需要取消屏蔽域名 %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">最常见的原因是您的电话或网络上配置了广告拦截器。 您需要取消屏蔽域名 %s</string>
     <string name="settings_storage_free_out_of">空间 - 可用 %1$s (共 %2$s)</string>
     <string name="plus_slash_month">%s/月</string>

@@ -459,7 +459,6 @@ Language: zh_TW
     <string name="filters_filter_name">播放清單名稱</string>
     <string name="playlists_not_found">找不到播放清單</string>
     <string name="notification_filters_message_2">建立用來整理單集的智慧播放清單。</string>
-    <string name="settings_status_service_account_summary_2">該服務可儲存單集進度、你追蹤的 Podcast、播放清單等。</string>
     <string name="settings_choose_playlists">選擇播放清單</string>
     <string name="number_one">1</string>
     <string name="settings_auto_download_playlists">自動下載播放清單</string>
@@ -1653,7 +1652,6 @@ Language: zh_TW
     <string name="settings_whats_new">新功能</string>
     <string name="plus_year">年</string>
     <string name="plus_yearly">每年</string>
-    <string name="settings_status_service_hosts_help">最常見的原因是在手機或網路上設定了廣告封鎖程式。 你需要為此網域解除封鎖，才能下載 Podcast。 請注意，Auris 不負責管理 Podcast 或選擇託管服務商，一切由節目作者決定。</string>
     <string name="error_field_required">此欄位為必填</string>
     <string name="error_incorrect_password">此密碼不正確</string>
     <string name="error_invalid_password">此密碼太短</string>
@@ -1666,12 +1664,7 @@ Language: zh_TW
     <string name="error_webview_not_installed">未安裝系統 WebView，無法載入節目備註。</string>
     <string name="settings_status_service_support_summary">請參考支援常見問題並聯絡我們。</string>
     <string name="settings_status_service_support">支援</string>
-    <string name="settings_status_service_hosts_summary">Podcast 作者會將單集檔案交由各式託管服務商管理，而這些服務商不受 Auris 管理。</string>
-    <string name="settings_status_service_hosts">Podcast 常見託管服務商</string>
-    <string name="settings_status_service_discover_summary">應用程式的探索區段，包括 Podcast 搜尋。</string>
-    <string name="settings_status_service_discover">探索和搜尋</string>
     <string name="settings_status_service_account">帳號服務</string>
-    <string name="settings_status_service_refresh">重新整理服務</string>
     <string name="settings_status_service_internet_help">無法連線到網際網路。 請嘗試連線不同網路 (例如行動數據)。</string>
     <string name="settings_status_service_internet_summary">請檢查你的網路狀態。</string>
     <string name="settings_status_run">立即執行</string>
@@ -1830,7 +1823,6 @@ Language: zh_TW
     <string name="plus_trial_finished_continue">若要繼續使用 Pocket Casts Plus，歡迎隨時升級帳號</string>
     <string name="plus_trial_finished">Pocket Casts Plus Trial 試用期結束</string>
     <string name="plus_themes_icons">佈景主題與圖示</string>
-    <string name="settings_status_service_refresh_summary">該服務用於搜尋新單集。</string>
     <string name="settings_auto_archive_inactive_dialog">未啟用的單集</string>
     <string name="settings_archive_played_dialog">已播放的單集</string>
     <string name="settings_archive_played">封存已播放的單集</string>
@@ -1859,7 +1851,6 @@ Language: zh_TW
     <string name="plus_learn_more_button">進一步了解</string>
     <string name="settings_theme_dark_contrast">深色對比</string>
     <string name="settings_theme_light_contrast">淺色對比</string>
-    <string name="settings_status_service_ad_blocker_help_plural">最常見的原因是在手機或網路上設定了廣告封鎖程式。 你需要解除本網域 %s 的封鎖</string>
     <string name="settings_status_service_ad_blocker_help_singular">最常見的原因是在手機或網路上設定了廣告封鎖程式。 你需要解除本網域 %s 的封鎖</string>
     <string name="error_chartable_streaming">串流失敗。製作人使用的 Chartable 分析遭封鎖，如果你有執行 AdGuard 等 篩選應用程式，需要將 chtbl.com 列入允許清單才能播放本集。</string>
     <string name="error_unable_to_cast_local">無法播放本機檔案</string>

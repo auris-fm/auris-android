@@ -459,7 +459,6 @@ Language: ar
     <string name="filters_filter_name">اسم قائمة التشغيل</string>
     <string name="playlists_not_found">لم يُعثر على أي قوائم تشغيل</string>
     <string name="notification_filters_message_2">أنشئ قوائم تشغيل لتتمكن من تنظيم حلقاتك.</string>
-    <string name="settings_status_service_account_summary_2">الخدمة المُستخدمة لتخزين تقدُّم الحلقة، وحلقات البث الصوتي التي تتابعها، وقوائم التشغيل، وغير ذلك.</string>
     <string name="settings_choose_playlists">اختيار قوائم التشغيل</string>
     <string name="number_one">واحد</string>
     <string name="settings_auto_download_playlists">تنزيل قوائم التشغيل تلقائيًا</string>
@@ -1632,16 +1631,8 @@ Language: ar
     <string name="error_webview_not_installed">يتعذر تحميل ملحوظات العرض بسبب عدم تثبيت أي WebView على النظام.</string>
     <string name="settings_status_service_support_summary">يمكنك الوصول إلى دعم الأسئلة المتداولة والاتصال بنا.</string>
     <string name="settings_status_service_support">الدعم</string>
-    <string name="settings_status_service_hosts_help">يتمثَّل السبب الأكثر شيوعًا في أن لديك مانع إعلانات تم تكوينه على هاتفك أو شبكتك. سيتعيَّن عليك فتح هذا النطاق لتنزيل البث الصوتي. يرجى ملاحظة أن Auris لا يقوم بالاستضافة أو يختار مكان استضافة البث الصوتي، ويرجع هذا الأمر إلى مؤلف العرض وهو خارج عن سيطرتنا.</string>
-    <string name="settings_status_service_hosts_summary">يستضيف مؤلفو البث الصوتي ملفات الحلقات في مزوِّدي استضافة متنوعين غير خاضعين لإدارة Auris.</string>
-    <string name="settings_status_service_hosts">مضيفو البث الصوتي الشائعون</string>
-    <string name="settings_status_service_ad_blocker_help_plural">يتمثَّل السبب الأكثر شيوعًا في أن لديك مانع إعلانات تم تكوينه على هاتفك أو شبكتك. سيتعيَّن عليك فتح النطاقات %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">يتمثَّل السبب الأكثر شيوعًا في أن لديك مانع إعلانات تم تكوينه على هاتفك أو شبكتك. سيتعيَّن عليك فتح النطاق %s</string>
-    <string name="settings_status_service_discover_summary">قسم الاكتشاف في التطبيق، بما في ذلك البحث عن بث صوتي.</string>
-    <string name="settings_status_service_discover">الاكتشاف والبحث</string>
     <string name="settings_status_service_account">خدمة الحساب</string>
-    <string name="settings_status_service_refresh_summary">الخدمة المُستخدمة للعثور على حلقات جديدة.</string>
-    <string name="settings_status_service_refresh">تحديث الخدمة</string>
     <string name="settings_status_service_internet_help">يتعذر الاتصال بالإنترنت. حاول الاتصال على شبكة مختلفة (على سبيل المثال، بيانات هاتف).</string>
     <string name="settings_status_service_internet_summary">تحقَّق من حالة شبكتك.</string>
     <string name="settings_status_run">التشغيل الآن</string>

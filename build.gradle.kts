@@ -5,9 +5,6 @@ import com.android.build.api.dsl.Lint
 import com.android.build.gradle.AppPlugin
 import com.android.build.gradle.BasePlugin
 import com.android.build.gradle.LibraryPlugin
-import com.automattic.android.measure.reporters.InternalA8cCiReporter
-import com.automattic.android.measure.reporters.RemoteBuildCacheMetricsReporter
-import com.automattic.android.measure.reporters.SlowSlowTasksMetricsReporter
 import com.diffplug.gradle.spotless.SpotlessTask
 import com.google.devtools.ksp.gradle.KspExtension
 import com.google.devtools.ksp.gradle.KspGradleSubplugin
@@ -30,7 +27,6 @@ plugins {
     alias(libs.plugins.spotless)
     alias(libs.plugins.sentry) apply false
     alias(libs.plugins.kotlin.parcelize) apply false
-    alias(libs.plugins.measure.builds)
     alias(libs.plugins.protobuf) apply false
     alias(libs.plugins.compose.compiler) apply false
     alias(libs.plugins.dependency.analysis)
@@ -39,21 +35,6 @@ plugins {
 
 apply(from = rootProject.file("dependencies.gradle.kts"))
 apply(from = "scripts/git-hooks/install.gradle")
-
-measureBuilds {
-    enable = project.extra.properties["measureBuildsEnabled"]?.toString().toBoolean()
-    onBuildMetricsReadyListener {
-        val report = this@onBuildMetricsReadyListener
-        SlowSlowTasksMetricsReporter.report(report)
-        RemoteBuildCacheMetricsReporter.report(report)
-        InternalA8cCiReporter.reportBlocking(
-            metricsReport = report,
-            projectName = "pocketcasts",
-            authToken = project.extra.get("appsMetricsToken").toString(),
-        )
-    }
-    attachGradleScanId = false
-}
 
 dependencyAnalysis {
     structure {

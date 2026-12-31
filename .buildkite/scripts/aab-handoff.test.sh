@@ -126,8 +126,7 @@ export AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | opens
 # The release lane now fail-fasts on blank Sentry credentials (the mapping
 # upload must never silently vanish), so the fixture carries dummy values --
 # the hand-off control stubs the build itself and never uploads anywhere.
-export AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
-sentryAuthToken=dummy-token-for-fixture
+export AURIS_SECRET_PROPERTIES="sentryAuthToken=dummy-token-for-fixture
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project"
 export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass

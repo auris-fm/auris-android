@@ -462,7 +462,6 @@ Language: sv_SE
     <string name="number_one">en</string>
     <string name="playlists_selected_all">Alla spellistor valda</string>
     <string name="notification_filters_message_2">Skapa spellistor för att organisera dina avsnitt.</string>
-    <string name="settings_status_service_account_summary_2">Tjänsten som används för att lagra avsnittsförlopp, podcasts du följer, spellistor, osv.</string>
     <string name="settings_auto_download_playlists">Ladda ner spellistor automatiskt</string>
     <string name="podcasts_selected_all">Alla podcasts valda</string>
     <string name="smart_playlists">Smarta spellistor</string>
@@ -839,7 +838,7 @@ Language: sv_SE
     <string name="podcasts_no_subscriptions">Inga podcasts hittades</string>
     <string name="unsubscribe">Sluta följa</string>
     <string name="subscribe">Följ</string>
-    <string name="up_next_shuffle_plus_prompt">Spela upp dina avsnitt slumpvis och mer därtill med Pocket Cast Plus</string>
+    <string name="up_next_shuffle_plus_prompt">Spela upp dina avsnitt slumpvis och mer därtill med Pocket Casts Plus</string>
     <string name="save_space_by_managing_downloaded_episodes">Spara %1$s – genom att hantera nedladdade avsnitt.</string>
     <string name="pencil_clean_up_icon_content_description">Pennikon för rensning</string>
     <string name="manage_downloads">Hantera nedladdningar</string>
@@ -1679,13 +1678,7 @@ Language: sv_SE
     <string name="error_webview_not_installed">Det gick inte att läsa in anteckningarna för showen, eftersom WebView inte är installerat för systemet.</string>
     <string name="settings_status_service_support_summary">Åtkomst till support med svar på vanliga frågor och möjlighet att kontakta oss.</string>
     <string name="settings_status_service_support">Hjälp</string>
-    <string name="settings_status_service_hosts_summary">Podcastskapare använder olika värdtjänster för sina avsnittsfiler. Dessa hanteras inte av Auris.</string>
-    <string name="settings_status_service_hosts">Vanliga podcastvärdar</string>
-    <string name="settings_status_service_discover_summary">Upptäck-sektionen i appen, med podcastsökning.</string>
-    <string name="settings_status_service_discover">Upptäck och sök</string>
     <string name="settings_status_service_account">Tjänsten Konto</string>
-    <string name="settings_status_service_refresh_summary">Tjänsten som används för att hitta nya avsnitt.</string>
-    <string name="settings_status_service_refresh">Tjänsten Uppdatera</string>
     <string name="settings_status_service_internet_help">Det gick inte att ansluta till internet. Prova att ansluta till ett annat nätverk (t.ex. mobildata).</string>
     <string name="settings_status_service_internet_summary">Kontrollera ditt nätverks status.</string>
     <string name="settings_status_run">Kör nu</string>
@@ -1859,7 +1852,6 @@ Language: sv_SE
     <string name="plus_trial_finished">Pocket Casts Plus-provperioden har löpt ut</string>
     <string name="plus_themes_icons">Teman och ikoner</string>
     <string name="plus_learn_more_button">Lär dig mer</string>
-    <string name="settings_status_service_ad_blocker_help_plural">Den vanligaste orsaken är att du har en annonsblockerare konfigurerad på din telefon eller i ditt nätverk. Du måste avblockera domänerna %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">Den vanligaste orsaken är att du har en annonsblockerare konfigurerad på din telefon eller i ditt nätverk. Du måste avblockera domänen %s</string>
     <string name="error_incorrect_password">Detta lösenord är felaktigt</string>
     <string name="error_invalid_password">Detta lösenord är för kort</string>
@@ -1873,7 +1865,6 @@ Language: sv_SE
     <string name="settings_import_opml_toast">Importerar podcasts …</string>
     <string name="settings_apply_archived_show">Vill du ändra alla dina befintliga podcaster att visa arkiverade?</string>
     <string name="settings_apply_archived_hide">Vill du ändra alla dina befintliga podcasts att dölja arkiverade?</string>
-    <string name="settings_status_service_hosts_help">Den vanligaste orsaken är att du har en annonsblockerare konfigurerad på din telefon eller i ditt nätverk. Du måste avblockera den här domänen för att ladda ner podcasts. Observera att Auris inte är värd för dina podcasts eller väljer vilken värdtjänst som används för dem. Det är upp till showens skapare och ligger utanför vår kontroll.</string>
     <string name="plus_slash_month">%s/månad</string>
     <string name="settings_notification_vibrate_never">Aldrig</string>
     <string name="plus_trial_finished_detail">Din gratis provperiod har nått sitt slut. Ditt konto har nu nedgraderats till gratis.</string>

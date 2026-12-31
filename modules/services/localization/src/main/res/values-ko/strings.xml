@@ -459,7 +459,6 @@ Language: ko_KR
     <string name="filters_filter_name">재생목록 이름</string>
     <string name="playlists_not_found">재생목록을 찾을 수 없음</string>
     <string name="notification_filters_message_2">재생목록을 생성하여 에피소드를 정리하세요.</string>
-    <string name="settings_status_service_account_summary_2">에피소드 진행률, 팔로우한 팟캐스트, 재생목록 등을 저장하는 데 사용하는 서비스입니다.</string>
     <string name="settings_choose_playlists">재생목록 선택</string>
     <string name="number_one">1</string>
     <string name="settings_auto_download_playlists">재생목록 자동 다운로드</string>
@@ -1645,16 +1644,8 @@ Language: ko_KR
     <string name="error_webview_not_installed">설치된 시스템 WebView가 없어서 프로그램 메모를 로드할 수 없습니다.</string>
     <string name="settings_status_service_support_summary">후원 FAQ를 이용하여 문의하세요.</string>
     <string name="settings_status_service_support">후원</string>
-    <string name="settings_status_service_hosts_help">가장 일반적인 원인은 스마트폰 또는 네트워크에 광고 차단기가 구성되어 있기 때문입니다. 팟캐스트를 다운로드하려면 이 도메인을 차단 해제해야 합니다. Auris에서는 팟캐스트가 호스팅되는 위치를 호스팅하거나 선택하지 않습니다. 이는 프로그램 제작자 소관이며 당사와 무관합니다.</string>
-    <string name="settings_status_service_hosts_summary">팟캐스트 제작자는 Auris에서 관리하지 않는 다양한 호스팅 공급업체에서 에피소드 파일을 호스팅합니다.</string>
-    <string name="settings_status_service_hosts">일반 팟캐스트 호스트</string>
-    <string name="settings_status_service_ad_blocker_help_plural">가장 일반적인 원인은 스마트폰 또는 네트워크에 광고 차단기가 구성되어 있기 때문입니다. %s 도메인을 차단 해제해야 합니다.</string>
     <string name="settings_status_service_ad_blocker_help_singular">가장 일반적인 원인은 스마트폰 또는 네트워크에 광고 차단기가 구성되어 있기 때문입니다. %s 도메인을 차단 해제해야 합니다.</string>
-    <string name="settings_status_service_discover_summary">앱의 검색 섹션입니다(팟캐스트 검색 포함).</string>
-    <string name="settings_status_service_discover">발견 및 검색</string>
     <string name="settings_status_service_account">계정 서비스</string>
-    <string name="settings_status_service_refresh_summary">새 에피소드를 찾는 데 사용하는 서비스입니다.</string>
-    <string name="settings_status_service_refresh">새로 고침 서비스</string>
     <string name="settings_status_service_internet_help">인터넷에 연결할 수 없습니다. 다른 네트워크에 연결해 보세요(예: 모바일 데이터).</string>
     <string name="settings_status_service_internet_summary">네트워크 상태를 확인하세요.</string>
     <string name="settings_status_run">지금 실행</string>

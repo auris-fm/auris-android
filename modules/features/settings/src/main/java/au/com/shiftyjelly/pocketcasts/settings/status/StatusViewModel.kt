@@ -1,9 +1,11 @@
 package au.com.shiftyjelly.pocketcasts.settings.status
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.settings.BuildConfig
 import au.com.shiftyjelly.pocketcasts.settings.status.ServiceStatusChecker.Check.Internet
 import au.com.shiftyjelly.pocketcasts.settings.status.ServiceStatusChecker.Check.Urls
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +29,8 @@ class StatusViewModel @Inject constructor(
     override val coroutineContext: CoroutineContext
         get() = Dispatchers.Default
 
+    private val aurisApiHost: String = Uri.parse(BuildConfig.AURIS_ACCOUNT_BASE_URL).host ?: BuildConfig.AURIS_ACCOUNT_BASE_URL
+
     private val services = mutableListOf(
         Service(
             title = LR.string.settings_status_service_internet,
@@ -35,38 +39,11 @@ class StatusViewModel @Inject constructor(
             check = Internet,
         ),
         Service(
-            title = LR.string.settings_status_service_refresh,
-            summary = LR.string.settings_status_service_refresh_summary,
-            help = LR.string.settings_status_service_ad_blocker_help_singular,
-            helpArgs = listOf("refresh.pocketcasts.com"),
-            check = Urls(listOf("https://refresh.pocketcasts.com/health.html")),
-        ),
-        Service(
             title = LR.string.settings_status_service_account,
-            summary = LR.string.settings_status_service_account_summary_2,
+            summary = LR.string.settings_status_service_account_summary_3,
             help = LR.string.settings_status_service_ad_blocker_help_singular,
-            helpArgs = listOf("api.pocketcasts.com"),
-            check = Urls(listOf("https://api.pocketcasts.com/health")),
-        ),
-        Service(
-            title = LR.string.settings_status_service_discover,
-            summary = LR.string.settings_status_service_discover_summary,
-            help = LR.string.settings_status_service_ad_blocker_help_plural,
-            helpArgs = listOf("static.pocketcasts.com, cache.pocketcasts.com and podcasts.pocketcasts.com"),
-            check = Urls(
-                listOf(
-                    "https://static.pocketcasts.com/discover/android/content.json",
-                    "https://cache.pocketcasts.com/mobile/podcast/full/e7a6f7d0-02f2-0133-1c51-059c869cc4eb",
-                ),
-            ),
-        ),
-        Service(
-            title = LR.string.settings_status_service_hosts,
-            summary = LR.string.settings_status_service_hosts_summary,
-            help = LR.string.settings_status_service_hosts_help,
-            check = Urls(
-                listOf("https://dts.podtrac.com/redirect.mp3/static.pocketcasts.com/assets/feeds/status/episode1.mp3"),
-            ),
+            helpArgs = listOf(aurisApiHost),
+            check = Urls(listOf("${BuildConfig.AURIS_ACCOUNT_BASE_URL}/healthz")),
         ),
     )
 

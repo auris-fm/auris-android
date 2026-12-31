@@ -460,7 +460,6 @@ Language: es
     <string name="playlists_not_found">No se han encontrado playlists</string>
     <string name="number_one">uno</string>
     <string name="notification_filters_message_2">Crea playlists para organizar tus episodios.</string>
-    <string name="settings_status_service_account_summary_2">El servicio utilizado para guardar el progreso de los episodios, los podcasts que sigues, las playlists, etc.</string>
     <string name="settings_choose_playlists">Elegir playlists</string>
     <string name="settings_auto_download_playlists">Descargar playlists automáticamente</string>
     <string name="playlists_selected_all">Todas las playlists seleccionadas</string>
@@ -1688,13 +1687,7 @@ Language: es
     <string name="error_webview_not_installed">No se han podido cargar las notas del programa porque no hay ningún sistema WebView instalado.</string>
     <string name="settings_status_service_support_summary">Accede a las preguntas frecuentes del servicio de soporte y contacta con nosotros.</string>
     <string name="settings_status_service_support">Soporte</string>
-    <string name="settings_status_service_hosts_summary">Los autores de los podcasts alojan los archivos de episodios en diferentes proveedores de alojamiento que no están gestionados por Auris.</string>
-    <string name="settings_status_service_hosts">Proveedores de alojamiento más frecuentes de podcasts</string>
-    <string name="settings_status_service_discover_summary">La sección Descubrir de la aplicación y la búsqueda de podcasts.</string>
-    <string name="settings_status_service_discover">Descubrir y buscar</string>
     <string name="settings_status_service_account">Servicio de cuenta</string>
-    <string name="settings_status_service_refresh_summary">Este servicio se usa para buscar episodios nuevos.</string>
-    <string name="settings_status_service_refresh">Servicio de actualización</string>
     <string name="settings_status_service_internet_help">No se ha podido conectar a Internet. Intenta conectarte a una red diferente (por ejemplo, a los datos móviles).</string>
     <string name="settings_status_service_internet_summary">Comprueba el estado de la red.</string>
     <string name="settings_status_run">Ejecutar ahora</string>
@@ -1874,8 +1867,6 @@ Language: es
     <string name="plus_trial_finished">Período de prueba de Pocket Casts Plus finalizado</string>
     <string name="plus_themes_icons">Temas e iconos</string>
     <string name="plus_learn_more_button">Aprender más</string>
-    <string name="settings_status_service_hosts_help">La causa más frecuente es que tengas un bloqueador de anuncios en tu teléfono o en tu red. Tendrás que desbloquear este dominio para descargar podcasts. Ten en cuenta que Auris no aloja ni escoge dónde alojar los podcasts. Esto corresponde al autor del programa y escapa de nuestro control.</string>
-    <string name="settings_status_service_ad_blocker_help_plural">La causa más frecuente es que tengas un bloqueador de anuncios en tu teléfono o en tu red. Tendrás que desbloquear los dominios %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">La causa más frecuente es que tengas un bloqueador de anuncios en tu teléfono o en tu red. Tendrás que desbloquear el dominio %s</string>
     <string name="settings_title_playback">General</string>
     <string name="settings_theme_radioactivity">Radiactivo</string>

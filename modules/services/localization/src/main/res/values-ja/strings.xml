@@ -459,7 +459,6 @@ Language: ja_JP
     <string name="filters_filter_name">プレイリスト名</string>
     <string name="playlists_not_found">プレイリストが見つかりません</string>
     <string name="notification_filters_message_2">プレイリストを作成してエピソードを整理します。</string>
-    <string name="settings_status_service_account_summary_2">エピソードの進捗、フォローするポッドキャスト、プレイリストなどを保存するために使用するサービスです。</string>
     <string name="settings_choose_playlists">プレイリストを選択</string>
     <string name="number_one">1</string>
     <string name="settings_auto_download_playlists">プレイリストを自動ダウンロード</string>
@@ -1695,13 +1694,7 @@ Language: ja_JP
     <string name="error_webview_not_installed">システムに WebView がインストールされていないため、ショーノートを読み込めません。</string>
     <string name="settings_status_service_support_summary">サポートの FAQ にアクセスして当社までお問い合わせください。</string>
     <string name="settings_status_service_support">サポート</string>
-    <string name="settings_status_service_hosts_summary">ポッドキャストの作成者は、Auris が管理していないさまざまなホスティングプロバイダーでエピソードファイルをホストします。</string>
-    <string name="settings_status_service_hosts">一般的なポッドキャストホスト</string>
-    <string name="settings_status_service_discover_summary">ポッドキャスト検索を含む、アプリの検出セクション。</string>
-    <string name="settings_status_service_discover">検出と検索</string>
     <string name="settings_status_service_account">アカウントサービス</string>
-    <string name="settings_status_service_refresh_summary">新しいエピソードを見つけるのに使用するサービス。</string>
-    <string name="settings_status_service_refresh">サービスの再読み込み</string>
     <string name="settings_status_service_internet_help">インターネットに接続できません。 別のネットワーク (モバイルデータなど) に接続してみてください。</string>
     <string name="settings_status_service_internet_summary">ネットワークのステータスを確認してください。</string>
     <string name="settings_status_run">今すぐ実行</string>
@@ -1885,8 +1878,6 @@ Language: ja_JP
     <string name="plus_themes_icons">テーマとアイコン</string>
     <string name="plus_learn_more_button">もっと詳しく知る</string>
     <string name="settings_refresh_artwork_title">少々お待ちください。</string>
-    <string name="settings_status_service_hosts_help">最も一般的な原因は、スマートフォンかネットワークで広告ブロッカーを設定していることです。 ポッドキャストをダウンロードするにはこのドメインのブロックを解除する必要があります。 Auris はポッドキャストをホストすることも、ポッドキャストのホスト先を選択することもありません。これらはショーの作成者が判断するものであり、Auris の管轄外となっています。</string>
-    <string name="settings_status_service_ad_blocker_help_plural">最も一般的な原因は、スマートフォンかネットワークで広告ブロッカーを設定していることです。 ドメイン %s のブロックを解除する必要があります</string>
     <string name="settings_status_service_ad_blocker_help_singular">最も一般的な原因は、スマートフォンかネットワークで広告ブロッカーを設定していることです。 ドメイン %s のブロックを解除する必要があります</string>
     <string name="plus_slash_month">%s / 月</string>
     <string name="settings_notification_vibrate_never">なし</string>

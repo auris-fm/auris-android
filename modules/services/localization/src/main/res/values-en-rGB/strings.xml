@@ -550,16 +550,8 @@ Language: en_GB
     <string name="error_webview_not_installed">Unable to load show notes due to no system WebView installed.</string>
     <string name="settings_status_service_support_summary">Access to the support FAQ and Contact Us.</string>
     <string name="settings_status_service_support">Support</string>
-    <string name="settings_status_service_hosts_help">The most common cause is that you have an ad blocker configured on your phone or network. You’ll need to unblock this domain to download podcasts. Please note Auris doesn’t host or choose where podcasts are hosted, that’s up to the author of the show and is out of our control.</string>
-    <string name="settings_status_service_hosts_summary">Podcast authors host episode files in various hosting providers not managed by Auris.</string>
-    <string name="settings_status_service_hosts">Common Podcast Hosts</string>
-    <string name="settings_status_service_ad_blocker_help_plural">The most common cause is that you have an ad blocker configured on your phone or network. You’ll need to unblock the domains %s</string>
     <string name="settings_status_service_ad_blocker_help_singular">The most common cause is that you have an ad blocker configured on your phone or network. You’ll need to unblock the domain %s</string>
-    <string name="settings_status_service_discover_summary">The Discover section of the app, including podcast search.</string>
-    <string name="settings_status_service_discover">Discover &amp; Search</string>
     <string name="settings_status_service_account">Account Service</string>
-    <string name="settings_status_service_refresh_summary">The service used to find new episodes.</string>
-    <string name="settings_status_service_refresh">Refresh Service</string>
     <string name="settings_status_service_internet_help">Unable to connect to the internet. Try connecting on a different network (e.g. mobile data).</string>
     <string name="settings_status_service_internet_summary">Check the status of your network.</string>
     <string name="settings_status_run">Run now</string>

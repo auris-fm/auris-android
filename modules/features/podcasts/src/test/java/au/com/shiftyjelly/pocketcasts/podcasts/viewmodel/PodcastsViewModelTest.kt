@@ -214,7 +214,6 @@ class PodcastsViewModelTest {
             suggestedFoldersPopupPolicy = mock(),
             userManager = userManager,
             notificationHelper = mock(),
-            blazeAdsManager = mock { on { findPodcastListAd() } doReturn flowOf(null) },
             folderUuid = folderUuid,
         )
         viewModelStore.put(viewModelStore.keys().size.toString(), viewModel)

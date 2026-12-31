@@ -3,9 +3,6 @@ package au.com.shiftyjelly.pocketcasts.analytics
 import android.os.Bundle
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import com.automattic.eventhorizon.BannerAdImpressionEvent
-import com.automattic.eventhorizon.BannerAdReportEvent
-import com.automattic.eventhorizon.BannerAdTappedEvent
 import com.automattic.eventhorizon.DiscoverFeaturedPodcastSubscribedEvent
 import com.automattic.eventhorizon.DiscoverFeaturedPodcastTappedEvent
 import com.automattic.eventhorizon.DiscoverListEpisodePlayEvent
@@ -89,9 +86,6 @@ class FirebaseAnalyticsTracker @Inject constructor(
             PlusPromotionNotNowButtonTappedEvent::class.java,
             PlaybackPlayEvent::class.java,
             PodcastSubscribedEvent::class.java,
-            BannerAdImpressionEvent::class.java,
-            BannerAdTappedEvent::class.java,
-            BannerAdReportEvent::class.java,
         )
 
         // Firebase event names that are different to Tracks

@@ -7,7 +7,4 @@ interface StaticService {
 
     @GET("/discover/images/metadata/{podcastUuid}.json")
     suspend fun getColors(@Path("podcastUuid") podcastUuid: String): ColorsResponse?
-
-    @GET("/discover/blaze/promotions.json")
-    suspend fun getBlazePromotions(): BlazePromotionsResponse
 }

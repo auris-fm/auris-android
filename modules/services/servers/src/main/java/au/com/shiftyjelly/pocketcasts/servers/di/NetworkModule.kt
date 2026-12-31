@@ -2,8 +2,6 @@ package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.content.Context
 import androidx.core.os.ConfigurationCompat
-import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocation
-import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocationMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodePlayingStatus
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodePlayingStatusMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.models.type.MediaKind
@@ -105,7 +103,6 @@ class NetworkModule {
             .add(PodcastsSortType::class.java, PodcastsSortTypeMoshiAdapter())
             .add(AccessToken::class.java, AccessToken.Adapter)
             .add(RefreshToken::class.java, RefreshToken.Adapter)
-            .add(BlazeAdLocation::class.java, BlazeAdLocationMoshiAdapter())
             .add(MediaKind::class.java, MediaKindMoshiAdapter().nullSafe())
             .add(AutoCompleteResult.jsonAdapter)
             .add(CombinedResult.jsonAdapter)

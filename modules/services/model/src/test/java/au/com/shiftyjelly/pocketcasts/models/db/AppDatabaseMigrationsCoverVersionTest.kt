@@ -13,11 +13,13 @@ import org.junit.Test
  */
 class AppDatabaseMigrationsCoverVersionTest {
 
-    private val source: File = listOf(
-        File(System.getProperty("user.dir") ?: ".", "src/main/java/au/com/shiftyjelly/pocketcasts/models/db/AppDatabase.kt"),
-        File(System.getProperty("user.dir") ?: ".", "..").let { File(it, "services/model/src/main/java/au/com/shiftyjelly/pocketcasts/models/db/AppDatabase.kt") },
-        File(System.getProperty("user.dir") ?: ".", "../../../modules/services/model/src/main/java/au/com/shiftyjelly/pocketcasts/models/db/AppDatabase.kt"),
-    ).firstOrNull { it.isFile } ?: error("AppDatabase.kt not found from ${System.getProperty("user.dir")}")
+    // Gradle runs the test with the module directory as cwd; walk up until the repo root.
+    private val repoRoot: File = generateSequence(File(System.getProperty("user.dir") ?: ".").canonicalFile) { it.parentFile }
+        .firstOrNull { File(it, "settings.gradle.kts").exists() }
+        ?: error("cannot locate the repo root from ${System.getProperty("user.dir")}")
+
+    private val source: File = File(repoRoot, "modules/services/model/src/main/java/au/com/shiftyjelly/pocketcasts/models/db/AppDatabase.kt")
+        .also { assertTrue("AppDatabase.kt not found at ${it.path}", it.isFile) }
 
     @Test
     fun `every schema step to the current version is registered`() {
@@ -48,17 +50,5 @@ class AppDatabaseMigrationsCoverVersionTest {
                     missing.joinToString { "$it->${it + 1}" },
             )
         }
-    }
-
-    @Test
-    fun `the blaze ads table drop is registered`() {
-        val text = source.readText()
-        val start = text.indexOf("fun addMigrations(")
-        val end = text.indexOf("private fun addMigration(", start)
-        val block = text.substring(start, end)
-        assertTrue(
-            "MIGRATION_141_142 (drops blaze_ads) must be in addMigrations",
-            "MIGRATION_141_142" in block,
-        )
     }
 }

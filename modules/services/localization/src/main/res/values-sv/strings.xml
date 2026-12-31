@@ -2731,4 +2731,17 @@ Language: sv_SE
     <string name="voice_control_status_model_download_failed">Blockerad: modellnedladdning misslyckades</string>
     <string name="voice_control_status_models_not_downloaded">Blockerad: modeller inte nedladdade</string>
     <string name="voice_control_status_model_download_in_progress">Blockerad: modellnedladdning pågår</string>
+    <string name="voice_control_model_status_label">Status</string>
+    <string name="voice_control_model_ready">Redo</string>
+    <string name="voice_control_model_unavailable">Otillgänglig</string>
+    <string name="voice_control_title">Röststyrning</string>
+    <string name="voice_control_enable_primary">Aktivera röststyrning</string>
+    <string name="voice_control_enable_secondary">Lyssna efter röstkommandon under uppspelning</string>
+    <string name="voice_control_wake_word_model_label">Väckordsmodell</string>
+    <string name="voice_control_recognition_model_label">Taligenkänningsmodell</string>
+    <string name="voice_control_model_downloading">Laddar ned: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Nedladdningen misslyckades</string>
+    <string name="voice_control_model_not_for_language">Inte tillgänglig för det här språket</string>
+    <string name="voice_control_backend_ready">%1$s redo</string>
+    <string name="voice_control_backend_model_missing">Modellen %1$s saknas</string>
 </resources>

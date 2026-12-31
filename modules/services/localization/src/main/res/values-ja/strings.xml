@@ -2689,4 +2689,17 @@ Language: ja_JP
     <string name="voice_control_status_model_download_failed">ブロック中: モデルのダウンロードに失敗しました</string>
     <string name="voice_control_status_models_not_downloaded">ブロック中: モデルが未ダウンロードです</string>
     <string name="voice_control_status_model_download_in_progress">ブロック中: モデルをダウンロード中です</string>
+    <string name="voice_control_model_status_label">状態</string>
+    <string name="voice_control_model_ready">準備完了</string>
+    <string name="voice_control_model_unavailable">利用不可</string>
+    <string name="voice_control_title">音声コントロール</string>
+    <string name="voice_control_enable_primary">音声コントロールを有効にする</string>
+    <string name="voice_control_enable_secondary">再生中に音声コマンドを聞き取ります</string>
+    <string name="voice_control_wake_word_model_label">ウェイクワードモデル</string>
+    <string name="voice_control_recognition_model_label">音声認識モデル</string>
+    <string name="voice_control_model_downloading">ダウンロード中: %1$d%%</string>
+    <string name="voice_control_model_download_failed">ダウンロードに失敗しました</string>
+    <string name="voice_control_model_not_for_language">この言語では利用できません</string>
+    <string name="voice_control_backend_ready">%1$s 準備完了</string>
+    <string name="voice_control_backend_model_missing">%1$s モデルが見つかりません</string>
 </resources>

@@ -72,7 +72,6 @@ class OnboardingStringsCoverageTest {
         .listFiles { f -> f.isDirectory && f.name.startsWith("values-") && !f.name.contains("large") }
         .orEmpty()
         .filter { File(it, "strings.xml").isFile }
-        .sorted()
         // English variants fall back to `values/` — nothing to translate.
         .filter { it -> !it.name.startsWith("values-en") }
 

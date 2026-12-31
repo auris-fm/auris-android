@@ -1862,7 +1862,7 @@
     <string name="voice_control_model_not_for_language">Not available for this language</string>
     <string name="voice_control_backend_ready">%1$s ready</string>
     <string name="voice_control_backend_model_missing">%1$s model missing</string>
-    <!-- Voice-control UI strings (task #core:#242 l10n). -->
+    <!-- Voice-control UI strings. -->
     <string name="voice_control_handsfree_secondary">Hands-free playback commands</string>
     <string name="voice_control_notification_channel_description">Voice control listening notification</string>
     <string name="voice_control_notification_downloading">Downloading voice control models…</string>

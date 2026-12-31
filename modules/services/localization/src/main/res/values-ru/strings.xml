@@ -2773,4 +2773,17 @@ Language: ru
     <string name="voice_control_status_model_download_failed">Заблокировано: не удалось загрузить модель</string>
     <string name="voice_control_status_models_not_downloaded">Заблокировано: модели не загружены</string>
     <string name="voice_control_status_model_download_in_progress">Заблокировано: загрузка модели</string>
+    <string name="voice_control_model_status_label">Состояние</string>
+    <string name="voice_control_model_ready">Готово</string>
+    <string name="voice_control_model_unavailable">Недоступно</string>
+    <string name="voice_control_title">Голосовое управление</string>
+    <string name="voice_control_enable_primary">Включить голосовое управление</string>
+    <string name="voice_control_enable_secondary">Слушать голосовые команды во время воспроизведения</string>
+    <string name="voice_control_wake_word_model_label">Модель ключевого слова</string>
+    <string name="voice_control_recognition_model_label">Модель распознавания речи</string>
+    <string name="voice_control_model_downloading">Загрузка: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Не удалось загрузить</string>
+    <string name="voice_control_model_not_for_language">Недоступно для этого языка</string>
+    <string name="voice_control_backend_ready">%1$s готов</string>
+    <string name="voice_control_backend_model_missing">Отсутствует модель %1$s</string>
 </resources>

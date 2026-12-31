@@ -2731,4 +2731,17 @@ Language: ca
     <string name="voice_control_status_model_download_failed">Bloquejat: no s’ha pogut baixar el model</string>
     <string name="voice_control_status_models_not_downloaded">Bloquejat: models no baixats</string>
     <string name="voice_control_status_model_download_in_progress">Bloquejat: baixada del model en curs</string>
+    <string name="voice_control_model_status_label">Estat</string>
+    <string name="voice_control_model_ready">A punt</string>
+    <string name="voice_control_model_unavailable">No disponible</string>
+    <string name="voice_control_title">Control per veu</string>
+    <string name="voice_control_enable_primary">Activa el control per veu</string>
+    <string name="voice_control_enable_secondary">Escolta ordres de veu durant la reproducció</string>
+    <string name="voice_control_wake_word_model_label">Model de paraula d'activació</string>
+    <string name="voice_control_recognition_model_label">Model de reconeixement de la veu</string>
+    <string name="voice_control_model_downloading">Baixant: %1$d%%</string>
+    <string name="voice_control_model_download_failed">La baixada ha fallat</string>
+    <string name="voice_control_model_not_for_language">No disponible per a aquesta llengua</string>
+    <string name="voice_control_backend_ready">%1$s a punt</string>
+    <string name="voice_control_backend_model_missing">Falta el model %1$s</string>
 </resources>

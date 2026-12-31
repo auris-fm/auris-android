@@ -7,8 +7,8 @@ import org.junit.Test
 
 /**
  * The voice-control UI strings must never fall back to English on a phone set to one of the
- * app's translated languages (task core#242): the Settings row, the listening notification and
- * the status lines are ordinary UI text, not developer diagnostics.
+ * app's translated languages: the Settings row, the listening notification and the status
+ * lines are ordinary UI text, not developer diagnostics.
  *
  * Guards two things:
  * - every `voice_control_*` key in the base `values/strings.xml` ships in every translated
@@ -30,42 +30,12 @@ class VoiceControlStringsCoverageTest {
 
     private val baseStrings: String by lazy { File(resRoot, "values/strings.xml").readText() }
 
-    // The 13 `voice_control_*` keys that already existed in the base strings before this change
-    // (task core#242) never had translations. This change adds the translations for the 22 new
-    // keys only, so the coverage rule is scoped to them; the pre-existing keys keep their old
-    // English fallback until a follow-up translates them.
-    private val newlyLocalized = setOf(
-        "voice_control_handsfree_secondary",
-        "voice_control_notification_channel_description",
-        "voice_control_notification_downloading",
-        "voice_control_notification_listening_wake_word",
-        "voice_control_notification_listening",
-        "voice_control_notification_stop",
-        "voice_control_status_blocked_mic_permission",
-        "voice_control_status_disabled_in_settings",
-        "voice_control_status_blocked_setup",
-        "voice_control_status_blocked_phone_call",
-        "voice_control_status_blocked_casting",
-        "voice_control_status_blocked_battery_saver",
-        "voice_control_status_blocked_other_app_audio",
-        "voice_control_status_inactive_no_context",
-        "voice_control_status_no_microphone",
-        "voice_control_status_exposed_microphone",
-        "voice_control_status_active_grace",
-        "voice_control_status_active_wake_word",
-        "voice_control_status_off",
-        "voice_control_status_model_download_failed",
-        "voice_control_status_models_not_downloaded",
-        "voice_control_status_model_download_in_progress",
-    )
-
     private fun keysMatching(text: String, prefix: String): List<String> = Regex("name=\"($prefix[^\"]+)\"").findAll(text).map { it.groupValues[1] }.toList()
 
     @Test
     fun `every translated locale carries every voice control key`() {
         assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
-        val keys = keysMatching(baseStrings, "voice_control_").filter { it in newlyLocalized }
-        assertEquals("the newly localized key list is stale", newlyLocalized.size, keys.size)
+        val keys = keysMatching(baseStrings, "voice_control_")
         assertTrue("no voice_control_ keys found in base strings", keys.isNotEmpty())
         val failures = mutableListOf<String>()
         for (dir in localeDirs) {

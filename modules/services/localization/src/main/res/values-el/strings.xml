@@ -2703,4 +2703,17 @@ Language: el_GR
     <string name="voice_control_status_model_download_failed">Αποκλείστηκε: η λήψη μοντέλου απέτυχε</string>
     <string name="voice_control_status_models_not_downloaded">Αποκλείστηκε: τα μοντέλα δεν έχουν ληφθεί</string>
     <string name="voice_control_status_model_download_in_progress">Αποκλείστηκε: λήψη μοντέλου σε εξέλιξη</string>
+    <string name="voice_control_model_status_label">Κατάσταση</string>
+    <string name="voice_control_model_ready">Έτοιμο</string>
+    <string name="voice_control_model_unavailable">Μη διαθέσιμο</string>
+    <string name="voice_control_title">Φωνητικός έλεγχος</string>
+    <string name="voice_control_enable_primary">Ενεργοποίηση φωνητικού ελέγχου</string>
+    <string name="voice_control_enable_secondary">Ακρόαση φωνητικών εντολών κατά την αναπαραγωγή</string>
+    <string name="voice_control_wake_word_model_label">Μοντέλο λέξης αφύπνισης</string>
+    <string name="voice_control_recognition_model_label">Μοντέλο αναγνώρισης ομιλίας</string>
+    <string name="voice_control_model_downloading">Λήψη: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Αποτυχία λήψης</string>
+    <string name="voice_control_model_not_for_language">Μη διαθέσιμο για αυτή τη γλώσσα</string>
+    <string name="voice_control_backend_ready">%1$s έτοιμο</string>
+    <string name="voice_control_backend_model_missing">Λείπει το μοντέλο %1$s</string>
 </resources>

@@ -1440,4 +1440,17 @@ Language: nb_NO
     <string name="voice_control_status_model_download_failed">Blokkert: modellnedlasting mislyktes</string>
     <string name="voice_control_status_models_not_downloaded">Blokkert: modeller ikke lastet ned</string>
     <string name="voice_control_status_model_download_in_progress">Blokkert: modellnedlasting pågår</string>
+    <string name="voice_control_model_status_label">Status</string>
+    <string name="voice_control_model_ready">Klar</string>
+    <string name="voice_control_model_unavailable">Utilgjengelig</string>
+    <string name="voice_control_title">Talestyring</string>
+    <string name="voice_control_enable_primary">Aktiver talestyring</string>
+    <string name="voice_control_enable_secondary">Lytt etter talekommandoer under avspilling</string>
+    <string name="voice_control_wake_word_model_label">Vekkeordmodell</string>
+    <string name="voice_control_recognition_model_label">Talegjenkjenningsmodell</string>
+    <string name="voice_control_model_downloading">Laster ned: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Nedlasting mislyktes</string>
+    <string name="voice_control_model_not_for_language">Ikke tilgjengelig for dette språket</string>
+    <string name="voice_control_backend_ready">%1$s klar</string>
+    <string name="voice_control_backend_model_missing">Modellen %1$s mangler</string>
 </resources>

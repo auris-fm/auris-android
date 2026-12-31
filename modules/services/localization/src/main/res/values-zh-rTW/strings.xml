@@ -2687,4 +2687,17 @@ Language: zh_TW
     <string name="voice_control_status_model_download_failed">已封鎖：模型下載失敗</string>
     <string name="voice_control_status_models_not_downloaded">已封鎖：模型尚未下載</string>
     <string name="voice_control_status_model_download_in_progress">已封鎖：正在下載模型</string>
+    <string name="voice_control_model_status_label">狀態</string>
+    <string name="voice_control_model_ready">就緒</string>
+    <string name="voice_control_model_unavailable">無法使用</string>
+    <string name="voice_control_title">語音控制</string>
+    <string name="voice_control_enable_primary">啟用語音控制</string>
+    <string name="voice_control_enable_secondary">在播放期間聆聽語音指令</string>
+    <string name="voice_control_wake_word_model_label">喚醒詞模型</string>
+    <string name="voice_control_recognition_model_label">語音辨識模型</string>
+    <string name="voice_control_model_downloading">正在下載：%1$d%%</string>
+    <string name="voice_control_model_download_failed">下載失敗</string>
+    <string name="voice_control_model_not_for_language">此語言無法使用</string>
+    <string name="voice_control_backend_ready">%1$s 已就緒</string>
+    <string name="voice_control_backend_model_missing">缺少 %1$s 模型</string>
 </resources>

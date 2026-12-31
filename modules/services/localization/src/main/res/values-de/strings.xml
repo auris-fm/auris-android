@@ -2731,4 +2731,17 @@ Language: de
     <string name="voice_control_status_model_download_failed">Blockiert: Modell-Download fehlgeschlagen</string>
     <string name="voice_control_status_models_not_downloaded">Blockiert: Modelle nicht heruntergeladen</string>
     <string name="voice_control_status_model_download_in_progress">Blockiert: Modell-Download läuft</string>
+    <string name="voice_control_model_status_label">Status</string>
+    <string name="voice_control_model_ready">Bereit</string>
+    <string name="voice_control_model_unavailable">Nicht verfügbar</string>
+    <string name="voice_control_title">Sprachsteuerung</string>
+    <string name="voice_control_enable_primary">Sprachsteuerung aktivieren</string>
+    <string name="voice_control_enable_secondary">Während der Wiedergabe auf Sprachbefehle achten</string>
+    <string name="voice_control_wake_word_model_label">Aktivierungswort-Modell</string>
+    <string name="voice_control_recognition_model_label">Spracherkennungsmodell</string>
+    <string name="voice_control_model_downloading">Wird geladen: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Download fehlgeschlagen</string>
+    <string name="voice_control_model_not_for_language">Für diese Sprache nicht verfügbar</string>
+    <string name="voice_control_backend_ready">%1$s bereit</string>
+    <string name="voice_control_backend_model_missing">%1$s-Modell fehlt</string>
 </resources>

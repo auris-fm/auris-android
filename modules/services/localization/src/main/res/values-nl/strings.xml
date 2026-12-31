@@ -2730,4 +2730,17 @@ Language: nl
     <string name="voice_control_status_model_download_failed">Geblokkeerd: modeldownload mislukt</string>
     <string name="voice_control_status_models_not_downloaded">Geblokkeerd: modellen niet gedownload</string>
     <string name="voice_control_status_model_download_in_progress">Geblokkeerd: modeldownload bezig</string>
+    <string name="voice_control_model_status_label">Status</string>
+    <string name="voice_control_model_ready">Gereed</string>
+    <string name="voice_control_model_unavailable">Niet beschikbaar</string>
+    <string name="voice_control_title">Spraakbediening</string>
+    <string name="voice_control_enable_primary">Spraakbediening inschakelen</string>
+    <string name="voice_control_enable_secondary">Luister tijdens afspelen naar spraakopdrachten</string>
+    <string name="voice_control_wake_word_model_label">Wake-word-model</string>
+    <string name="voice_control_recognition_model_label">Spraakherkenning-model</string>
+    <string name="voice_control_model_downloading">Downloaden: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Download mislukt</string>
+    <string name="voice_control_model_not_for_language">Niet beschikbaar voor deze taal</string>
+    <string name="voice_control_backend_ready">%1$s gereed</string>
+    <string name="voice_control_backend_model_missing">Model %1$s ontbreekt</string>
 </resources>

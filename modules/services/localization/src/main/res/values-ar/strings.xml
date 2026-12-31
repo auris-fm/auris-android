@@ -2867,4 +2867,17 @@ Language: ar
     <string name="voice_control_status_model_download_failed">محظور: فشل تنزيل النموذج</string>
     <string name="voice_control_status_models_not_downloaded">محظور: النماذج غير منزّلة</string>
     <string name="voice_control_status_model_download_in_progress">محظور: تنزيل النموذج قيد التنفيذ</string>
+    <string name="voice_control_model_status_label">الحالة</string>
+    <string name="voice_control_model_ready">جاهز</string>
+    <string name="voice_control_model_unavailable">غير متاح</string>
+    <string name="voice_control_title">التحكم الصوتي</string>
+    <string name="voice_control_enable_primary">تفعيل التحكم الصوتي</string>
+    <string name="voice_control_enable_secondary">الاستماع للأوامر الصوتية أثناء التشغيل</string>
+    <string name="voice_control_wake_word_model_label">نموذج كلمة التنبيه</string>
+    <string name="voice_control_recognition_model_label">نموذج التعرف على الكلام</string>
+    <string name="voice_control_model_downloading">جارٍ التنزيل: %1$d%%</string>
+    <string name="voice_control_model_download_failed">فشل التنزيل</string>
+    <string name="voice_control_model_not_for_language">غير متاح لهذه اللغة</string>
+    <string name="voice_control_backend_ready">%1$s جاهز</string>
+    <string name="voice_control_backend_model_missing">نموذج %1$s مفقود</string>
 </resources>

@@ -2730,4 +2730,17 @@ Language: it
     <string name="voice_control_status_model_download_failed">Bloccato: download del modello non riuscito</string>
     <string name="voice_control_status_models_not_downloaded">Bloccato: modelli non scaricati</string>
     <string name="voice_control_status_model_download_in_progress">Bloccato: download del modello in corso</string>
+    <string name="voice_control_model_status_label">Stato</string>
+    <string name="voice_control_model_ready">Pronto</string>
+    <string name="voice_control_model_unavailable">Non disponibile</string>
+    <string name="voice_control_title">Controllo vocale</string>
+    <string name="voice_control_enable_primary">Attiva controllo vocale</string>
+    <string name="voice_control_enable_secondary">Ascolta i comandi vocali durante la riproduzione</string>
+    <string name="voice_control_wake_word_model_label">Modello parola di attivazione</string>
+    <string name="voice_control_recognition_model_label">Modello di riconoscimento vocale</string>
+    <string name="voice_control_model_downloading">Download: %1$d%%</string>
+    <string name="voice_control_model_download_failed">Download non riuscito</string>
+    <string name="voice_control_model_not_for_language">Non disponibile per questa lingua</string>
+    <string name="voice_control_backend_ready">%1$s pronto</string>
+    <string name="voice_control_backend_model_missing">Modello %1$s mancante</string>
 </resources>

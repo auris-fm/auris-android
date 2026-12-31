@@ -1597,7 +1597,9 @@ class VoiceAsrEngine @Inject constructor(
                     speakerCheck?.let { check -> check.analytics.checkDropped() }
                 }
                 if (!outcome.proceeds) {
-                    Timber.i("[VoicePipeline] speaker check: different speaker, dropped before routing (score=%s)", outcome.score)
+                    // The privacy policy promises no similarity score is ever logged:
+                    // the drop line names the decision, never the score.
+                    Timber.i("[VoicePipeline] speaker check: different speaker, dropped before routing")
                     onSpeakerDrop()
                     return
                 }

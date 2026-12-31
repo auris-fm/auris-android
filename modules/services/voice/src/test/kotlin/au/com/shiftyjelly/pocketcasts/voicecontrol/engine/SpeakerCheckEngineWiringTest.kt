@@ -341,6 +341,49 @@ class SpeakerCheckEngineWiringTest {
     }
 
     @Test
+    fun `the speaker check drop log line never carries the similarity score`() = runTest {
+        // The privacy policy says no similarity score is ever logged, so the engine's
+        // different-speaker drop line must name the decision without the score.
+        val logs = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                logs += message
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val rig = Rig(embedForFollowUp = floatArrayOf(-1f)) // cosine(opener 1f, -1f) = -1: Different
+            rig.start(
+                kotlinx.coroutines.CoroutineScope(
+                    kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
+                ),
+            )
+            val routed = mutableListOf<Boolean>()
+            val (_, job) = startEngine(
+                this,
+                wakeThenFollowUpEvents(),
+                rig.controller,
+                graceSignal(),
+                routed,
+                wakeFirstSegment = true,
+                openerRecognized = rig.openerRecognized,
+                rig = rig,
+                followUpGate = { rig.answerGate.await() },
+            )
+            advanceUntilIdle()
+            awaitSettled(rig)
+            job.cancel()
+            val dropLine = logs.single { it.contains("different speaker, dropped before routing") }
+            assertFalse(
+                "the drop line must not carry the similarity score, got: $dropLine",
+                dropLine.contains("score"),
+            )
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
+
+    @Test
     fun `a same speaker follow up routes and closes with the timer reset`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f)) // cosine 1: Same
         // The consumer runs on THIS test's scheduler: checkStarted → embed → answer

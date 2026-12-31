@@ -24,6 +24,9 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -43,6 +46,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 /**
  * The engine feeds the same-speaker check its events in PRODUCTION order (the wake's
@@ -341,21 +345,22 @@ class SpeakerCheckEngineWiringTest {
     }
 
     @Test
-    fun `the speaker check drop log line never carries the similarity score`() = runTest {
-        // The privacy policy says no similarity score is ever logged, so the engine's
-        // different-speaker drop line must name the decision without the score.
-        val logs = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val tree = object : timber.log.Timber.Tree() {
+    fun `no speaker check log line carries the similarity score`() = runTest {
+        // The privacy policy says no similarity score is ever logged, so NO
+        // speaker-check line may carry one: the drop line today, any other
+        // check line added later too.
+        val logs = Collections.synchronizedList(mutableListOf<String>())
+        val tree = object : Timber.Tree() {
             override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
                 logs += message
             }
         }
-        timber.log.Timber.plant(tree)
+        Timber.plant(tree)
         try {
             val rig = Rig(embedForFollowUp = floatArrayOf(-1f)) // cosine(opener 1f, -1f) = -1: Different
             rig.start(
-                kotlinx.coroutines.CoroutineScope(
-                    kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
+                CoroutineScope(
+                    Job() + coroutineContext[ContinuationInterceptor]!!,
                 ),
             )
             val routed = mutableListOf<Boolean>()
@@ -373,13 +378,18 @@ class SpeakerCheckEngineWiringTest {
             advanceUntilIdle()
             awaitSettled(rig)
             job.cancel()
-            val dropLine = logs.single { it.contains("different speaker, dropped before routing") }
-            assertFalse(
-                "the drop line must not carry the similarity score, got: $dropLine",
-                dropLine.contains("score"),
+            val checkLines = logs.filter { it.contains("[SpeakerCheck]") || it.contains("speaker check") }
+            assertTrue(
+                "expected the drop line among the captured check lines, got: $checkLines",
+                checkLines.any { it.contains("dropped before routing") },
+            )
+            val scored = checkLines.filter { it.contains("score") }
+            assertTrue(
+                "no speaker-check log line may carry the similarity score, got: $scored",
+                scored.isEmpty(),
             )
         } finally {
-            timber.log.Timber.uproot(tree)
+            Timber.uproot(tree)
         }
     }
 

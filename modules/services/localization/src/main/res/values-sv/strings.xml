@@ -852,7 +852,7 @@ Language: sv_SE
     <string name="podcasts_no_subscriptions">Inga podcasts hittades</string>
     <string name="unsubscribe">Sluta följa</string>
     <string name="subscribe">Följ</string>
-    <string name="up_next_shuffle_plus_prompt">Spela upp dina avsnitt slumpvis och mer därtill med Pocket Cast Plus</string>
+    <string name="up_next_shuffle_plus_prompt">Spela upp dina avsnitt slumpvis och mer därtill med Pocket Casts Plus</string>
     <string name="save_space_by_managing_downloaded_episodes">Spara %1$s – genom att hantera nedladdade avsnitt.</string>
     <string name="pencil_clean_up_icon_content_description">Pennikon för rensning</string>
     <string name="manage_downloads">Hantera nedladdningar</string>

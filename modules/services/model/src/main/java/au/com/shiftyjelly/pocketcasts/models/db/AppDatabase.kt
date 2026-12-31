@@ -19,7 +19,6 @@ import au.com.shiftyjelly.pocketcasts.models.converter.AlternateEnclosureSources
 import au.com.shiftyjelly.pocketcasts.models.converter.AutoArchiveAfterPlayingTypeConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.AutoArchiveInactiveTypeConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.AutoArchiveLimitTypeConverter
-import au.com.shiftyjelly.pocketcasts.models.converter.BlazeAdLocationConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.BundlePaidTypeConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.ChapterIndicesConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.ChapterOriginTypeConverter
@@ -39,7 +38,6 @@ import au.com.shiftyjelly.pocketcasts.models.converter.SyncStatusConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.TrimModeTypeConverter
 import au.com.shiftyjelly.pocketcasts.models.converter.UserEpisodeServerStatusConverter
 import au.com.shiftyjelly.pocketcasts.models.db.dao.AlternateEnclosureDao
-import au.com.shiftyjelly.pocketcasts.models.db.dao.BlazeAdDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.BookmarkDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.ChapterDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.EndOfYearDao
@@ -60,7 +58,6 @@ import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextHistoryDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserCategoryVisitsDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserEpisodeDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserNotificationsDao
-import au.com.shiftyjelly.pocketcasts.models.entity.BlazeAd
 import au.com.shiftyjelly.pocketcasts.models.entity.Bookmark
 import au.com.shiftyjelly.pocketcasts.models.entity.ChapterIndices
 import au.com.shiftyjelly.pocketcasts.models.entity.CuratedPodcast
@@ -112,13 +109,12 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
         UserNotifications::class,
         UserCategoryVisits::class,
         ManualPlaylistEpisode::class,
-        BlazeAd::class,
         PlaybackStatsEvent::class,
         EpisodeChat::class,
         EpisodeChatMessage::class,
         EpisodeAlternateEnclosure::class,
     ],
-    version = 141,
+    version = 142,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 81, to = 82, spec = AppDatabase.Companion.DeleteSilenceRemovedMigration::class),
@@ -148,7 +144,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
     ChapterOriginTypeConverter::class,
     PlaylistEpisodeSortTypeConverter::class,
     InstantConverter::class,
-    BlazeAdLocationConverter::class,
     AlternateEnclosureSourcesConverter::class,
     MediaKindConverter::class,
 )
@@ -171,7 +166,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun upNextHistoryDao(): UpNextHistoryDao
     abstract fun userNotificationsDao(): UserNotificationsDao
     abstract fun userCategoryVisitsDao(): UserCategoryVisitsDao
-    abstract fun blazeAdDao(): BlazeAdDao
     abstract fun playbackStatsDao(): PlaybackStatsDao
     abstract fun episodeChatDao(): EpisodeChatDao
     abstract fun alternateEnclosureDao(): AlternateEnclosureDao
@@ -1542,6 +1536,14 @@ abstract class AppDatabase : RoomDatabase() {
             database.execSQL("DROP TABLE IF EXISTS `bump_stats`")
         }
 
+        val MIGRATION_141_142 = addMigration(141, 142) { database ->
+            database.execSQL(
+                """
+                    DROP TABLE IF EXISTS blaze_ads
+                """.trimIndent(),
+            )
+        }
+
         fun addMigrations(databaseBuilder: Builder<AppDatabase>, context: Context) {
             databaseBuilder.addMigrations(
                 addMigration(1, 2) { },
@@ -1972,6 +1974,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_138_139,
                 MIGRATION_139_140,
                 MIGRATION_140_141,
+                MIGRATION_141_142,
             )
         }
 

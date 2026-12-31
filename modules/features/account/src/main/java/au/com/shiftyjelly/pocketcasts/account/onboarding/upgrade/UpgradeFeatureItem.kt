@@ -22,13 +22,6 @@ interface UpgradeFeatureItem {
 enum class PlusUpgradeFeatureItem(
     override val image: Int,
 ) : UpgradeFeatureItem {
-    BannerAds(
-        image = IR.drawable.ic_remove_ads,
-    ) {
-        override val isYearlyFeature get() = FeatureFlag.isEnabled(Feature.BANNER_ADS_PLAYER) || FeatureFlag.isEnabled(Feature.BANNER_ADS_PODCASTS)
-        override val isMonthlyFeature get() = FeatureFlag.isEnabled(Feature.BANNER_ADS_PLAYER) || FeatureFlag.isEnabled(Feature.BANNER_ADS_PODCASTS)
-        override fun title() = LR.string.onboarding_plus_feature_no_banner_ads
-    },
     Transcripts(
         image = IR.drawable.ic_transcript_24,
     ) {

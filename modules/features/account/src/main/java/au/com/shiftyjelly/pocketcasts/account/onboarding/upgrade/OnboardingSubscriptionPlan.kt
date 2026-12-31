@@ -212,10 +212,7 @@ data class OnboardingSubscriptionPlan private constructor(
     val featureItems: List<UpgradeFeatureItem>
         get() {
             val items = when (key.tier) {
-                SubscriptionTier.Plus -> PlusUpgradeFeatureItem.entries.filter {
-                    it != PlusUpgradeFeatureItem.BannerAds
-                }
-
+                SubscriptionTier.Plus -> PlusUpgradeFeatureItem.entries
                 SubscriptionTier.Patron -> PatronUpgradeFeatureItem.entries
             }
             return items.filter { item ->

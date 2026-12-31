@@ -33,6 +33,7 @@ class AppDatabaseTest {
         private const val MIGRATION_DB_138_139 = "migration-test-138-139"
         private const val MIGRATION_DB_139_140 = "migration-test-139-140"
         private const val MIGRATION_DB_140_141 = "migration-test-140-141"
+        private const val MIGRATION_DB_141_142 = "migration-test-141-142"
     }
 
     @Rule @JvmField
@@ -322,6 +323,25 @@ class AppDatabaseTest {
         )
     }
 
+    @Test
+    fun migrate141To142DropsTheBlazeAdsTable() {
+        // The ads client is gone; the table that held its promotions goes with it.
+        migrationTestHelper.createDatabase(MIGRATION_DB_141_142, 141).use {
+            it.execSQL(
+                "INSERT INTO blaze_ads (id, text, image_url, url_title, url, location) " +
+                    "VALUES ('ad-1', 'Try Pocket Casts Plus', 'https://example.com/ad.png', 'Learn more', 'https://example.com', 'podcast_list')",
+            )
+        }
+
+        val db = migrationTestHelper.runMigrationsAndValidate(MIGRATION_DB_141_142, 142, true, AppDatabase.MIGRATION_141_142)
+
+        assertEquals(
+            "The blaze ads table should be gone",
+            false,
+            tableColumns(db, "blaze_ads").isNotEmpty(),
+        )
+    }
+
     private fun tableColumns(db: SupportSQLiteDatabase?, tableName: String): List<String> {
         val columns = mutableListOf<String>()
         db?.query("PRAGMA table_info($tableName)")?.use { cursor ->
@@ -442,6 +462,7 @@ class AppDatabaseTest {
                 AppDatabase.MIGRATION_138_139,
                 AppDatabase.MIGRATION_139_140,
                 AppDatabase.MIGRATION_140_141,
+                AppDatabase.MIGRATION_141_142,
             )
             .build()
         // close the database and release any stream resources when the test finishes

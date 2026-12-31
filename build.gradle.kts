@@ -94,18 +94,21 @@ val spotlessPreCommitFiles = providers.gradleProperty("spotlessPreCommitFiles").
             .map { rootProject.file(it) }
             .filter { it.isFile }
     }
+// The Kotlin source roots spotless owns. automotive/, tv/ and wear/ are not part of this
+// build (phone only), so they are left out here and in the whole-tree target below.
+val spotlessKotlinSourceRoots = listOf("app/src/", "modules/")
 val spotlessPreCommitKotlinFiles = spotlessPreCommitFiles?.filter { file ->
     val path = file.relativeTo(rootDir).invariantSeparatorsPath
     path.endsWith(".kt") &&
         "/uniffi/" !in path &&
         "/.cxx/" !in path &&
-        (
-            path.startsWith("app/src/") ||
-                path.startsWith("automotive/src/") ||
-                path.startsWith("tv/src/") ||
-                path.startsWith("wear/src/") ||
-                (path.startsWith("modules/") && "/src/" in path)
-            )
+        spotlessKotlinSourceRoots.any { root ->
+            if (root.startsWith("modules/")) {
+                path.startsWith(root) && "/src/" in path
+            } else {
+                path.startsWith(root)
+            }
+        }
 }
 val spotlessPreCommitKotlinGradleFiles = spotlessPreCommitFiles?.filter { file ->
     val path = file.relativeTo(rootDir).invariantSeparatorsPath
@@ -133,8 +136,9 @@ spotless {
             target(
                 fileTree(rootDir) {
                     include(
-                        "app/src/**/*.kt",
-                        "modules/**/src/**/*.kt",
+                        spotlessKotlinSourceRoots.map { root ->
+                            if (root == "modules/") "modules/**/src/**/*.kt" else "$root**/*.kt"
+                        },
                     )
                     exclude(
                         "**/build/**",

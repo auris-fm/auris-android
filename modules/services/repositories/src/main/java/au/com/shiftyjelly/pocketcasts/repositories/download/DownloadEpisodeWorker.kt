@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.repositories.download
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.content.Context
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC

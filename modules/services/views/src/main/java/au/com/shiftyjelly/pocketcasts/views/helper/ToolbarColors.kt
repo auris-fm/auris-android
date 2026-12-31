@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.Color
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.ui.theme.ThemeColor
 import kotlinx.parcelize.Parcelize
-import au.com.shiftyjelly.pocketcasts.models.entity.Podcast as PodcastData
 
 @Parcelize
 data class ToolbarColors(

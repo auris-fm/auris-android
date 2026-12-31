@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.repositories.download
 
 import kotlin.random.Random
 import okio.Buffer
-import okio.ByteString
 import okio.Source
 import okio.blackholeSink
 import okio.buffer

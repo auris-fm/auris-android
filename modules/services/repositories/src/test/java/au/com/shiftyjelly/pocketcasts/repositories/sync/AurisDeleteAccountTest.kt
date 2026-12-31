@@ -3,7 +3,6 @@ package au.com.shiftyjelly.pocketcasts.repositories.sync
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.UserChangeResponse
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody

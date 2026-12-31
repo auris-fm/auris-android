@@ -3,7 +3,6 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.dialog
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.withLogicalRequest
 import javax.inject.Inject
 import javax.inject.Singleton
 

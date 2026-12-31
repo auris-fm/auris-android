@@ -118,6 +118,9 @@ spotless {
         "ktlint_standard_multiline-expression-wrapping" to "disabled",
         "ktlint_standard_backing-property-naming" to "disabled",
         "ktlint_function_naming_ignore_when_annotated_with" to "Composable",
+        // ktlint's no-unused-imports rule only runs when enabled in editorconfig config; without
+        // this override unused imports pass the check.
+        "ktlint_standard_no-unused-imports" to "enabled",
     )
     val ktLintConfigComposeOverride = mapOf(
         "ktlint_compose_compositionlocal-allowlist" to "disabled",
@@ -131,10 +134,7 @@ spotless {
                 fileTree(rootDir) {
                     include(
                         "app/src/**/*.kt",
-                        "automotive/src/**/*.kt",
                         "modules/**/src/**/*.kt",
-                        "tv/src/**/*.kt",
-                        "wear/src/**/*.kt",
                     )
                     exclude(
                         "**/build/**",

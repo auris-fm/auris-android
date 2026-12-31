@@ -2,12 +2,8 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.EnergyVoiceAudioSegmenter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
-import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.RejectionReason
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
-import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

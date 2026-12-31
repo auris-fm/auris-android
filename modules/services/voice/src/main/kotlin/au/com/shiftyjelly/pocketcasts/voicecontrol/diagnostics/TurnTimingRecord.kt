@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 
-import android.os.SystemClock
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 
 /**

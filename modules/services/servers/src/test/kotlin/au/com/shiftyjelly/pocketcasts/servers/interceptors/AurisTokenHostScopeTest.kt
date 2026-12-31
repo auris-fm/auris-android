@@ -1,8 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.servers.interceptors
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
-import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import java.net.HttpURLConnection
 import java.net.InetAddress

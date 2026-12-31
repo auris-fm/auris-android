@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.servers.sync.auris
 
-import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE

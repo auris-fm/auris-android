@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Job
 
 /**
  * THE SERVICE LIFECYCLE SEAM.

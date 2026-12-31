@@ -1,16 +1,13 @@
 package au.com.shiftyjelly.pocketcasts.analytics.di
 
 import android.content.Context
-import au.com.shiftyjelly.pocketcasts.analytics.AccountStatusInfo
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsListener
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsTracker
-import au.com.shiftyjelly.pocketcasts.analytics.BuildConfig
 import au.com.shiftyjelly.pocketcasts.analytics.EventSink
 import au.com.shiftyjelly.pocketcasts.analytics.FirebaseAnalyticsWrapper
 import au.com.shiftyjelly.pocketcasts.analytics.LoggingAnalyticsListener
 import au.com.shiftyjelly.pocketcasts.analytics.NoOpTracker
-import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.eventhorizon.EventHorizon
 import com.google.firebase.analytics.FirebaseAnalytics
 import dagger.Binds

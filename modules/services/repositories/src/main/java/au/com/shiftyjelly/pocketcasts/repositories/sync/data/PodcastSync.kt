@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync.data
 
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
-import au.com.shiftyjelly.pocketcasts.models.entity.Folder
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodesSortType
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
@@ -10,7 +9,6 @@ import au.com.shiftyjelly.pocketcasts.servers.extensions.toTimestamp
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.google.protobuf.boolValue
 import com.google.protobuf.int32Value
-import com.google.protobuf.stringValue
 import com.pocketcasts.service.api.Record
 import com.pocketcasts.service.api.SyncUserPodcast
 import com.pocketcasts.service.api.UserPodcastResponse
@@ -18,7 +16,6 @@ import com.pocketcasts.service.api.autoSkipLastOrNull
 import com.pocketcasts.service.api.autoStartFromOrNull
 import com.pocketcasts.service.api.dateAddedOrNull
 import com.pocketcasts.service.api.episodesSortOrderOrNull
-import com.pocketcasts.service.api.folderUuidOrNull
 import com.pocketcasts.service.api.record
 import com.pocketcasts.service.api.sortPositionOrNull
 import com.pocketcasts.service.api.subscribedOrNull

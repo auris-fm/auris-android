@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
 import java.io.File
-import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer

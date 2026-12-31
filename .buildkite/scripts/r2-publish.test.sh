@@ -588,8 +588,7 @@ PRODSTUB
   ANDROID_UPLOAD_KEY_ALIAS=upload \
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
-  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
-sentryAuthToken=dummy-token-for-fixture
+  AURIS_SECRET_PROPERTIES="sentryAuthToken=dummy-token-for-fixture
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
   all_proxy=http://localhost:7897 \
@@ -618,8 +617,7 @@ check "producer runs and carries its built version" 0 "$?"
   ANDROID_UPLOAD_KEY_ALIAS=upload \
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
-  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
-sentryAuthToken=$(printf '\t\t')
+  AURIS_SECRET_PROPERTIES="sentryAuthToken=$(printf '\t\t')
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
   BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \

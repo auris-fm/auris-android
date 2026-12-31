@@ -378,7 +378,13 @@ class SpeakerCheckEngineWiringTest {
             advanceUntilIdle()
             awaitSettled(rig)
             job.cancel()
-            val checkLines = logs.filter { it.contains("[SpeakerCheck]") || it.contains("speaker check") }
+            // The check's own lines start with one of these prefixes. A plain
+            // contains("speaker check") would also catch unrelated lines whose
+            // stack traces merely pass through check frames (a broken LogBuffer
+            // from another test reports as "Unable to write log buffer …").
+            val checkLines = logs.filter {
+                it.startsWith("[SpeakerCheck]") || it.startsWith("[VoicePipeline] speaker check")
+            }
             assertTrue(
                 "expected the drop line among the captured check lines, got: $checkLines",
                 checkLines.any { it.contains("dropped before routing") },

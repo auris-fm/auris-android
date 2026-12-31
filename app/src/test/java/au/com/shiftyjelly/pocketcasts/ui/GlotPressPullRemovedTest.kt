@@ -12,16 +12,10 @@ import org.junit.Test
  */
 class GlotPressPullRemovedTest {
 
-    // Gradle runs tests with the module directory as cwd; a run from the repo root is fine too.
-    private val repoRoot: File = File(System.getProperty("user.dir") ?: ".").canonicalFile.let { cwd ->
-        if (File(cwd, "settings.gradle.kts").exists()) {
-            cwd
-        } else {
-            requireNotNull(cwd.parentFile) { "cannot locate the repo root from $cwd" }.also {
-                require(File(it, "settings.gradle.kts").exists()) { "cannot locate the repo root from $cwd" }
-            }
-        }
-    }
+    // Gradle runs the test with the module directory as cwd; walk up until the repo root.
+    private val repoRoot: File = generateSequence(File(System.getProperty("user.dir") ?: ".").canonicalFile) { it.parentFile }
+        .firstOrNull { File(it, "settings.gradle.kts").exists() }
+        ?: error("cannot locate the repo root from ${System.getProperty("user.dir")}")
 
     private val docs = listOf(
         "AGENTS.md",

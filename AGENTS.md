@@ -184,7 +184,7 @@ to the release and which belong to the unrelated feature work. To avoid this:
 ### String Resources
 
 - Add English strings only to `modules/services/localization`
-- Translations are managed through GlotPress and pulled automatically
+- Translations live in the repo: other languages are edited in `values-<locale>/strings.xml` directly, nothing is pulled from an external translation service
 - Mark non-translatable strings with `translatable="false"`
 
 ### Image Resources

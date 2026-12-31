@@ -56,7 +56,7 @@ To build, install, and test the project from the command line:
     │       ├── analytics      # Analytics code.
     │       ├── compose        # Shared Compose code.
     │       ├── images         # Image resources.
-    │       ├── localization   # Contains the strings in English and localized strings from GlotPress. 
+    │       ├── localization   # Contains the strings in English and the other languages.
     │       ├── model          # The database logic and entities. Also transfer objects required which aren't stored in the database.
     │       ├── preferences    # Stores the user preferences and configuration settings.
     │       ├── repositories   # Provides accessing to the data from the 'servers' and 'model' modules.

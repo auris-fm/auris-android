@@ -24,7 +24,7 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
  * - Date formatting follows locale conventions (MM/DD vs DD/MM, month names in local language)
  * - RTL languages are handled correctly by the Android framework
  * - The wrapper string ("Last refresh: %s") is defined in string resources and will be
- *   translated via GlotPress for all supported languages
+ *   translated for all supported languages
  *
  * @param date The timestamp of the last refresh
  * @param context Android context for accessing resources and system settings

@@ -20,7 +20,7 @@ steps:
       bundle exec fastlane run configure_apply
 
       echo '--- 🚀 Finalize Release'
-      bundle exec fastlane finalize_release skip_confirm:true skip_translations_download:true
+      bundle exec fastlane finalize_release skip_confirm:true
     plugins: [$CI_TOOLKIT]
     agents:
       queue: "mac-metal"

@@ -12,7 +12,7 @@ Have a suggestion or feedback? Please go to [Issues](https://github.com/automatt
 
 ## Translating
 
-We use GlotPress to manage translations. Please go to the [Pocket Casts Android GlotPress page](https://translate.wordpress.com/projects/pocket-casts/android/) for more information on how to add or edit translations.
+Translations live in this repo, in the `values-<locale>/strings.xml` files of the `modules/services/localization` module. Edit the matching file to add or change a translation.
 
 ## Beta Testing
 
@@ -41,7 +41,7 @@ We love working with Jetpack Compose and we are slowly migrating the screens in 
 We have quite a bit of RxJava in the app, and that's not changing anytime soon, but we prefer coroutines going forward. Therefore, when deciding between implementing something using RxJava and Coroutines, please prefer Coroutines. Likewise, if you see a good opportunity to convert something from RxJava to coroutines, feel free to make that change.
 
 ### Adding String Resources
-As [discussed above](#Translating), we use GlotPress for translations. This means that when adding string resources to the app you only need to add a resource for English—our release process will take care of getting it translated through GlotPress.
+As [discussed above](#Translating), translations live in this repo. When adding a string resource, add the English entry to `values/strings.xml` and, if you can, the translations to the other locale files too; nothing is pulled from an external service at release time.
 
 If you do add a string resource that should not be translated, just add the appropriate `translatable` flag to the string resource. For example,
 

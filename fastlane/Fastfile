@@ -27,7 +27,6 @@ PLAY_STORE_TRACK_WEAR_BETA = 'wear:beta'
 PLAY_STORE_TRACK_WEAR_PRODUCTION = 'wear:production'
 PLAY_STORE_TRACK_BETA = 'beta'
 PLAY_STORE_TRACK_PRODUCTION = 'production'
-GLOTPRESS_APP_STRINGS_PROJECT_URL = 'https://translate.wordpress.com/projects/pocket-casts/android/'
 VERSION_PROPERTIES_PATH = File.join(PROJECT_ROOT_FOLDER, 'version.properties')
 
 # Instantiate versioning classes
@@ -36,30 +35,6 @@ VERSION_FORMATTER = Fastlane::Wpmreleasetoolkit::Versioning::RCNotationVersionFo
 BUILD_CODE_CALCULATOR = Fastlane::Wpmreleasetoolkit::Versioning::SimpleBuildCodeCalculator.new
 BUILD_CODE_FORMATTER = Fastlane::Wpmreleasetoolkit::Versioning::SimpleBuildCodeFormatter.new
 VERSION_FILE = Fastlane::Wpmreleasetoolkit::Versioning::AndroidVersionFile.new(version_properties_path: VERSION_PROPERTIES_PATH)
-
-SUPPORTED_LOCALES = [
-  # There is an optional argument 'google_play' that can be used for release notes.
-  # However, we don't translate them so we can skip it.
-  { glotpress: 'ar', android: 'ar', promo_config: {} },
-  { glotpress: 'ca', android: 'ca', promo_config: {} },
-  { glotpress: 'de', android: 'de', promo_config: {} },
-  { glotpress: 'el', android: 'el', promo_config: {} },
-  { glotpress: 'es', android: 'es', promo_config: {} },
-  { glotpress: 'es', android: 'es-rMX', promo_config: {} },
-  { glotpress: 'en-gb', android: 'en-rGB', promo_config: {} },
-  { glotpress: 'fr', android: 'fr', promo_config: {} },
-  { glotpress: 'fr', android: 'fr-rCA', promo_config: {} },
-  { glotpress: 'it', android: 'it',  promo_config: {} },
-  { glotpress: 'ja', android: 'ja',  promo_config: {} },
-  { glotpress: 'ko', android: 'ko',  promo_config: {} },
-  { glotpress: 'nl', android: 'nl',  promo_config: {} },
-  { glotpress: 'nb', android: 'nb',  promo_config: {} },
-  { glotpress: 'pt-br', android: 'pt-rBR', promo_config: {} },
-  { glotpress: 'ru', android: 'ru',  promo_config: {} },
-  { glotpress: 'sv', android: 'sv',  promo_config: {} },
-  { glotpress: 'zh-cn', android: 'zh', promo_config: {} },
-  { glotpress: 'zh-tw', android: 'zh-rTW', promo_config: {} }
-].freeze
 
 ########################################################################
 # Environment
@@ -405,48 +380,9 @@ platform :android do
     end
   end
 
-  # Downloads the latest translations from GlotPress and creates a PR to integrate them into the current `release/*` branch
-  #
-  lane :download_translations do
-    version = release_version_current
-    base_branch = "release/#{version}"
-    pr_branch = "translations/release-#{version}"
-
-    Fastlane::Helper::GitHelper.create_branch(pr_branch, from: base_branch)
-
-    commit_created = android_download_translations(
-      res_dir: File.join('modules', 'services', 'localization', 'src', 'main', 'res'),
-      glotpress_url: GLOTPRESS_APP_STRINGS_PROJECT_URL,
-      locales: SUPPORTED_LOCALES
-      # Important: don't pass a `lint_task` here, because this lane runs on a dedicated trusted agent on CI which is not intended to run gradle tasks
-    )
-
-    if commit_created
-      push_to_git_remote(tags: false, set_upstream: true)
-      pr_url = create_pull_request(
-        repo: GITHUB_REPO,
-        base: base_branch,
-        head: pr_branch,
-        title: "Download latest translations for `#{version}`",
-        body: "This PR integrates the latest translations from GlotPress into the `#{base_branch}` branch.",
-        labels: ['releases', '[Area] Translations i18n'],
-        api_token: ENV.fetch('GITHUB_TOKEN')
-      )
-
-      buildkite_annotate(context: 'translations-pr-url', message: "Translations PR: #{pr_url || 'Error creating PR'}") if is_ci
-    else
-      UI.important('No translations were downloaded, so no PR was created')
-      buildkite_annotate(context: 'translations-pr-url', message: 'No translations were downloaded, so no PR was created') if is_ci
-      Fastlane::Helper::GitHelper.checkout_and_pull(base_branch)
-      Fastlane::Helper::GitHelper.delete_local_branch_if_exists!(pr_branch)
-    end
-  end
-
   # @param skip_confirm [Boolean] If true, avoids any interactive prompt
-  # @param skip_translations_download [Boolean] If true, skips downloading the latest translations from GlotPress
-  #        Typically set it to `true` if the `download_translations` lane was already run earlier
   #
-  lane :finalize_release do |skip_confirm: false, skip_translations_download: false|
+  lane :finalize_release do |skip_confirm: false|
     UI.user_error!('Please use `finalize_hotfix_release` lane for hotfixes') if release_is_hotfix?
     ensure_git_branch(branch: '^release/') # Match branch names that begin with `release/`
     ensure_git_status_clean
@@ -464,16 +400,6 @@ platform :android do
     )
     commit_version_bump
     UI.success("Done! New Release Version: #{release_version_current}. New Build Code: #{build_code_current}")
-
-    # Download Localizations, unless we asked to skip it (e.g. `download_translations` lane was already run earlier)
-    unless skip_translations_download
-      android_download_translations(
-        res_dir: File.join('modules', 'services', 'localization', 'src', 'main', 'res'),
-        glotpress_url: GLOTPRESS_APP_STRINGS_PROJECT_URL,
-        locales: SUPPORTED_LOCALES
-        # Important: don't pass a `lint_task` here, because this lane runs on a dedicated trusted agent on CI, which is not intended to run gradle tasks
-      )
-    end
 
     version = release_version_current
 

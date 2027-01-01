@@ -361,7 +361,7 @@ private data class TermsMark(val mark: String, val name: String, val url: String
 
 /** The design's headline style: large, regular weight, navy. */
 @Composable
-private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
+internal fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
     TextP40(
         text = text,
         color = SetupDesign.headlineColor,
@@ -374,7 +374,7 @@ private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SetupBodyText(
+internal fun SetupBodyText(
     text: String,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = SetupDesign.bodySize,

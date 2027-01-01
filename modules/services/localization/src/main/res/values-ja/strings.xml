@@ -2603,7 +2603,7 @@ Language: ja_JP
     <string name="onboarding_setup_headset_waiting">外付けマイクを待っています</string>
     <string name="onboarding_setup_headset_no_mic_hint">マイクがなくても再生できます。</string>
     <string name="onboarding_setup_headset_waiting_body">マイクを接続すると、ここに名前が表示されます。</string>
-    <string name="onboarding_setup_listen_without_voice">音声なしで聴く</string>
+    <string name="onboarding_setup_listen_without_voice">音声操作をスキップ</string>
     <string name="onboarding_setup_continue">続ける</string>
     <string name="onboarding_setup_microphone_title">聴きながら、声で操作。</string>
     <string name="onboarding_setup_microphone_router_title">質問するとき</string>
@@ -2672,4 +2672,11 @@ Language: ja_JP
     <string name="voice_control_model_not_for_language">この言語では利用できません</string>
     <string name="voice_control_backend_ready">%1$s 準備完了</string>
     <string name="voice_control_backend_model_missing">%1$s モデルが見つかりません</string>
+    <string name="sign_in_email_code_title">メールでサインイン</string>
+    <string name="sign_in_email_code_sent">%1$s がメールを受信できる場合、6桁のコードを送信しています。有効時間は10分です。</string>
+    <string name="sign_in_email_code_field">6桁のコード</string>
+    <string name="sign_in_email_code_submit">サインイン</string>
+    <string name="sign_in_email_code_resend">コードを再送信</string>
+    <string name="sign_in_email_code_change_email">別のメールアドレスを使用</string>
+    <string name="onboarding_setup_sign_in_connection_error">接続を確認してもう一度お試しください</string>
 </resources>

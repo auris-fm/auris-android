@@ -2781,7 +2781,7 @@ Language: ar
     <string name="onboarding_setup_headset_waiting">في انتظار ميكروفون خارجي</string>
     <string name="onboarding_setup_headset_no_mic_hint">يمكنك الاستماع بدون ميكروفون.</string>
     <string name="onboarding_setup_headset_waiting_body">عندما يتصل الميكروفون، سترى اسمه هنا.</string>
-    <string name="onboarding_setup_listen_without_voice">الاستماع بدون صوت</string>
+    <string name="onboarding_setup_listen_without_voice">تخطَّ التحكم بالصوت</string>
     <string name="onboarding_setup_continue">متابعة</string>
     <string name="onboarding_setup_microphone_title">استخدم صوتك أثناء الاستماع.</string>
     <string name="onboarding_setup_microphone_router_title">عند طرح سؤال</string>
@@ -2850,4 +2850,11 @@ Language: ar
     <string name="voice_control_model_not_for_language">غير متاح لهذه اللغة</string>
     <string name="voice_control_backend_ready">%1$s جاهز</string>
     <string name="voice_control_backend_model_missing">نموذج %1$s مفقود</string>
+    <string name="sign_in_email_code_title">تسجيل الدخول بالبريد الإلكتروني</string>
+    <string name="sign_in_email_code_sent">إذا كان %1$s يستلم البريد، فقد أرسلنا رمزًا من 6 أرقام. صالح لمدة 10 دقائق.</string>
+    <string name="sign_in_email_code_field">رمز من 6 أرقام</string>
+    <string name="sign_in_email_code_submit">تسجيل الدخول</string>
+    <string name="sign_in_email_code_resend">إعادة إرسال الرمز</string>
+    <string name="sign_in_email_code_change_email">استخدام بريد إلكتروني آخر</string>
+    <string name="onboarding_setup_sign_in_connection_error">تحقق من اتصالك وحاول مرة أخرى</string>
 </resources>

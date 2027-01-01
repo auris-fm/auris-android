@@ -44,6 +44,7 @@ import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 internal fun SetupEmailSignIn(
     onSignedIn: () -> Unit,
     onBack: () -> Unit,
+    isSetup: Boolean,
     modifier: Modifier = Modifier,
     viewModel: SignInViewModel = hiltViewModel(),
 ) {
@@ -93,9 +94,11 @@ internal fun SetupEmailSignIn(
         }
     }
 
-    // The page sits in the setup chrome like every step: the chrome carries the status-bar and
-    // screen insets, the page only stays clear of the keyboard.
-    SetupChrome(stepNumber = SetupStep.Account.number, stepCount = SetupStep.count, modifier = modifier) {
+    // In setup the page sits in the setup chrome like every step (the chrome carries the
+    // status-bar and screen insets, the page only stays clear of the keyboard) and carries the
+    // setup header. Every other entry — the signed-out flows — shows neither: the page draws its
+    // own plain headline, bare off.
+    val page: @Composable (Modifier) -> Unit = { pageModifier ->
         SignInPage(
             state = SignInPageState(
                 isCar = Util.isCarUiMode(context),
@@ -136,17 +139,26 @@ internal fun SetupEmailSignIn(
                 form = form.copy(isProgressVisible = true)
                 viewModel.requestCode()
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-            header = {
-                SetupHeadline(text = stringResource(L10nR.string.sign_in_email_code_title))
-                SetupBodyText(
-                    text = stringResource(L10nR.string.onboarding_setup_account_lead),
-                    modifier = Modifier.padding(top = 12.dp),
-                )
+            modifier = pageModifier,
+            header = if (isSetup) {
+                {
+                    SetupHeadline(text = stringResource(L10nR.string.sign_in_email_code_title))
+                    SetupBodyText(
+                        text = stringResource(L10nR.string.onboarding_setup_account_lead),
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            } else {
+                null
             },
-            bare = true,
+            bare = isSetup,
         )
+    }
+    if (isSetup) {
+        SetupChrome(stepNumber = SetupStep.Account.number, stepCount = SetupStep.count, modifier = modifier) {
+            page(Modifier.fillMaxSize().imePadding())
+        }
+    } else {
+        page(modifier.fillMaxSize().imePadding())
     }
 }

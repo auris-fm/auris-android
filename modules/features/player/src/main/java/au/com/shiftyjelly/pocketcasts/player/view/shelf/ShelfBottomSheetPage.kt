@@ -223,7 +223,7 @@ private fun Content(
 private fun MediaRouteButton(
     clickTrigger: Flow<Unit>,
 ) {
-    if (!CastEntrypoint.enabled) return
+    if (!CastEntrypoint.ENABLED) return
     val scope = rememberCoroutineScope()
     AndroidView(
         factory = { context ->

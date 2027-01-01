@@ -45,7 +45,7 @@ fun Toolbar.setup(
         ChromeCastButton.None -> {}
 
         is ChromeCastButton.Shown ->
-            if (CastEntrypoint.enabled) {
+            if (CastEntrypoint.ENABLED) {
                 setupChromeCastButton(context) {
                     chromeCastButton.chromeCastAnalytics.trackChromeCastViewShown()
                 }

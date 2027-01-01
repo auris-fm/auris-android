@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.preferences
 
-import androidx.annotation.VisibleForTesting
-
 /**
  * The single switch for Cast's user-facing entry points.
  *
@@ -13,13 +11,5 @@ import androidx.annotation.VisibleForTesting
  * a Cast surface already depends on it.
  */
 object CastEntrypoint {
-    @VisibleForTesting
-    @set:VisibleForTesting
-    var enabled: Boolean = false
-        private set
-
-    @VisibleForTesting
-    fun setEnabledForTesting(enabled: Boolean) {
-        this.enabled = enabled
-    }
+    const val ENABLED: Boolean = false
 }

@@ -2,9 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.chromecast
 
 import android.content.Context
 import androidx.core.content.ContextCompat
-import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
-import au.com.shiftyjelly.pocketcasts.repositories.di.DefaultDispatcher
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.eventhorizon.ChromecastStartedCastingEvent
 import com.automattic.eventhorizon.ChromecastStoppedCastingEvent
@@ -16,16 +14,11 @@ import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.util.concurrent.Executor
 import javax.inject.Inject
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -33,8 +26,6 @@ class CastManagerImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val eventHorizon: EventHorizon,
     private val castContextLoader: CastContextLoader,
-    @DefaultDispatcher private val initDispatcher: CoroutineDispatcher,
-    @ApplicationScope scope: CoroutineScope,
 ) : CastManager {
 
     private val sessionManagerListener = CastSessionManagerListener()
@@ -44,26 +35,18 @@ class CastManagerImpl @Inject constructor(
     override val isConnectedFlow: StateFlow<Boolean> = _isConnectedFlow.asStateFlow()
 
     init {
+        // The Cast entrypoints are off (see CastEntrypoint), so this load never runs for release:
         // CastContext.getSharedInstance binds to Google Play services and can block the calling
-        // thread for seconds on a cold or slow device — the ANR trace of a cold start shows the
-        // main thread waiting inside it while Application.onCreate built the graph. The load runs
-        // on the injected dispatcher and delivers on a background executor; only the listener that
-        // touches GMS's session manager goes back to the main executor.
-        if (CastEntrypoint.enabled) {
-            scope.launch(initDispatcher) {
-                try {
-                    val backgroundExecutor: Executor = initDispatcher.asExecutor()
-                    val mainExecutor = ContextCompat.getMainExecutor(context)
-                    castContextLoader.load(context, backgroundExecutor)
-                        .addOnSuccessListener(mainExecutor) { castContext ->
-                            castContext?.sessionManager?.addSessionManagerListener(sessionManagerListener)
-                        }
-                        .addOnFailureListener(mainExecutor) { e ->
-                            LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}")
-                        }
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to setup Chromecast.")
-                }
+        // thread for seconds — the ANR trace of a cold start showed the main thread inside it.
+        // The loader seam exists so tests can observe construction without GMS.
+        if (CastEntrypoint.ENABLED) {
+            try {
+                val executor = ContextCompat.getMainExecutor(context)
+                castContextLoader.load(context, executor)
+                    .addOnFailureListener { e -> LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}") }
+                    .addOnSuccessListener { castContext -> castContext?.sessionManager?.addSessionManagerListener(sessionManagerListener) }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to setup Chromecast.")
             }
         }
     }

@@ -94,7 +94,7 @@ internal fun PodcastToolbar(
             actions = {
                 val scope = rememberCoroutineScope()
                 val performMediaRouteClick = remember { MutableSharedFlow<Unit>() }
-                if (!LocalInspectionMode.current && CastEntrypoint.enabled) {
+                if (!LocalInspectionMode.current && CastEntrypoint.ENABLED) {
                     MediaRouteButton(performMediaRouteClick)
                 }
 
@@ -162,7 +162,7 @@ private fun ToolbarButton(
 private fun MediaRouteButton(
     clickTrigger: Flow<Unit>,
 ) {
-    if (!CastEntrypoint.enabled) return
+    if (!CastEntrypoint.ENABLED) return
     val scope = rememberCoroutineScope()
     AndroidView(
         factory = { context ->

@@ -264,7 +264,7 @@ private fun PlayerShelfContent(
                     onClick = onShowPodcast,
                 )
 
-                ShelfItem.Cast -> if (CastEntrypoint.enabled) {
+                ShelfItem.Cast -> if (CastEntrypoint.ENABLED) {
                     CastButton(
                         playerColors = playerColors,
                         onClick = onCastClick,
@@ -471,7 +471,7 @@ fun CastButton(
     playerColors: PlayerColors,
     onClick: () -> Unit,
 ) {
-    if (!CastEntrypoint.enabled) return
+    if (!CastEntrypoint.ENABLED) return
     AndroidView(
         factory = { context ->
             MediaRouteButton(context).apply {

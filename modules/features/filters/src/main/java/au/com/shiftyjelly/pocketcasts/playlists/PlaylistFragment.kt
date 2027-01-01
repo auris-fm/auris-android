@@ -154,7 +154,7 @@ class PlaylistFragment :
     }
 
     private fun PlaylistFragmentBinding.setupChromeCast() {
-        if (!CastEntrypoint.enabled) return
+        if (!CastEntrypoint.ENABLED) return
         CastButtonFactory.setUpMediaRouteButton(requireContext(), chromeCastButton)
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.chromeCastSignal
@@ -164,7 +164,7 @@ class PlaylistFragment :
     }
 
     private fun PlaylistFragmentBinding.setupSettings() {
-        if (CastEntrypoint.enabled) CastButtonFactory.setUpMediaRouteButton(requireContext(), chromeCastButton)
+        if (CastEntrypoint.ENABLED) CastButtonFactory.setUpMediaRouteButton(requireContext(), chromeCastButton)
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.showSettingsSignal
                 .flowWithLifecycle(viewLifecycleOwner.lifecycle)

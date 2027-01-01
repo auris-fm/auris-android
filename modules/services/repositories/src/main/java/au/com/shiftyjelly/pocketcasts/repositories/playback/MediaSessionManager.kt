@@ -515,7 +515,7 @@ class MediaSessionManager(
     @OptIn(UnstableApi::class)
     @MainThread
     fun installCastPlayer() {
-        if (!CastEntrypoint.enabled) return
+        if (!CastEntrypoint.ENABLED) return
         if (!needsMedia3Session) return
         val player = CastStatePlayer(
             applicationLooper = android.os.Looper.getMainLooper(),

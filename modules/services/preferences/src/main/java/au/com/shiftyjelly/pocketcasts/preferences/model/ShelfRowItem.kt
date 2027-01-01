@@ -106,7 +106,7 @@ enum class ShelfItem(
         iconId = { com.google.android.gms.cast.framework.R.drawable.quantum_ic_cast_connected_white_24 },
         // The Cast entrypoint stays hidden for release (PR 289); the shelf's own showIf filter
         // then never shows it, on the shelf or in the overflow sheet.
-        showIf = { CastEntrypoint.enabled },
+        showIf = { CastEntrypoint.ENABLED },
         analyticsValue = ShelfActionType.Chromecast,
     ),
     Played(

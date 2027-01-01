@@ -159,7 +159,7 @@ class SetupEmailSignInTest {
     @Test
     fun `outside setup, no chrome and no setup header is shown`() {
         // The signed-out entries (LoggedOut et al.) reach this page through ROUTE_SIGN_UP with
-        // isSetup = false: no step meter, no brand row, no setup lead — the page's own headline only.
+        // isSetup = false: no step meter, no brand row, no setup title, no setup lead.
         setContent(isSetup = false)
 
         // The form is there: the page is the plain sign-in form, nothing above it.

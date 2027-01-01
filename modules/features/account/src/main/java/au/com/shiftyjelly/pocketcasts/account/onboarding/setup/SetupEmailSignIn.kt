@@ -99,8 +99,8 @@ internal fun SetupEmailSignIn(
 
     // In setup the page sits in the setup chrome like every step (the chrome carries the
     // status-bar and screen insets, the page only stays clear of the keyboard) and carries the
-    // setup header. Every other entry — the signed-out flows — shows neither: the page draws its
-    // own plain headline, bare off.
+    // setup header. Every other entry — the signed-out flows — shows no chrome and no setup
+    // header: SignInPage paints the page with its own background, bare off.
     val page: @Composable (Modifier) -> Unit = { pageModifier ->
         SignInPage(
             state = SignInPageState(

@@ -67,7 +67,7 @@ class SignInPageTest {
             ),
         )
 
-        // The code step names the address it was sent to.
+        // The code step names the address the code goes to.
         // The wording names the code length and its lifetime, so the user can tell how long
         // the wait is without guessing.
         composeTestRule.onNodeWithText("If test@example.com can receive mail, we've sent a 6-digit code. It's valid for 10 minutes.").assertExists()

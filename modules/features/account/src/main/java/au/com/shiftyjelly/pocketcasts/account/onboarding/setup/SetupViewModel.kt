@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupMicLevel
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguageChooser
@@ -39,6 +40,7 @@ class SetupViewModel @Inject constructor(
     private val wakeWordSignal: SetupWakeWordSignal,
     private val setupDownloadStatus: SetupDownloadStatus,
     private val setupCaptureStatus: SetupCaptureStatus,
+    micLevelSource: SetupMicLevel,
 ) : ViewModel() {
 
     private val flow = SetupFlowModel(settings)
@@ -94,6 +96,12 @@ class SetupViewModel @Inject constructor(
 
     /** The connected external microphone's name; null when none is connected. */
     val externalMicrophoneName: StateFlow<String?> = externalMicrophoneStatus.name
+
+    /**
+     * The microphone's live input level (0…1) while capture runs; step 3's wave breathes with it.
+     * The capture pipeline computes the level and drops it — nothing recorded or sent.
+     */
+    val micLevel: StateFlow<Float> = micLevelSource.level
 
     init {
         // Presenting the flow records that setup began, so a kill on the opening or on step 1

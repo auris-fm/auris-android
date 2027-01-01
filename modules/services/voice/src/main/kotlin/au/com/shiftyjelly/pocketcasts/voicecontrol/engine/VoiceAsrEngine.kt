@@ -1813,6 +1813,10 @@ class VoiceAsrEngine @Inject constructor(
         onDispatch: (toCloud: Boolean) -> Unit = {},
     ) {
         val recognizer = intentRecognizer
+        // The pending confirmation live when the utterance ARRIVED: a preempting local control
+        // cancels only this record, so a confirmation begun while the router classifies the
+        // utterance survives the preempt.
+        val pendingAtArrival = pendingConfirmations?.current()
         val handler = onIntent ?: run {
             // No handler is wired, so routing cannot happen for this capture. Recorded as its own
             // cause: leaving the record's routing unreported would let a misconfigured build look
@@ -1907,8 +1911,11 @@ class VoiceAsrEngine @Inject constructor(
             // decides whether it confirms, denies, cancels or is a new command. A cloud_route
             // intent is not a local control either, so it goes to the cloud as usual.
             var effectiveIntent = intent
-            if (intent !is VoiceIntent.CloudRoute && pendingConfirmations?.current() != null) {
-                if (replyCountsAsAddressed(addressed) && PendingAnswerPhrases.isPendingAnswerPhrase(input.routerTranscript)) {
+            if (intent !is VoiceIntent.CloudRoute && pendingAtArrival != null) {
+                if (!replyCountsAsAddressed(addressed)) {
+                    // Speech the wake did not cover is not a reply to the read-back: it runs as
+                    // the local control it is and leaves the pending confirmation untouched.
+                } else if (PendingAnswerPhrases.isPendingAnswerPhrase(input.routerTranscript)) {
                     // A pending answer phrase: the cloud coordinator resolves it. The router's
                     // local mapping for the phrase is NOT executed; the utterance goes to the
                     // cloud as a routing-failure escalation (its own origin, its own identity).
@@ -1920,11 +1927,11 @@ class VoiceAsrEngine @Inject constructor(
                         origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
                     )
                 } else {
-                    // A confidently-mapped local control that is not a pending answer phrase
-                    // preempts the pending flow and cancels it. Speech the wake did not cover is
-                    // not an answer to the read-back, so it does not become a cloud turn: the
-                    // local control runs as it would have without the confirmation.
-                    pendingConfirmations.cancel()
+                    // An ADDRESSED confidently-mapped local control that is not a pending answer
+                    // phrase preempts and cancels the pending flow. Cancel only the record that
+                    // was live when the utterance arrived: a confirmation begun meanwhile is not
+                    // this utterance's to cancel.
+                    pendingConfirmations.cancelIfMatching(pendingAtArrival.pendingId)
                     Timber.i("[VoicePipeline] pending confirmation preempted by a local control; flow cancelled")
                 }
             }
@@ -2085,7 +2092,7 @@ class VoiceAsrEngine @Inject constructor(
      * Whether a reply spoken while a confirmation is pending ARRIVES CLAIMED BY US: the segment's
      * own wake detection, or the follow-up window the wake opened (Continuous mode). Room speech
      * the wake did not cover is not addressed and must not start a cloud turn just because a
-     * confirmation is pending (reviewer).
+     * confirmation is pending.
      */
     private fun replyCountsAsAddressed(addressed: Boolean): Boolean = addressed || currentMode == ListeningMode.Continuous
 

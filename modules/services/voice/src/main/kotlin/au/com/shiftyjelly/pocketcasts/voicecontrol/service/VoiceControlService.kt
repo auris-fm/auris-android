@@ -105,11 +105,12 @@ class VoiceControlService : Service() {
     /**
      * The app's live app-owned confirmation (voice-intents.md > Multi-turn and Confirmation). It
      * lasts only as long as the voice conversation: the pending confirmation is cancelled when the
-     * conversation ends (a window ends — timeout, privacy close, route change, or a fresh wake that
-     * starts the next conversation) and when its read-back is interrupted.
+     * grace period CLOSES (the inactivity timeout, a route change or capture becoming disallowed —
+     * a wake word during the window only resets the timer and does not cancel it) and when its
+     * read-back is interrupted.
      *
      * A non-null `lateinit` because tests construct the service without injection, so the
-     * window-end guard checks `isInitialized` (same as [earlyConnectionOpener]).
+     * grace-close guard checks `isInitialized` (same as [earlyConnectionOpener]).
      */
     @Inject lateinit var pendingConfirmations:
         au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore

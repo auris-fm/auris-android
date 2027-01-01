@@ -8292,13 +8292,14 @@ class CloudRouteSinkTest {
     }
 
     @Test
-    fun `a resolution for a different pending id executes nothing and leaves the live confirmation alone`() = runTest {
+    fun `a resolution naming another pending id executes nothing and the unresolved carried confirmation is cancelled`() = runTest {
         val deps = TestDeps()
         val sink = deps.sink()
         deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
         sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
         val live = deps.pendingConfirmations.current()!!
 
+        // The resolution names someone else's id: it matches nothing in the app.
         deps.events = flowOf(
             CloudRouteEvent.PendingResolution("someone-elses-id", CloudRouteEvent.PendingResolutionOutcome.Confirm),
             CloudRouteEvent.Done(0, 0),
@@ -8306,7 +8307,35 @@ class CloudRouteSinkTest {
         sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f4")
 
         assertTrue("a stale confirm sends nothing", deps.feedbackSends.isEmpty())
-        assertEquals("the live confirmation is untouched", live.pendingId, deps.pendingConfirmations.current()?.pendingId)
+        assertNull(
+            "the carried confirmation was NOT resolved this turn, so turn end cancels it (it was ${live.pendingId})",
+            deps.pendingConfirmations.current(),
+        )
+    }
+
+    @Test
+    fun `a read-back that was never this turn's outcome cancels the confirmation it began`() = runTest {
+        // The feedback action begins a pending confirmation, but the turn ends on a server error
+        // instead of speaking the read-back: the listener never heard the question, so a later
+        // "yes" must not send the message.
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Error("internal_error", "boom"))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        assertNull("the begun confirmation is cancelled when its read-back was never the outcome", deps.pendingConfirmations.current())
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+    }
+
+    @Test
+    fun `a started read-back whose turn is interrupted cancels the confirmation it began`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0, CloudRouteEvent.Outcome.Interrupted))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        assertNull("an interrupted turn cancels the confirmation it began", deps.pendingConfirmations.current())
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
     }
 
     @Test

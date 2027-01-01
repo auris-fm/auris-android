@@ -695,12 +695,16 @@ class CloudRouteSink internal constructor(
          */
         speechStartedAtMs: Long? = null,
     ): CloudTurnResult {
+        // The pending confirmation live when the reply arrived. A refusal below (signed out, no
+        // base URL, no admitted identity) cancels THIS record and no other: a record begun or
+        // replaced meanwhile is not ours to touch.
+        val pendingAtStart = pendingConfirmations.current()?.pendingId
         if (prepared == null && admittedId.isNullOrBlank()) {
             // FAIL CLOSED, BEFORE any admission, state write or connection: a turn without a
             // client-owned identity would need the sink to mint one, and a wire request no client
             // log can name is exactly the divergence spec 3b1def9 removes.
             Timber.w("cloud turn refused: no admitted request identity (chars=%d)", request.length)
-            cancelPendingBecauseReplyNeverDispatched("no_identity")
+            cancelPendingBecauseReplyNeverDispatched("no_identity", pendingAtStart)
             return CloudTurnResult(
                 feedback = VoiceResponse.Silent,
                 action = CloudRouteActionOutcome.None,
@@ -711,7 +715,7 @@ class CloudRouteSink internal constructor(
             val soon = templateResolver.resolveLocalized(KEY_CLOUD_COMING_SOON, null)
             // The reply cannot reach the cloud: the pending flow is cancelled and nothing executes
             // (voice-intents.md > Multi-turn and Confirmation).
-            cancelPendingBecauseReplyNeverDispatched("coming_soon")
+            cancelPendingBecauseReplyNeverDispatched("coming_soon", pendingAtStart)
             return CloudTurnResult(
                 feedback = if (soon.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)
@@ -734,7 +738,7 @@ class CloudRouteSink internal constructor(
             Timber.i("[CloudRoute] turn refused: signed out; sign-in requested")
             // The reply cannot reach the cloud: the pending flow is cancelled and nothing executes
             // (voice-intents.md > Multi-turn and Confirmation).
-            cancelPendingBecauseReplyNeverDispatched("signed_out")
+            cancelPendingBecauseReplyNeverDispatched("signed_out", pendingAtStart)
             return CloudTurnResult(
                 feedback = if (resolved.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)
@@ -907,6 +911,10 @@ class CloudRouteSink internal constructor(
         // CONFIRM_REQUIRED earcon and the app's own question. Raised by executeAction when it
         // begins a pending confirmation; the turn's outcome speaks it instead of staying silent.
         var pendingConfirmationFeedback: VoiceResponse? = null
+        // The pending_id THIS TURN began: a confirmation the listener never heard read back must
+        // not stay live (voice-intents.md > feedback), so the exit path cancels it when the
+        // read-back was not this turn's feedback.
+        var begunPendingConfirmationId: String? = null
         // THE PENDING CONFIRMATION THIS TURN CARRIED (if any): a turn that carried one and ends
         // without a matching resolution cancels the pending flow and executes nothing
         // (cloud-assistant.md). Captured so the exit path settles it against the exact record the
@@ -914,6 +922,10 @@ class CloudRouteSink internal constructor(
         // path also builds one below).
         var carriedPendingConfirmation: CloudPendingConfirmation? = null
         var pendingResolutionSeen = false
+        // Whether the one resolution named the record THIS turn carried. A resolution for another
+        // (stale) pending_id settles nothing of this turn's, so the end-of-turn cancel still runs
+        // for the carried record.
+        var pendingResolutionMatchedCarried = false
         var pendingResolutionFeedback: VoiceResponse? = null
         // A local playback failure is a DIFFERENT fact from the turn's server terminal outcome, so it
         // is tracked separately: the server result is preserved and reported as its own outcome, and
@@ -1142,6 +1154,9 @@ class CloudRouteSink internal constructor(
                                     return@collect
                                 }
                                 pendingResolutionSeen = true
+                                if (event.pendingId == carriedPendingConfirmation?.pendingId) {
+                                    pendingResolutionMatchedCarried = true
+                                }
                                 val resolutionKind = event.outcome.wireValue
                                 Trace.record(
                                     Event(Kind.Turn, Reason.ActionReceived, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = "pending_resolution/$resolutionKind"),
@@ -1245,7 +1260,10 @@ class CloudRouteSink internal constructor(
                                     // record for the result line's language.
                                     sourceLanguage = turn.sourceLanguage,
                                     confirmationLanguage = turn.uiLanguage ?: turn.sourceLanguage,
-                                    onPendingConfirmation = { feedback -> pendingConfirmationFeedback = feedback },
+                                    onPendingConfirmation = { feedback, pendingId ->
+                                        pendingConfirmationFeedback = feedback
+                                        begunPendingConfirmationId = pendingId
+                                    },
                                 )
                                 // THE BOOLEAN IS NOT EVIDENCE OF CONFIRMATION. `executeAction` returns true
                                 // for an action it DISPATCHED, including one whose outcome is unknown -- so
@@ -1586,11 +1604,22 @@ class CloudRouteSink internal constructor(
                     // RESOLUTION CANCELS IT AND EXECUTES NOTHING (cloud-assistant.md), including
                     // when it ended in error or cancellation. Matching the exact record the turn
                     // named means a late exit cannot cancel a successor's confirmation. A
-                    // resolution that WAS seen has already taken or kept its own outcome, so only
-                    // the unseen case cancels here.
+                    // resolution that NAMED THE CARRIED RECORD has already taken or kept its own
+                    // outcome, so only the unmatched case cancels here — a resolution for another
+                    // (stale) id resolves nothing of this turn's.
                     carriedPendingConfirmation?.let { carried ->
-                        if (!pendingResolutionSeen) {
+                        if (!pendingResolutionMatchedCarried) {
                             pendingConfirmations.cancelIfMatching(carried.pendingId)
+                        }
+                    }
+                    // A CONFIRMATION THIS TURN BEGAN IS ONLY LIVE IF THE LISTENER HEARD ITS
+                    // READ-BACK: when the read-back was NOT this turn's feedback (an error terminal,
+                    // an early close, a cancelled or interrupted turn, local playback failure, or a
+                    // resolution that won), the record is cancelled — a later "yes" must never send
+                    // a message nobody was asked about (voice-intents.md > feedback).
+                    begunPendingConfirmationId?.let { begun ->
+                        if (outcome !== pendingConfirmationFeedback) {
+                            pendingConfirmations.cancelIfMatching(begun)
                         }
                     }
                 }
@@ -2019,8 +2048,8 @@ class CloudRouteSink internal constructor(
      * the cancel happens here — and only when this refusal WAS the reply path, never touching a
      * record a different dispatch has already replaced.
      */
-    private fun cancelPendingBecauseReplyNeverDispatched(reason: String) {
-        if (pendingConfirmations.cancel() != null) {
+    private fun cancelPendingBecauseReplyNeverDispatched(reason: String, pendingId: String?) {
+        if (pendingId != null && pendingConfirmations.cancelIfMatching(pendingId) != null) {
             Timber.i("[CloudRoute] reply refused before a turn (%s); pending confirmation cancelled", reason)
         }
     }
@@ -2182,7 +2211,7 @@ class CloudRouteSink internal constructor(
         origin: Long?,
         sourceLanguage: String?,
         confirmationLanguage: String?,
-        onPendingConfirmation: ((VoiceResponse) -> Unit)?,
+        onPendingConfirmation: ((VoiceResponse, pendingId: String) -> Unit)?,
     ): ActionOutcome {
         if (action != "send") {
             Trace.record(Event(Kind.Turn, Reason.ActionRefused, Source.Cloud, generation = origin, owner = myId, requestId = requestId, feedbackKind = "unsupported_action"))
@@ -2204,7 +2233,7 @@ class CloudRouteSink internal constructor(
         }
         // BEGIN the pending confirmation with the EXACT operation and arguments. A generic "yes"
         // is not a standalone destructive call: it resolves to this record or to nothing.
-        pendingConfirmations.begin(
+        val begun = pendingConfirmations.begin(
             tool = "feedback",
             action = "send",
             arguments = mapOf("message" to message),
@@ -2215,7 +2244,7 @@ class CloudRouteSink internal constructor(
         Trace.record(Event(Kind.Turn, Reason.ActionReceived, Source.Cloud, generation = origin, owner = myId, requestId = requestId, feedbackKind = "feedback/confirm_required"))
         // `redactText`: the read-back carries the user's own words, so the debug description
         // keeps only its length and digest (voice-intents.md > feedback: never logged).
-        onPendingConfirmation?.invoke(VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, readback, resolved.languageTag, redactText = true))
+        onPendingConfirmation?.invoke(VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, readback, resolved.languageTag, redactText = true), begun.pendingId)
         // NOT performed: nothing ran. The turn's outcome is the read-back above, not an action.
         return ActionOutcome.None
     }
@@ -2274,8 +2303,8 @@ class CloudRouteSink internal constructor(
          * (voice-intents.md > feedback), the turn's uiLanguage, falling back to the utterance's.
          */
         confirmationLanguage: String? = null,
-        /** Receives the earcon + read-back when this action begins a pending confirmation. */
-        onPendingConfirmation: ((VoiceResponse) -> Unit)? = null,
+        /** Receives the earcon + read-back and the begun pending_id when this action begins a pending confirmation. */
+        onPendingConfirmation: ((VoiceResponse, pendingId: String) -> Unit)? = null,
     ): ActionOutcome {
         // A refusal is a DECISION the support log must be able to name: every
         // guard below traces its own reason token before returning. A silent

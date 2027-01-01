@@ -102,8 +102,8 @@ class PendingConfirmationStore @Inject constructor() {
      * interrupted — a read-back that did not finish playing cancels the pending flow
      * (voice-intents.md > feedback: "If the read-back is interrupted ... the pending send is
      * cancelled and nothing is sent"). Matching on the question means an interruption of some
-     * OTHER spoken line never cancels the confirmation, and an old read-back's interruption can
-     * never cancel a successor's.
+     * OTHER spoken line never cancels the confirmation. A successor reading back the same text
+     * (the same message proposed twice) matches too — the listener heard it cut off.
      */
     fun cancelIfQuestion(question: String): PendingConfirmation? {
         while (true) {

@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,6 +80,8 @@ class PendingConfirmationPreemptionTest {
         intent: VoiceIntent?,
         mode: ListeningMode = ListeningMode.Continuous,
         wakeHit: Boolean = true,
+        /** Runs inside the router call, before the intent is returned (e.g. to change the mode mid-utterance). */
+        onRecognize: ((VoiceAsrEngine) -> Unit)? = null,
     ): Pair<String, CompletableDeferred<VoiceIntent?>> {
         val processor = mock<VoiceAudioProcessor>()
         whenever(processor.attachCapture()).thenReturn(true)
@@ -92,13 +95,17 @@ class PendingConfirmationPreemptionTest {
                 )
             },
         )
+        var engineRef: VoiceAsrEngine? = null
         val recognizer = object : VoiceRecognizer {
             override suspend fun ensureReady() = Result.success(Unit)
             override suspend fun recognize(
                 input: IntentRoutingInput,
                 context: VoiceRecognitionContext,
                 logicalRequestId: String,
-            ): VoiceRecognizeResult = VoiceRecognizeResult(intent)
+            ): VoiceRecognizeResult {
+                engineRef?.let { engine -> onRecognize?.invoke(engine) }
+                return VoiceRecognizeResult(intent)
+            }
 
             override fun release() = Unit
         }
@@ -133,6 +140,7 @@ class PendingConfirmationPreemptionTest {
             pendingConfirmations = store,
         )
         engine.scope = this
+        engineRef = engine
         val dispatched = CompletableDeferred<VoiceIntent?>()
         var admittedId = ""
         val done = CompletableDeferred<Unit>()
@@ -172,6 +180,34 @@ class PendingConfirmationPreemptionTest {
         assertEquals(VoiceIntent.Playback.Pause, dispatched.await())
         // …and the pending flow was cancelled.
         assertNull("a local control that is not a pending answer phrase cancels the pending flow", store.current())
+    }
+
+    @Test
+    fun `a local control cancels only the pending record the utterance saw when it arrived`() = runTest {
+        // A new proposal can begin while the router classifies this utterance. The preempt
+        // cancels the record that was live when the utterance arrived, not the successor.
+        val store = PendingConfirmationStore()
+        val first = pending(store)
+
+        val (_, dispatched) = runOneUtterance(
+            store,
+            "pause",
+            VoiceIntent.Playback.Pause,
+            onRecognize = {
+                store.begin(
+                    tool = "feedback",
+                    action = "send",
+                    arguments = mapOf("message" to "something else the listener said"),
+                    question = "I'll send this feedback: something else the listener said. Send it?",
+                    languageTag = "en",
+                )
+            },
+        )
+
+        assertEquals(VoiceIntent.Playback.Pause, dispatched.await())
+        val live = store.current()
+        assertNotNull("the confirmation begun during classification survives the preempt", live)
+        assertNotEquals(first.pendingId, live?.pendingId)
     }
 
     @Test
@@ -217,6 +253,28 @@ class PendingConfirmationPreemptionTest {
         val dispatched = dispatchedDeferred.await()
         assertTrue("an unmapped pending answer phrase is dispatched to the cloud, got $dispatched", dispatched is VoiceIntent.CloudRoute)
         assertNotNull("the pending flow is intact so the turn carries it", store.current())
+    }
+
+    @Test
+    fun `an unaddressed local control leaves the pending confirmation untouched`() = runTest {
+        // Speech the wake did not cover is not a reply to the read-back: the local control runs as
+        // it would have, and the pending confirmation stays for the conversation it belongs to.
+        // The utterance was captured inside grace (Continuous) but the grace closed while the
+        // router was classifying it: the segment's own wake detection is the only signal it was
+        // addressed, and it had none.
+        val store = PendingConfirmationStore()
+        pending(store)
+
+        val (_, dispatched) = runOneUtterance(
+            store,
+            "pause",
+            VoiceIntent.Playback.Pause,
+            wakeHit = false,
+            onRecognize = { engine -> engine.updateListeningMode(ListeningMode.WakeWord) },
+        )
+
+        assertEquals(VoiceIntent.Playback.Pause, dispatched.await())
+        assertNotNull("unaddressed speech does not cancel the pending confirmation", store.current())
     }
 
     @Test

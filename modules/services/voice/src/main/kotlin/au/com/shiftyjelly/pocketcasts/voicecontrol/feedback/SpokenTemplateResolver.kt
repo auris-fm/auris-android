@@ -109,6 +109,9 @@ class SpokenTemplateResolver(
             // The catch-all is overlaid too. Left in the array alone it resolved to English for
             // every locale, because no values-* redefines the array.
             templates[KEY_GENERIC] = resources.getString(R.string.voice_cloud_error_generic)
+            // A signed-out question is refused client-side with the spec's sign-in line
+            // (docs/specs/onboarding.md), overlaid so each locale's iOS-matching wording is spoken.
+            templates[KEY_SIGN_IN_REQUIRED] = resources.getString(R.string.voice_sign_in_required)
             // EVERY cloud error line is overlaid from its own string resource, for the same reason:
             // an array entry cannot be overridden per locale without redefining the whole array, so
             // these codes spoke English to every non-English speaker while the lines above them were
@@ -126,14 +129,12 @@ class SpokenTemplateResolver(
          * so a mechanical `voice_cloud_error_<code>` lookup would need a resource per synonym and
          * would hide that sharing. Listing them keeps the pairing visible.
          *
-         * Only codes the contract classifies as Required appear here, plus `unauthorized`: a
-         * signed-out turn is refused `unauthorized`, and the spec (docs/specs/onboarding.md) has
-         * that refusal say "Sign in to ask about episodes" — the one line the user can act on —
-         * instead of the generic apology. The line ships per locale, so a non-English speaker
-         * still hears their language.
+         * Only codes the contract classifies as Required appear here. A Generic code -- among them
+         * unauthorized and provider_error -- owes the listener the localized generic line, so it is
+         * deliberately absent and falls through to it. Giving one its own English-only string would
+         * be a regression: it would speak English to every non-English speaker.
          */
         private val CLOUD_ERROR_LINES: List<Pair<String, Int>> = listOf(
-            KEY_UNAUTHORIZED to R.string.voice_cloud_error_unauthorized,
             KEY_NO_ANSWER to R.string.voice_cloud_error_no_answer,
             KEY_RETRIEVAL_UNAVAILABLE to R.string.voice_cloud_error_retrieval_unavailable,
             KEY_BUDGET_EXCEEDED to R.string.voice_cloud_error_budget_exceeded,
@@ -144,7 +145,6 @@ class SpokenTemplateResolver(
         )
 
         /** Mirrors the sink's `cloud_error_<code>` construction for the overlaid keys. */
-        private const val KEY_UNAUTHORIZED = "cloud_error_unauthorized"
         private const val KEY_NO_ANSWER = "cloud_error_no_answer"
         private const val KEY_RETRIEVAL_UNAVAILABLE = "cloud_error_retrieval_unavailable"
         private const val KEY_BUDGET_EXCEEDED = "cloud_error_budget_exceeded"
@@ -157,5 +157,6 @@ class SpokenTemplateResolver(
         private const val KEY_SPEECH_UNAVAILABLE = "cloud_error_speech_unavailable"
         private const val KEY_INTERNAL_ERROR = "cloud_error_internal_error"
         private const val KEY_GENERIC = "cloud_error_generic"
+        private const val KEY_SIGN_IN_REQUIRED = "general.sign_in_required"
     }
 }

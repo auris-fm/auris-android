@@ -17,6 +17,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.AudioModeCallWatcher
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition
@@ -333,6 +334,9 @@ abstract class VoiceControlModule {
             refreshSelfEmission = audioFeedbackRenderer::refreshEarconAttribution,
             scope = scope,
         )
+
+        @Provides @Singleton
+        fun provideSignInRequestSignal(): SignInRequestSignal = SignInRequestSignal()
 
         @Provides
         @Singleton

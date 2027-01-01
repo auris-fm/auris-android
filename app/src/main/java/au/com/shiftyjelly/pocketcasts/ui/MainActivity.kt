@@ -352,6 +352,9 @@ class MainActivity :
     lateinit var termsAcceptanceGate: TermsAcceptanceGate
 
     @Inject
+    lateinit var signInRequestSignal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
+
+    @Inject
     lateinit var eventHorizon: EventHorizon
 
     @Inject
@@ -708,6 +711,13 @@ class MainActivity :
                 // told before uploads and cloud requests quietly sit on hold. Collected, not read
                 // once: an outdated answer from a refresh mid-session shows it too. "Not now"
                 // only dismisses this visit; the account-screen notice remains.
+                // A signed-out voice turn was refused: the spec's sign-in sheet
+                // (docs/specs/onboarding.md) opens over whatever the user was doing.
+                launch {
+                    signInRequestSignal.requests.collect {
+                        openOnboardingFlow(OnboardingFlow.LoggedOut)
+                    }
+                }
                 launch {
                     termsAcceptanceGate.outdated.collect { outdated ->
                         // Only while signed in: the gate is cleared on sign-out, and a stale

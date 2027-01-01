@@ -1294,7 +1294,7 @@ Language: ko_KR
     <string name="onboarding_import_podcasts_title">팟캐스트 가져오기</string>
     <string name="onboarding_import_podcasts_button">팟캐스트 가져오기</string>
     <string name="onboarding_continue_with_google_error">Google 로그인을 시작할 수 없습니다.</string>
-    <string name="onboarding_continue_with_google_unavailable">이 빌드에서는 Google 로그인을 사용할 수 없습니다.</string>
+    <string name="onboarding_continue_with_google_unavailable">이 기기에서는 Google 로그인을 사용할 수 없습니다.</string>
     <string name="onboarding_find_podcasts">팟캐스트 찾기</string>
     <string name="onboarding_welcome_recommendations_text">엄선한 발견 페이지에서 소문 없이 유행하는 팟캐스트를 찾아보세요.</string>
     <string name="onboarding_welcome_recommendations_title">새로운 내용 발견</string>
@@ -2630,6 +2630,7 @@ Language: ko_KR
     <string name="onboarding_setup_account_example_question">“습관이 자리 잡는 데 얼마나 걸릴까요?”</string>
     <string name="onboarding_setup_account_no_account">계정이 없어도 계속 들을 수 있고 음성 재생 컨트롤을 사용할 수 있습니다.</string>
     <string name="onboarding_setup_account_terms">로그인하려면 18세 이상이어야 합니다. 처음이라면 Google 또는 이메일로 계속하면 계정이 생성되며 %1$s 및 %2$s에 동의하는 것으로 간주됩니다.</string>
+    <string name="onboarding_setup_account_terms_no_google">로그인하려면 18세 이상이어야 합니다. 처음이라면 이메일로 계속하면 계정이 생성되며 %1$s 및 %2$s에 동의하는 것으로 간주됩니다.</string>
     <string name="onboarding_setup_terms_link">서비스 약관</string>
     <string name="onboarding_setup_privacy_link">개인정보 처리방침</string>
     <string name="onboarding_setup_account_guest">게스트로 계속하기</string>

@@ -1294,7 +1294,7 @@ Language: es
     <string name="onboarding_import_podcasts_text">¿Vienes de otra aplicación? Llévate tus pódcast contigo.</string>
     <string name="onboarding_import_podcasts_title">Importa tus pódcast</string>
     <string name="onboarding_continue_with_google_error">No se puede acceder a Google.</string>
-    <string name="onboarding_continue_with_google_unavailable">El inicio de sesión con Google no está disponible en esta compilación.</string>
+    <string name="onboarding_continue_with_google_unavailable">El inicio de sesión con Google no está disponible en este dispositivo.</string>
     <string name="onboarding_find_podcasts">Encuentra pódcasts</string>
     <string name="onboarding_welcome_recommendations_title">Descubre algo nuevo</string>
     <string name="onboarding_welcome_get_you_listening_plus">Gracias. Y ahora… ¡a escuchar!</string>
@@ -2670,6 +2670,7 @@ Language: es
     <string name="onboarding_setup_account_example_question">“¿Cuánto tarda un hábito en consolidarse?”</string>
     <string name="onboarding_setup_account_no_account">Todavía puedes escuchar y usar los controles de voz de reproducción sin una cuenta.</string>
     <string name="onboarding_setup_account_terms">Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con Google o correo electrónico crea una cuenta y significa que aceptas los %1$s y la %2$s.</string>
+    <string name="onboarding_setup_account_terms_no_google">Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con correo electrónico crea una cuenta y significa que aceptas los %1$s y la %2$s.</string>
     <string name="onboarding_setup_terms_link">Términos del servicio</string>
     <string name="onboarding_setup_privacy_link">Política de privacidad</string>
     <string name="onboarding_setup_account_guest">Continuar como invitado</string>

@@ -60,6 +60,7 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_account_example_question",
         "onboarding_setup_account_no_account",
         "onboarding_setup_account_terms",
+        "onboarding_setup_account_terms_no_google",
         "onboarding_setup_terms_link",
         "onboarding_setup_privacy_link",
         "onboarding_setup_account_guest",
@@ -106,6 +107,24 @@ class OnboardingStringsCoverageTest {
         }
         assertTrue(
             "terms sentences missing the link placeholders:\n" + failures.joinToString("\n"),
+            failures.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the no-google terms sentence in every locale drops Google and keeps the placeholders`() {
+        assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
+        val failures = mutableListOf<String>()
+        for (dir in localeDirs) {
+            val match = Regex("name=\"onboarding_setup_account_terms_no_google\">([^<]*)</string>")
+                .find(File(dir, "strings.xml").readText())
+            val sentence = match?.groupValues?.get(1)
+            if (sentence == null || sentence.contains("Google") || !sentence.contains("%1\$s") || !sentence.contains("%2\$s")) {
+                failures += "${dir.name}/onboarding_setup_account_terms_no_google"
+            }
+        }
+        assertTrue(
+            "no-google terms sentences wrong:\n" + failures.joinToString("\n"),
             failures.isEmpty(),
         )
     }

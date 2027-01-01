@@ -1294,7 +1294,7 @@ Language: ja_JP
     <string name="onboarding_import_podcasts_text">新規ユーザーですか ? ポッドキャストを移すことができます。</string>
     <string name="onboarding_import_podcasts_title">ポッドキャストをインポート</string>
     <string name="onboarding_continue_with_google_error">Google ログインを起動できません。</string>
-    <string name="onboarding_continue_with_google_unavailable">このビルドでは Google ログインは利用できません。</string>
+    <string name="onboarding_continue_with_google_unavailable">この端末では Google ログインは利用できません。</string>
     <string name="onboarding_find_podcasts">ポッドキャストを検索</string>
     <string name="onboarding_welcome_recommendations_button">次のポッドキャストを検索</string>
     <string name="onboarding_welcome_recommendations_text">厳選された Discover ページで、まだ知らない最近人気のポッドキャストを見つけましょう。</string>
@@ -2630,6 +2630,7 @@ Language: ja_JP
     <string name="onboarding_setup_account_example_question">“習慣が身につくまでどのくらいかかる？”</string>
     <string name="onboarding_setup_account_no_account">アカウントがなくても、リスニングと音声再生コントロールを利用できます。</string>
     <string name="onboarding_setup_account_terms">サインインするには18歳以上である必要があります。初めての場合、Googleまたはメールで続けるとアカウントが作成され、%1$sおよび%2$sに同意したことになります。</string>
+    <string name="onboarding_setup_account_terms_no_google">サインインするには18歳以上である必要があります。初めての場合、メールで続けるとアカウントが作成され、%1$sおよび%2$sに同意したことになります。</string>
     <string name="onboarding_setup_terms_link">利用規約</string>
     <string name="onboarding_setup_privacy_link">プライバシーポリシー</string>
     <string name="onboarding_setup_account_guest">ゲストとして続ける</string>

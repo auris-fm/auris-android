@@ -2378,7 +2378,7 @@
     <string name="onboarding_sign_up">Sign up</string>
     <string name="onboarding_continue_with_google">Continue with Google</string>
     <string name="onboarding_continue_with_google_error">Unable to launch Google sign in.</string>
-    <string name="onboarding_continue_with_google_unavailable">Google sign-in isn’t available in this build.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google sign-in isn’t available on this device.</string>
     <string name="log_in_no_network" translatable="false">@string/error_no_network</string>
     <string name="log_in_with_google">Log in with Google</string>
     <string name="log_in_on_phone">Log in on phone</string>
@@ -3140,6 +3140,7 @@
     <string name="onboarding_setup_account_example_question">“How long does a habit take to stick?”</string>
     <string name="onboarding_setup_account_no_account">You can still listen and use voice playback controls without an account.</string>
     <string name="onboarding_setup_account_terms">You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our %1$s and %2$s.</string>
+    <string name="onboarding_setup_account_terms_no_google">You must be 18 or older to sign in. If you\u2019re new, continuing with email creates an account and means you agree to our %1$s and %2$s.</string>
     <string name="onboarding_setup_account_guest">Continue as guest</string>
     <string name="onboarding_setup_terms_link">Terms of Service</string>
     <string name="onboarding_setup_privacy_link">Privacy Policy</string>

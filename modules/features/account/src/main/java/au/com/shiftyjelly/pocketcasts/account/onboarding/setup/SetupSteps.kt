@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,10 +38,15 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import au.com.shiftyjelly.pocketcasts.account.onboarding.components.GoogleSignInAvailability
+import au.com.shiftyjelly.pocketcasts.account.onboarding.components.googleSignInAvailability
+import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInButtonViewModel
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.utils.extensions.isGooglePlayServicesAvailableSuccess
+import com.google.android.gms.common.GoogleApiAvailability
 import java.util.Locale
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
@@ -617,10 +623,20 @@ private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val termsTag = stringResource(L10nR.string.onboarding_setup_terms_link)
     val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
-    // Raw pattern: the placeholders stand where the linked names go, so splitting on them gives
-    // exact link positions by construction, in whatever order the locale puts them (the coverage
-    // test pins both placeholders, so a pattern missing either fails the unit test).
-    val pattern = stringResource(L10nR.string.onboarding_setup_account_terms)
+    // When Google sign-in cannot work here (no client ID in the build, no Play Services on the
+    // device), the line leaves Google out — it names only the methods the user can continue
+    // with (docs/specs/accounts.md#apps). Raw pattern: the placeholders stand where the linked
+    // names go, so splitting on them gives exact link positions by construction, in whatever
+    // order the locale puts them (the coverage test pins both placeholders, so a pattern
+    // missing either fails the unit test).
+    val activity = checkNotNull(LocalActivity.current)
+    val googleEnabled = googleSignInAvailability(
+        configured = GoogleSignInButtonViewModel.isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID),
+        playServicesAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailableSuccess(activity),
+    ) == GoogleSignInAvailability.ENABLED
+    val pattern = stringResource(
+        if (googleEnabled) L10nR.string.onboarding_setup_account_terms else L10nR.string.onboarding_setup_account_terms_no_google,
+    )
     val text = buildTermsLinks(
         pattern = pattern,
         termsName = termsTag,

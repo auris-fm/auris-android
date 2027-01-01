@@ -1294,7 +1294,7 @@ Language: zh_TW
     <string name="onboarding_import_podcasts_text">是其他應用程式的內容？將 Podcast 節目隨身帶著聽。</string>
     <string name="onboarding_coming_from_another_app">是其他應用程式的內容？匯入並收聽你的 Podcast 節目。稍後你就可以在設定中執行此操作。</string>
     <string name="onboarding_continue_with_google_error">無法啟動 Google 登入。</string>
-    <string name="onboarding_continue_with_google_unavailable">此版本不支援 Google 登入。</string>
+    <string name="onboarding_continue_with_google_unavailable">此裝置上無法使用 Google 登入。</string>
     <string name="onboarding_find_podcasts">尋找 Podcast</string>
     <string name="onboarding_welcome_recommendations_button">尋找我的下一個 Podcast</string>
     <string name="onboarding_welcome_recommendations_title">探索新事物</string>
@@ -2628,6 +2628,7 @@ Language: zh_TW
     <string name="onboarding_setup_account_example_question">“一個習慣要多久才能養成？”</string>
     <string name="onboarding_setup_account_no_account">沒有帳號也可以繼續收聽並使用語音播放控制。</string>
     <string name="onboarding_setup_account_terms">登入須年滿18歲。如果你是新使用者，繼續使用 Google 或電子郵件即會建立帳號，並表示你同意%1$s和%2$s。</string>
+    <string name="onboarding_setup_account_terms_no_google">登入須年滿18歲。如果你是新使用者，繼續使用電子郵件即會建立帳號，並表示你同意%1$s和%2$s。</string>
     <string name="onboarding_setup_terms_link">服務條款</string>
     <string name="onboarding_setup_privacy_link">隱私權政策</string>
     <string name="onboarding_setup_account_guest">以訪客身分繼續</string>

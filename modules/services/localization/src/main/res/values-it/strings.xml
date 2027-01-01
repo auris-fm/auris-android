@@ -1294,7 +1294,7 @@ Language: it
     <string name="onboarding_import_podcasts_text">Sono provenienti da un\'altra app? Porta i tuoi podcast con te.</string>
     <string name="onboarding_import_podcasts_title">Importa i tuoi podcast</string>
     <string name="onboarding_continue_with_google_error">Impossibile avviare l\'accesso a Google.</string>
-    <string name="onboarding_continue_with_google_unavailable">L’accesso con Google non è disponibile in questa build.</string>
+    <string name="onboarding_continue_with_google_unavailable">L’accesso con Google non è disponibile su questo dispositivo.</string>
     <string name="onboarding_find_podcasts">Trova Podcast</string>
     <string name="onboarding_welcome_recommendations_button">Trova il mio prossimo podcast</string>
     <string name="onboarding_welcome_recommendations_text">Trova podcast nascosti e di tendenza nella nostra pagina Discover selezionata.</string>
@@ -2672,6 +2672,7 @@ Language: it
     <string name="onboarding_setup_account_example_question">“Quanto tempo serve perché un\'abitudine si consolidi?”</string>
     <string name="onboarding_setup_account_no_account">Puoi comunque ascoltare e usare i comandi vocali di riproduzione senza un account.</string>
     <string name="onboarding_setup_account_terms">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
+    <string name="onboarding_setup_account_terms_no_google">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
     <string name="onboarding_setup_terms_link">Termini di servizio</string>
     <string name="onboarding_setup_privacy_link">Informativa sulla privacy</string>
     <string name="onboarding_setup_account_guest">Continua come ospite</string>

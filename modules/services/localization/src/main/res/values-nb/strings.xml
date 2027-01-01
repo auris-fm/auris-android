@@ -216,7 +216,7 @@ Language: nb_NO
     <string name="onboarding_import_from_castbox_step_1">Åpne Castbox.</string>
     <string name="onboarding_import_from_castbox_step_2">Trykk på Personlig-fanen.</string>
     <string name="onboarding_continue_with_google_error">Kan ikke starte Google-pålogging.</string>
-    <string name="onboarding_continue_with_google_unavailable">Google-pålogging er ikke tilgjengelig i denne versjonen.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google-pålogging er ikke tilgjengelig på denne enheten.</string>
     <string name="onboarding_find_podcasts">Finn podcaster</string>
     <string name="plus_trial_duration_free_trial">%s gratis prøveperiode</string>
     <string name="onboarding_log_in">Logg på</string>
@@ -1395,6 +1395,7 @@ Language: nb_NO
     <string name="onboarding_setup_account_example_question">“Hvor lang tid tar det før en vane sitter?”</string>
     <string name="onboarding_setup_account_no_account">Du kan fortsatt lytte og bruke stemmekontrollene for avspilling uten en konto.</string>
     <string name="onboarding_setup_account_terms">Du må være 18 år eller eldre for å logge inn. Hvis du er ny, oppretter fortsettelse med Google eller e-post en konto og betyr at du godtar %1$s og %2$s.</string>
+    <string name="onboarding_setup_account_terms_no_google">Du må være 18 år eller eldre for å logge inn. Hvis du er ny, oppretter fortsettelse med e-post en konto og betyr at du godtar %1$s og %2$s.</string>
     <string name="onboarding_setup_terms_link">Bruksvilkårene</string>
     <string name="onboarding_setup_privacy_link">Personvernerklæringen</string>
     <string name="onboarding_setup_account_guest">Fortsett som gjest</string>

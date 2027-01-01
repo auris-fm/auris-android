@@ -53,8 +53,11 @@ class SetupAccountStepTest {
             }
         }
 
+        // Robolectric has no Play Services, so Google sign-in cannot work here and the line
+        // leaves Google out — it names only the methods the user can continue with
+        // (docs/specs/accounts.md#apps).
         composeTestRule.onNodeWithText(
-            "You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our Terms of Service and Privacy Policy.",
+            "You must be 18 or older to sign in. If you\u2019re new, continuing with email creates an account and means you agree to our Terms of Service and Privacy Policy.",
             substring = true,
         ).assertExists()
     }

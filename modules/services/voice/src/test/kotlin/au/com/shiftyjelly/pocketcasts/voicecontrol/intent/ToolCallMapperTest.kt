@@ -48,9 +48,12 @@ class ToolCallMapperTest {
     }
 
     @Test
-    fun `playback seek relative without delta carries null`() {
-        val result = mapper.map(ToolCall("playback", "seek_relative", emptyMap()))
-        assertEquals(VoiceIntent.Playback.SeekRelative(null), result)
+    fun `playback seek relative without delta refuses to the cloud`() {
+        // Was pinned as SeekRelative(null, null), which the executor's forward
+        // default turned into a forward skip — the wrong way for a backward
+        // request that lost its direction word. Now refused; the router
+        // defers the null to the cloud.
+        assertNull(mapper.map(ToolCall("playback", "seek_relative", emptyMap())))
     }
 
     @Test
@@ -264,5 +267,30 @@ class ToolCallMapperTest {
         assertEquals("sleep", call!!.name)
         assertEquals("set", call.action)
         assertEquals(30, call.intParam("minutes"))
+    }
+
+    @Test
+    fun `map seekRelative direction only still maps`() {
+        // "go back": no amount, direction states the way — the sink applies
+        // its own interval in that direction. Not refused.
+        val mapped = mapper.map(ToolCall("playback", "seek_relative", mapOf("direction" to "backward")))
+        assertEquals(VoiceIntent.Playback.SeekRelative(null, "backward"), mapped)
+    }
+
+    @Test
+    fun `map seekRelative with unknown direction and no amount refuses to the cloud`() {
+        // Direction values can arrive from model params, not only from the
+        // extractor's own tables: with no amount, anything but exactly
+        // "forward"/"backward" would fall to the executor's forward branch.
+        for (bad in listOf("back", "rewind", "", "Behind")) {
+            assertNull(mapper.map(ToolCall("playback", "seek_relative", mapOf("direction" to bad))))
+        }
+    }
+
+    @Test
+    fun `map seekRelative amount only still maps`() {
+        // The sign carries the direction ("back that up a minute" → -60).
+        val mapped = mapper.map(ToolCall("playback", "seek_relative", mapOf("delta_seconds" to -60)))
+        assertEquals(VoiceIntent.Playback.SeekRelative(-60, null), mapped)
     }
 }

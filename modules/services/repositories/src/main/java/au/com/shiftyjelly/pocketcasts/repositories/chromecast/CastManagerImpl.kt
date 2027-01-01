@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.chromecast
 
 import android.content.Context
 import androidx.core.content.ContextCompat
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.eventhorizon.ChromecastStartedCastingEvent
 import com.automattic.eventhorizon.ChromecastStoppedCastingEvent
@@ -24,6 +25,7 @@ import timber.log.Timber
 class CastManagerImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val eventHorizon: EventHorizon,
+    private val castContextLoader: CastContextLoader,
 ) : CastManager {
 
     private val sessionManagerListener = CastSessionManagerListener()
@@ -33,13 +35,19 @@ class CastManagerImpl @Inject constructor(
     override val isConnectedFlow: StateFlow<Boolean> = _isConnectedFlow.asStateFlow()
 
     init {
-        try {
-            val executor = ContextCompat.getMainExecutor(context)
-            CastContext.getSharedInstance(context, executor)
-                .addOnFailureListener { e -> LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}") }
-                .addOnSuccessListener { castContext -> castContext.sessionManager.addSessionManagerListener(sessionManagerListener) }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to setup Chromecast.")
+        // The Cast entrypoints are off (see CastEntrypoint), so this load never runs for release:
+        // CastContext.getSharedInstance binds to Google Play services and can block the calling
+        // thread for seconds — the ANR trace of a cold start showed the main thread inside it.
+        // The loader seam exists so tests can observe construction without GMS.
+        if (CastEntrypoint.ENABLED) {
+            try {
+                val executor = ContextCompat.getMainExecutor(context)
+                castContextLoader.load(context, executor)
+                    .addOnFailureListener { e -> LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}") }
+                    .addOnSuccessListener { castContext -> castContext.sessionManager.addSessionManagerListener(sessionManagerListener) }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to setup Chromecast.")
+            }
         }
     }
 
@@ -100,6 +108,8 @@ class CastManagerImpl @Inject constructor(
     }
 
     private fun getSessionManager(): SessionManager? {
+        // The entrypoints are off: never touch GMS's CastContext from the play paths.
+        if (!CastEntrypoint.ENABLED) return null
         if (!castAvailable()) return null
         return try {
             CastContext.getSharedInstance()?.sessionManager

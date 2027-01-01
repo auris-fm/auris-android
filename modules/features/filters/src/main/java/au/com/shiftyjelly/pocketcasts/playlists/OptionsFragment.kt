@@ -35,6 +35,7 @@ import au.com.shiftyjelly.pocketcasts.playlists.component.PlaylistOption
 import au.com.shiftyjelly.pocketcasts.playlists.component.PlaylistOptionsColumn
 import au.com.shiftyjelly.pocketcasts.playlists.component.PlaylistSortOptionsColumn
 import au.com.shiftyjelly.pocketcasts.playlists.manual.EditPlaylistFragment
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.Playlist
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.availableSortTypes
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
@@ -116,17 +117,19 @@ class OptionsFragment : BaseDialogFragment() {
         return remember(playlistType, sortType, playlist.metadata) {
             val hasEpisodes = episodeCount > 0
             buildList {
-                add(
-                    PlaylistOption(
-                        title = getString(LR.string.chromecast),
-                        iconId = IR.drawable.ic_chrome_cast,
-                        onClick = {
-                            viewModel.trackChromeCastTapped()
-                            viewModel.startChromeCast()
-                            dismiss()
-                        },
-                    ),
-                )
+                if (CastEntrypoint.ENABLED) {
+                    add(
+                        PlaylistOption(
+                            title = getString(LR.string.chromecast),
+                            iconId = IR.drawable.ic_chrome_cast,
+                            onClick = {
+                                viewModel.trackChromeCastTapped()
+                                viewModel.startChromeCast()
+                                dismiss()
+                            },
+                        ),
+                    )
+                }
                 if (hasEpisodes) {
                     add(
                         PlaylistOption(

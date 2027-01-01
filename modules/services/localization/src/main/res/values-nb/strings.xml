@@ -216,6 +216,7 @@ Language: nb_NO
     <string name="onboarding_import_from_castbox_step_1">Åpne Castbox.</string>
     <string name="onboarding_import_from_castbox_step_2">Trykk på Personlig-fanen.</string>
     <string name="onboarding_continue_with_google_error">Kan ikke starte Google-pålogging.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google-pålogging er ikke tilgjengelig på denne enheten.</string>
     <string name="onboarding_find_podcasts">Finn podcaster</string>
     <string name="plus_trial_duration_free_trial">%s gratis prøveperiode</string>
     <string name="onboarding_log_in">Logg på</string>
@@ -1368,7 +1369,7 @@ Language: nb_NO
     <string name="onboarding_setup_headset_waiting">Venter på en ekstern mikrofon</string>
     <string name="onboarding_setup_headset_no_mic_hint">Du kan fortsatt lytte uten mikrofon.</string>
     <string name="onboarding_setup_headset_waiting_body">Når mikrofonen kobles til, vises navnet her.</string>
-    <string name="onboarding_setup_listen_without_voice">Lytt uten stemme</string>
+    <string name="onboarding_setup_listen_without_voice">Hopp over stemmestyring</string>
     <string name="onboarding_setup_continue">Fortsett</string>
     <string name="onboarding_setup_microphone_title">Bruk stemmen mens du lytter.</string>
     <string name="onboarding_setup_microphone_router_title">Når du stiller et spørsmål</string>
@@ -1393,7 +1394,7 @@ Language: nb_NO
     <string name="onboarding_setup_account_lead">Spør om det du nettopp hørte, uten å ta fram telefonen.</string>
     <string name="onboarding_setup_account_example_question">“Hvor lang tid tar det før en vane sitter?”</string>
     <string name="onboarding_setup_account_no_account">Du kan fortsatt lytte og bruke stemmekontrollene for avspilling uten en konto.</string>
-    <string name="onboarding_setup_account_terms">Du må være 18 år eller eldre for å logge inn. Hvis du er ny, oppretter fortsettelse med Google eller e-post en konto og betyr at du godtar %1$s og %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Du må være 18 år eller eldre for å logge inn. Hvis du er ny, oppretter fortsettelse med Google eller e-post en konto og betyr at du godtar %1$s og %2$s.</string>
     <string name="onboarding_setup_terms_link">Bruksvilkårene</string>
     <string name="onboarding_setup_privacy_link">Personvernerklæringen</string>
     <string name="onboarding_setup_account_guest">Fortsett som gjest</string>
@@ -1437,4 +1438,11 @@ Language: nb_NO
     <string name="voice_control_model_not_for_language">Ikke tilgjengelig for dette språket</string>
     <string name="voice_control_backend_ready">%1$s klar</string>
     <string name="voice_control_backend_model_missing">Modellen %1$s mangler</string>
+    <string name="sign_in_email_code_title">Logg inn med e-post</string>
+    <string name="sign_in_email_code_sent">Hvis %1$s kan motta e-post, har vi sendt en 6-sifret kode. Den er gyldig i 10 minutter.</string>
+    <string name="sign_in_email_code_field">6-sifret kode</string>
+    <string name="sign_in_email_code_submit">Logg inn</string>
+    <string name="sign_in_email_code_resend">Send koden på nytt</string>
+    <string name="sign_in_email_code_change_email">Bruk en annen e-postadresse</string>
+    <string name="onboarding_setup_sign_in_connection_error">Sjekk tilkoblingen og prøv igjen</string>
 </resources>

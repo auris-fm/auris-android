@@ -1294,6 +1294,7 @@ Language: sv_SE
     <string name="onboarding_import_podcasts_text">Kommer du från en annan app? Ta dina podcasts med dig.</string>
     <string name="onboarding_import_podcasts_title">Importera dina podcasts</string>
     <string name="onboarding_continue_with_google_error">Det gick inte att starta Google-inloggningen.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google-inloggning är inte tillgänglig på den här enheten.</string>
     <string name="onboarding_find_podcasts">Hitta podcasts</string>
     <string name="onboarding_welcome_recommendations_button">Hitta min nästa podcast</string>
     <string name="onboarding_welcome_recommendations_text">Du kan hitta både mindre kända och trendande podcasts på vår kurerade Upptäck-sida.</string>
@@ -2645,7 +2646,7 @@ Language: sv_SE
     <string name="onboarding_setup_headset_waiting">Väntar på en extern mikrofon</string>
     <string name="onboarding_setup_headset_no_mic_hint">Du kan lyssna utan mikrofon.</string>
     <string name="onboarding_setup_headset_waiting_body">När mikrofonen ansluts visas namnet här.</string>
-    <string name="onboarding_setup_listen_without_voice">Lyssna utan röst</string>
+    <string name="onboarding_setup_listen_without_voice">Hoppa över röststyrning</string>
     <string name="onboarding_setup_continue">Fortsätt</string>
     <string name="onboarding_setup_microphone_title">Använd din röst medan du lyssnar.</string>
     <string name="onboarding_setup_microphone_router_title">När du ställer en fråga</string>
@@ -2670,7 +2671,7 @@ Language: sv_SE
     <string name="onboarding_setup_account_lead">Fråga om det du just lyssnade på utan att ta telefonen.</string>
     <string name="onboarding_setup_account_example_question">“Hur lång tid tar det innan en vana sitter?”</string>
     <string name="onboarding_setup_account_no_account">Du kan fortfarande lyssna och använda röstkontrollerna för uppspelning utan ett konto.</string>
-    <string name="onboarding_setup_account_terms">Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar fortsättning med Google eller e-post ett konto och innebär att du godkänner %1$s och %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar fortsättning med Google eller e-post ett konto och innebär att du godkänner %1$s och %2$s.</string>
     <string name="onboarding_setup_terms_link">Användarvillkoren</string>
     <string name="onboarding_setup_privacy_link">Integritetspolicyn</string>
     <string name="onboarding_setup_account_guest">Fortsätt som gäst</string>
@@ -2714,4 +2715,11 @@ Language: sv_SE
     <string name="voice_control_model_not_for_language">Inte tillgänglig för det här språket</string>
     <string name="voice_control_backend_ready">%1$s redo</string>
     <string name="voice_control_backend_model_missing">Modellen %1$s saknas</string>
+    <string name="sign_in_email_code_title">Logga in med e-post</string>
+    <string name="sign_in_email_code_sent">Om %1$s kan ta emot e-post har vi skickat en 6-siffrig kod. Den är giltig i 10 minuter.</string>
+    <string name="sign_in_email_code_field">6-siffrig kod</string>
+    <string name="sign_in_email_code_submit">Logga in</string>
+    <string name="sign_in_email_code_resend">Skicka koden igen</string>
+    <string name="sign_in_email_code_change_email">Använd en annan e-postadress</string>
+    <string name="onboarding_setup_sign_in_connection_error">Kontrollera anslutningen och försök igen</string>
 </resources>

@@ -1294,6 +1294,7 @@ Language: nl
     <string name="onboarding_import_podcasts_text">Afkomstig van een andere app? Neem je podcasts overal mee naartoe.</string>
     <string name="onboarding_import_podcasts_title">Importeer je podcasts</string>
     <string name="onboarding_continue_with_google_error">Kan het aanmeldingsscherm van Google niet opstarten.</string>
+    <string name="onboarding_continue_with_google_unavailable">Inloggen met Google is niet beschikbaar op dit apparaat.</string>
     <string name="onboarding_find_podcasts">Vind podcasts</string>
     <string name="onboarding_welcome_recommendations_button">Vind mijn volgende podcast</string>
     <string name="onboarding_welcome_recommendations_text">Vind geheime en trending podcasts in onze handmatig samengestelde Ontdekkingspagina.</string>
@@ -2645,7 +2646,7 @@ Language: nl
     <string name="onboarding_setup_headset_waiting">Wachten op een externe microfoon</string>
     <string name="onboarding_setup_headset_no_mic_hint">Je kunt ook zonder microfoon luisteren.</string>
     <string name="onboarding_setup_headset_waiting_body">Zodra de microfoon verbonden is, zie je hier de naam.</string>
-    <string name="onboarding_setup_listen_without_voice">Luisteren zonder stem</string>
+    <string name="onboarding_setup_listen_without_voice">Spraakbediening overslaan</string>
     <string name="onboarding_setup_continue">Doorgaan</string>
     <string name="onboarding_setup_microphone_title">Gebruik je stem terwijl je luistert.</string>
     <string name="onboarding_setup_microphone_router_title">Als je een vraag stelt</string>
@@ -2670,7 +2671,7 @@ Language: nl
     <string name="onboarding_setup_account_lead">Vraag naar wat je net hebt gehoord zonder je telefoon vast te pakken.</string>
     <string name="onboarding_setup_account_example_question">“Hoe lang duurt het voordat een gewoonte zit?”</string>
     <string name="onboarding_setup_account_no_account">Je kunt nog steeds luisteren en de spraakbediening voor afspelen gebruiken zonder account.</string>
-    <string name="onboarding_setup_account_terms">Je moet minimaal 18 jaar oud zijn om in te loggen. Als je nieuw bent, maakt doorgaan met Google of e-mail een account aan en betekent dit dat je akkoord gaat met de %1$s en de %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Je moet minimaal 18 jaar oud zijn om in te loggen. Als je nieuw bent, maakt doorgaan met Google of e-mail een account aan en betekent dit dat je akkoord gaat met de %1$s en de %2$s.</string>
     <string name="onboarding_setup_terms_link">Servicevoorwaarden</string>
     <string name="onboarding_setup_privacy_link">Privacybeleid</string>
     <string name="onboarding_setup_account_guest">Doorgaan als gast</string>
@@ -2714,4 +2715,11 @@ Language: nl
     <string name="voice_control_model_not_for_language">Niet beschikbaar voor deze taal</string>
     <string name="voice_control_backend_ready">%1$s gereed</string>
     <string name="voice_control_backend_model_missing">Model %1$s ontbreekt</string>
+    <string name="sign_in_email_code_title">Inloggen met e-mail</string>
+    <string name="sign_in_email_code_sent">Als %1$s e-mail kan ontvangen, hebben we een 6-cijferige code gestuurd. Deze is 10 minuten geldig.</string>
+    <string name="sign_in_email_code_field">6-cijferige code</string>
+    <string name="sign_in_email_code_submit">Inloggen</string>
+    <string name="sign_in_email_code_resend">Code opnieuw versturen</string>
+    <string name="sign_in_email_code_change_email">Een ander e-mailadres gebruiken</string>
+    <string name="onboarding_setup_sign_in_connection_error">Controleer je verbinding en probeer het opnieuw</string>
 </resources>

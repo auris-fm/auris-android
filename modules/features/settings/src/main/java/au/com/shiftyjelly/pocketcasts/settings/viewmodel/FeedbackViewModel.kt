@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.di.IoDispatcher
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,18 +21,21 @@ import kotlinx.coroutines.withContext
 /**
  * The feedback form's state (feedback-and-error-triage.md, What the apps send).
  *
- * Send stays disabled until the message has text. An accepted report ends in [State.sent] (the
- * SDK queues and retries while offline, so the form says it will be sent); a refusal keeps the
- * message and ends in [State.failed], and the user can send again. The draft lives in
- * [SavedStateHandle], so a process death while typing does not lose what the user wrote.
+ * Send stays disabled until the message has text, and always when the build has no Sentry DSN
+ * (local builds): there is nowhere to send the report, and the form says so. An accepted
+ * report ends in [State.sent] (the SDK queues and retries while offline, so the form says it
+ * will be sent); a refusal keeps the message and ends in [State.failed], and the user can send
+ * again. The draft lives in [SavedStateHandle], so a process death while typing does not lose
+ * what the user wrote.
  */
 @HiltViewModel
 class FeedbackViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val feedbackSender: FeedbackSender,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @Named("sentryDsn") private val sentryDsn: String,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(State(message = savedStateHandle[KEY_DRAFT] ?: ""))
+    private val mutableState = MutableStateFlow(State(message = savedStateHandle[KEY_DRAFT] ?: "", unavailable = sentryDsn.isBlank()))
     val state: StateFlow<State> = mutableState.asStateFlow()
 
     fun onMessageChange(message: String) {
@@ -67,9 +71,10 @@ class FeedbackViewModel @Inject constructor(
         val isSending: Boolean = false,
         val sent: Boolean = false,
         val failed: Boolean = false,
+        val unavailable: Boolean = false,
     ) {
-        val canSend: Boolean get() = message.isNotBlank() && !isSending && !sent
-        val isEditable: Boolean get() = !isSending && !sent
+        val canSend: Boolean get() = message.isNotBlank() && !isSending && !sent && !unavailable
+        val isEditable: Boolean get() = !isSending && !sent && !unavailable
     }
 
     private companion object {

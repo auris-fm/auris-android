@@ -213,6 +213,7 @@ import au.com.shiftyjelly.pocketcasts.views.helper.HasBackstack
 import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
 import com.automattic.eventhorizon.EndOfYearModalDismissedEvent
@@ -346,6 +347,9 @@ class MainActivity :
 
     @Inject
     lateinit var termsAcceptanceGate: TermsAcceptanceGate
+
+    @Inject
+    lateinit var signInRequestSignal: SignInRequestSignal
 
     @Inject
     lateinit var eventHorizon: EventHorizon
@@ -711,6 +715,13 @@ class MainActivity :
                         if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
                             showTermsForegroundDialog()
                         }
+                    }
+                }
+                launch {
+                    signInRequestSignal.requests.collect {
+                        // A signed-out voice turn was refused: the spec's sign-in sheet
+                        // (docs/specs/onboarding.md) opens over whatever the user was doing.
+                        openOnboardingFlow(OnboardingFlow.LoggedOut)
                     }
                 }
                 viewModel.hasUnseenWhatsNew.collect { hasUnseen ->

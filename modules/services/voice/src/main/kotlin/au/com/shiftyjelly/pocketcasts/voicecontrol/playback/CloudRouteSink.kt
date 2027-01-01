@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnRoute
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
@@ -18,6 +19,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDia
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.ResolvedSpokenLine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
@@ -50,6 +52,14 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDia
 class CloudRouteSink internal constructor(
     private val resolveBaseUrl: () -> String,
     private val tokenProvider: CloudTokenProviding,
+    /**
+     * Whether a signed-in account backs this turn (docs/specs/onboarding.md): a signed-out
+     * question is refused client-side with the sign-in line and the sign-in sheet, and is
+     * never sent. Read at the turn's entry, like iOS reads its account gate.
+     */
+    private val isSignedIn: () -> Boolean = { true },
+    /** Invoked when a signed-out turn is refused: presents the sign-in sheet. */
+    private val onSignInRequired: () -> Unit = {},
     private val playbackSink: VoicePlaybackSink,
     private val fingerprintTimingManager: FingerprintTimingManager,
     private val playbackContextProvider: PlaybackContextProvider,
@@ -192,6 +202,10 @@ class CloudRouteSink internal constructor(
         // forces the gate's graph edge on construction and tests construct without Hilt. The
         // callback is derived here, not injected as a lambda — Dagger cannot provide one.
         termsAcceptanceGate: dagger.Lazy<TermsAcceptanceGate>? = null,
+        // Production wiring for [isSignedIn] and [onSignInRequired], same lazy pattern as the
+        // terms gate: tests construct without Hilt; Dagger cannot provide a lambda.
+        syncManager: dagger.Lazy<SyncManager>? = null,
+        signInRequestSignal: dagger.Lazy<SignInRequestSignal>? = null,
     ) : this(
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,
@@ -220,6 +234,8 @@ class CloudRouteSink internal constructor(
         seekCorrectionScope = seekCorrectionScope,
         earlyConnectionOpener = earlyConnectionOpener,
         onTermsOutdated = termsAcceptanceGate?.let { lazy -> { lazy.get().markOutdated() } },
+        isSignedIn = { syncManager?.get()?.isLoggedIn() ?: true },
+        onSignInRequired = { signInRequestSignal?.get()?.request() },
     )
 
     /**
@@ -665,6 +681,26 @@ class CloudRouteSink internal constructor(
                     VoiceResponse.Earcon(EarconId.ERROR)
                 } else {
                     VoiceResponse.Spoken(soon.text, soon.languageTag)
+                },
+                action = CloudRouteActionOutcome.None,
+                succeeded = false,
+            )
+        }
+        // SIGNED-OUT GATE (docs/specs/onboarding.md): a signed-out user's question says the
+        // sign-in line and presents the sheet, and is never sent — the server's `unauthorized`
+        // code stays a Generic retryable (a signed-IN user with an expired token owes the
+        // silent refresh, not a sign-in prompt), so the account state is read HERE, at the
+        // entry, like iOS's AccountBlock.signedOut. The utterance's language decides the
+        // wording, like every other spoken line.
+        if (!isSignedIn()) {
+            val resolved = templateResolver.resolveLocalized(KEY_SIGN_IN_REQUIRED, prepared?.sourceLanguage ?: uiLanguage)
+            onSignInRequired()
+            Timber.i("[CloudRoute] turn refused: signed out; sign-in requested")
+            return CloudTurnResult(
+                feedback = if (resolved.text.isBlank()) {
+                    VoiceResponse.Earcon(EarconId.ERROR)
+                } else {
+                    VoiceResponse.Spoken(resolved.text, resolved.languageTag)
                 },
                 action = CloudRouteActionOutcome.None,
                 succeeded = false,
@@ -2706,6 +2742,7 @@ class CloudRouteSink internal constructor(
         private const val KEY_CLOUD_ERROR_PREFIX = "cloud_error_"
         private const val KEY_CLOUD_ERROR_GENERIC = "cloud_error_generic"
         private const val KEY_CLOUD_INCOMPLETE_TURN = "general.cloud_incomplete_turn"
+        private const val KEY_SIGN_IN_REQUIRED = "general.sign_in_required"
 
         /**
          * Reference-time difference under which a converged mapping counts as ON the target, so no

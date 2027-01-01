@@ -6,9 +6,12 @@ import android.graphics.PorterDuffColorFilter
 import android.view.Menu
 import android.view.MenuItem
 import androidx.annotation.ColorInt
+import androidx.core.view.MenuItemCompat
 import androidx.core.view.children
 import androidx.core.view.iterator
+import androidx.mediarouter.app.MediaRouteActionProvider
 import androidx.mediarouter.app.MediaRouteButton
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import com.google.android.gms.cast.framework.CastButtonFactory
 import timber.log.Timber
 
@@ -40,11 +43,17 @@ fun Menu.tintIcons(@ColorInt color: Int, excludeMenuItems: List<Int>? = null) {
 }
 
 private fun Menu.findChromeCastItem(): MenuItem? {
-    return this.children.firstOrNull { it.actionView is MediaRouteButton }
+    return this.children.firstOrNull { it.actionView is MediaRouteButton || MenuItemCompat.getActionProvider(it) is MediaRouteActionProvider }
 }
 
 fun Menu.setupChromeCastButton(context: Context?, onClick: () -> Unit) {
     context ?: return
+    if (!CastEntrypoint.ENABLED) {
+        // The Cast entrypoint is off: hide the inflated media route item, so no empty action
+        // slot or "Play on" overflow entry is left behind, whatever MediaRouter finds.
+        findChromeCastItem()?.isVisible = false
+        return
+    }
     try {
         val menuItem = findChromeCastItem() ?: return
         CastButtonFactory.setUpMediaRouteButton(context, this, menuItem.itemId)

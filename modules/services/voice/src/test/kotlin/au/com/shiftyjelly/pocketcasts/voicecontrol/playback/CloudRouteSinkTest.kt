@@ -3275,6 +3275,49 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a signed-out turn speaks the sign-in line, opens the sheet, and is never sent`() = runTest {
+        val deps = TestDeps(signedIn = false)
+
+        val result = deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        // The spec's sign-in line (docs/specs/onboarding.md), not the generic refusal.
+        assertEquals(VoiceResponse.Spoken("Sign in to ask about episodes", "en"), result.feedback)
+        assertFalse(result.succeeded)
+        // The turn never reaches the route: a signed-out question has nothing to send.
+        assertEquals(0, deps.routeCalls.size)
+        // The sheet is requested once for the refusal.
+        assertEquals(1, deps.signInRequests)
+    }
+
+    @Test
+    fun `a signed-in turn is not gated by the sign-in sheet`() = runTest {
+        val deps = TestDeps(signedIn = true)
+
+        deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(0, deps.signInRequests)
+        assertEquals(1, deps.routeCalls.size)
+    }
+
+    @Test
+    fun `a signed-in turn refused unauthorized refreshes silently with the generic line`() = runTest {
+        // Signed in, but the route rejects the credential: the silent refresh and a re-send are
+        // the contract's answer (cloud-assistant.md classifies unauthorized as Generic), so the
+        // turn WAS sent and no sign-in line or sheet may appear.
+        val deps = TestDeps(
+            signedIn = true,
+            events = flowOf(CloudRouteEvent.Error("unauthorized", "")),
+        )
+
+        val result = deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), result.feedback)
+        assertFalse(result.succeeded)
+        assertEquals(1, deps.routeCalls.size)
+        assertEquals(0, deps.signInRequests)
+    }
+
+    @Test
     fun `a budget refusal speaks its own line rather than the generic one`() = runTest {
         // The shared fixture supplies both the code's line and the generic one, so this asserts
         // which the sink picks. The quota case is already covered by
@@ -4952,6 +4995,10 @@ class CloudRouteSinkTest {
         var events: kotlinx.coroutines.flow.Flow<CloudRouteEvent> = flowOf(CloudRouteEvent.Done(0, 0)),
         /** Whether the host app is playing while this turn runs. */
         var hostPlaying: Boolean = true,
+        /** Whether a signed-in account backs the turn (docs/specs/onboarding.md gate). */
+        var signedIn: Boolean = true,
+        /** Times the sink asked for the sign-in sheet; observed by the signed-out cases. */
+        var signInRequests: Int = 0,
 
         /** Play/pause/stop commands issued from outside the voice path. */
         var commandRevision: Long = 0,
@@ -5054,6 +5101,8 @@ class CloudRouteSinkTest {
             templateResolver = templateResolver,
             currentLocale = localeProvider,
             isHostPlaying = { host.playing },
+            isSignedIn = { signedIn },
+            onSignInRequired = { signInRequests += 1 },
             elapsedNowMs = { wallClockMs },
             onsetClockNowMs = { wallClockMs },
             playbackCommandRevision = { commandRevision },

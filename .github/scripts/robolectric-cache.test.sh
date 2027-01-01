@@ -200,7 +200,7 @@ for need in "$DERIVED_TAG" 'never pushed'; do
     FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
   fi
 done
-for need in 'ANDROID_HOME=/opt/android-sdk-linux' '/home/buildkite/.gradle-cache:/gradle-home' '/home/buildkite/.m2-cache:/m2'; do
+for need in 'ANDROID_HOME=/opt/android-sdk-linux' '/home/buildkite/.gradle-cache-$${BUILDKITE_AGENT_NAME}:/gradle-home' 'expand-volume-vars: true' '/home/buildkite/.m2-cache:/m2'; do
   if grep -qF "$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
     PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else

@@ -61,6 +61,14 @@ class FeedbackPageTest {
     }
 
     @Test
+    fun `an unavailable build shows the note and keeps Send off`() {
+        setContent(FeedbackViewModel.State(message = "The player stops", unavailable = true))
+
+        composeTestRule.onNodeWithText("Feedback isn't available in this build.").assertExists()
+        composeTestRule.onNodeWithText("Send").assertIsNotEnabled()
+    }
+
+    @Test
     fun `a refused report keeps the message and shows the failure line`() {
         setContent(FeedbackViewModel.State(message = "The player stops", failed = true))
 

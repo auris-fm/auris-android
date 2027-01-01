@@ -108,6 +108,26 @@ class GoogleSignInUnavailableButtonTest {
         composeTestRule.onNodeWithText(label).assertIsNotEnabled()
         composeTestRule.onNodeWithText(note).assertIsDisplayed()
     }
+
+    @Test
+    fun `the disabled button keeps the caller's label`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                GoogleSignInButtonFor(
+                    availability = GoogleSignInAvailability.UNAVAILABLE,
+                    activity = composeTestRule.activity,
+                    flow = OnboardingFlow.InitialOnboarding,
+                    filled = true,
+                    includePadding = false,
+                    onComplete = { _, _ -> },
+                    label = "Sign up with Google",
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Sign up with Google").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sign up with Google").assertIsNotEnabled()
+    }
 }
 
 /**

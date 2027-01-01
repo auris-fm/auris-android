@@ -109,6 +109,7 @@ internal fun GoogleSignInButtonFor(
         // choice does not vanish without explanation.
         GoogleSignInUnavailableButton(
             filled = filled,
+            label = label,
             modifier = modifier,
             fontSize = fontSize,
             includePadding = includePadding,
@@ -247,11 +248,11 @@ private fun GoogleFilledButton(
 @Composable
 internal fun GoogleSignInUnavailableButton(
     filled: Boolean,
+    label: String,
     modifier: Modifier = Modifier,
     includePadding: Boolean = true,
     fontSize: TextUnit? = null,
 ) {
-    val label = stringResource(LR.string.onboarding_continue_with_google)
     Column(modifier = modifier) {
         if (filled) {
             GoogleFilledButton(
@@ -271,7 +272,12 @@ internal fun GoogleSignInUnavailableButton(
                 border = BorderStroke(2.dp, MaterialTheme.theme.colors.primaryInteractive03.copy(alpha = 0.5f)),
                 fontSize = fontSize,
                 includePadding = includePadding,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.theme.colors.primaryText01.copy(alpha = 0.5f)),
+                // Material's disabled content colour is onSurface at 38%, not the theme text
+                // colour: name the same 0.5 the border uses so the label and border match in
+                // both themes.
+                colors = ButtonDefaults.outlinedButtonColors(
+                    disabledContentColor = MaterialTheme.theme.colors.primaryText01.copy(alpha = 0.5f),
+                ),
                 onClick = {},
                 modifier = Modifier,
             )

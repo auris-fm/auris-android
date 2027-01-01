@@ -99,8 +99,8 @@ steps:
           # `$$` defers the variable to the job's own agent; the plugin expands it.
           expand-volume-vars: true
           volumes:
-            - "/home/buildkite/.gradle-cache-$${BUILDKITE_AGENT_NAME}:/gradle-home"
-            - "/home/buildkite/.m2-cache:/m2"
+            - "$${GRADLE_CACHE_HOST_PATH:-/home/buildkite/.gradle-cache-$${BUILDKITE_AGENT_NAME}}:/gradle-home"
+            - "$${M2_CACHE_HOST_PATH:-/home/buildkite/.m2-cache}:/m2"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"

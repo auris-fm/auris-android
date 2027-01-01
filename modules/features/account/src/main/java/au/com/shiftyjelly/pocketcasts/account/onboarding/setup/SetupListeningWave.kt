@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -45,25 +46,29 @@ internal const val SETUP_WAVE_PHASE_STEP = 1f / 28f
  * wave stays still.
  */
 @Composable
+internal fun setupWavePhase(reduceMotion: Boolean): State<Float> {
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            phase.floatValue = 0f
+            return@LaunchedEffect
+        }
+        while (true) {
+            phase.floatValue = (phase.floatValue + SETUP_WAVE_PHASE_STEP) % 1f
+            delay(SETUP_WAVE_FRAME_MS)
+        }
+    }
+    return phase
+}
+
+@Composable
 fun SetupListeningWave(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
     color: Color? = null,
     level: Float = 0f,
 ) {
-    var phase by remember { mutableFloatStateOf(0f) }
-    // Reduce Motion means a still wave: stop stepping and settle back to phase 0 instead of
-    // freezing mid-sweep.
-    LaunchedEffect(Unit) {
-        while (true) {
-            if (reduceMotion) {
-                phase = 0f
-            } else {
-                phase = (phase + SETUP_WAVE_PHASE_STEP) % 1f
-            }
-            delay(SETUP_WAVE_FRAME_MS)
-        }
-    }
+    val phase = setupWavePhase(reduceMotion)
     val waveColor: Color = color ?: MaterialTheme.theme.colors.primaryText01
 
     Canvas(
@@ -79,7 +84,7 @@ fun SetupListeningWave(
         val path = Path()
         var x = 0f
         while (x <= width) {
-            val angle = (x / width) * PI * 4 + phase * 2 * PI * 4
+            val angle = (x / width) * PI * 4 + phase.value * 2 * PI * 4
             val y = mid + amplitude * sin(angle).toFloat()
             if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
             x += 2f

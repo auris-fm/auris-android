@@ -1267,6 +1267,7 @@ Language: el_GR
     <string name="onboarding_bring_your_podcasts">Φέρε τα podcast σου μαζί</string>
     <string name="onboarding_coming_from_another_app">Έρχεσαι από άλλη εφαρμογή; Κάνε εισαγωγή των podcast σου και άρχισε να ακούς. Μπορείς πάντα να το κάνεις αυτό αργότερα στις Ρυθμίσεις.</string>
     <string name="onboarding_continue_with_google_error">Αδυναμία εκκίνησης της σύνδεσης Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">Η σύνδεση με Google δεν είναι διαθέσιμη σε αυτή την έκδοση.</string>
     <string name="onboarding_find_podcasts">Βρες Podcasts</string>
     <string name="onboarding_welcome_get_you_listening">Καλωσήρθες, τώρα ας σου βρούμε κάτι να ακούσεις!</string>
     <string name="onboarding_welcome_get_you_listening_plus">Σε ευχαριστουμε, τώρα ας σε βάλουμε να ακούσεις!</string>

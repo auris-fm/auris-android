@@ -1294,6 +1294,7 @@ Language: pt_BR
     <string name="onboarding_import_podcasts_title">Importe seus podcasts</string>
     <string name="onboarding_import_from_castbox_step_1">Abra o Castbox.</string>
     <string name="onboarding_continue_with_google_error">Não foi possível iniciar o login do Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">O login com o Google não está disponível nesta versão.</string>
     <string name="onboarding_find_podcasts">Encontrar podcasts</string>
     <string name="onboarding_welcome_recommendations_button">Encontrar meu próximo podcast</string>
     <string name="onboarding_welcome_recommendations_text">Veja nossa curadoria de podcasts que estão em alta ou que passaram despercebidos na página Explorar.</string>

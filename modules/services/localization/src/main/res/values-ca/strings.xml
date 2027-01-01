@@ -1294,6 +1294,7 @@ Language: ca
     <string name="onboarding_import_from_castbox">Importa des de Castbox</string>
     <string name="onboarding_import_podcasts_button">Importa pòdcasts</string>
     <string name="onboarding_continue_with_google_error">No es pot iniciar la sessió amb Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">L’inici de sessió amb Google no està disponible en aquesta compilació.</string>
     <string name="onboarding_find_podcasts">Troba pòdcasts</string>
     <string name="onboarding_plus_privacy_policy">Política de privadesa</string>
     <string name="onboarding_welcome_get_you_listening">Benvingut. I ara, a escoltar!</string>

@@ -1294,6 +1294,7 @@ Language: ru
     <string name="onboarding_import_podcasts_title">Импортируйте подкасты</string>
     <string name="onboarding_import_from_castbox_step_2">Нажмите вкладку \"Личное\".</string>
     <string name="onboarding_continue_with_google_error">Не удалось запустить вход Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">Вход через Google недоступен в этой сборке.</string>
     <string name="onboarding_find_podcasts">Поиск подкастов</string>
     <string name="onboarding_welcome_recommendations_button">Найти следующий подкаст</string>
     <string name="onboarding_welcome_recommendations_text">На странице поиска мы собрали для вас набирающие обороты и уже популярные подкасты.</string>

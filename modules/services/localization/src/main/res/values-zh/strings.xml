@@ -1294,6 +1294,7 @@ Language: zh_CN
     <string name="onboarding_import_podcasts_title">导入您的播客</string>
     <string name="onboarding_import_podcasts_button">导入播客</string>
     <string name="onboarding_continue_with_google_error">无法启动 Google 登录。</string>
+    <string name="onboarding_continue_with_google_unavailable">此版本不支持 Google 登录。</string>
     <string name="onboarding_find_podcasts">查找播客</string>
     <string name="onboarding_welcome_recommendations_button">查找我的下一个播客</string>
     <string name="onboarding_welcome_recommendations_text">在我们精心策划的“发现”页面中查找低调的和热门播客。</string>

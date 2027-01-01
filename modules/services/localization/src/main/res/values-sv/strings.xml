@@ -1294,6 +1294,7 @@ Language: sv_SE
     <string name="onboarding_import_podcasts_text">Kommer du från en annan app? Ta dina podcasts med dig.</string>
     <string name="onboarding_import_podcasts_title">Importera dina podcasts</string>
     <string name="onboarding_continue_with_google_error">Det gick inte att starta Google-inloggningen.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google-inloggning är inte tillgänglig i den här versionen.</string>
     <string name="onboarding_find_podcasts">Hitta podcasts</string>
     <string name="onboarding_welcome_recommendations_button">Hitta min nästa podcast</string>
     <string name="onboarding_welcome_recommendations_text">Du kan hitta både mindre kända och trendande podcasts på vår kurerade Upptäck-sida.</string>

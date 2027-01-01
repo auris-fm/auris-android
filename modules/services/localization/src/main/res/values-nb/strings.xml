@@ -216,6 +216,7 @@ Language: nb_NO
     <string name="onboarding_import_from_castbox_step_1">Åpne Castbox.</string>
     <string name="onboarding_import_from_castbox_step_2">Trykk på Personlig-fanen.</string>
     <string name="onboarding_continue_with_google_error">Kan ikke starte Google-pålogging.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google-pålogging er ikke tilgjengelig i denne versjonen.</string>
     <string name="onboarding_find_podcasts">Finn podcaster</string>
     <string name="plus_trial_duration_free_trial">%s gratis prøveperiode</string>
     <string name="onboarding_log_in">Logg på</string>

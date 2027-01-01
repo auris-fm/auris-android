@@ -1294,6 +1294,7 @@ Language: ja_JP
     <string name="onboarding_import_podcasts_text">新規ユーザーですか ? ポッドキャストを移すことができます。</string>
     <string name="onboarding_import_podcasts_title">ポッドキャストをインポート</string>
     <string name="onboarding_continue_with_google_error">Google ログインを起動できません。</string>
+    <string name="onboarding_continue_with_google_unavailable">このビルドでは Google ログインは利用できません。</string>
     <string name="onboarding_find_podcasts">ポッドキャストを検索</string>
     <string name="onboarding_welcome_recommendations_button">次のポッドキャストを検索</string>
     <string name="onboarding_welcome_recommendations_text">厳選された Discover ページで、まだ知らない最近人気のポッドキャストを見つけましょう。</string>

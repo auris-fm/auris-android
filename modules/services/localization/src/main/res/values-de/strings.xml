@@ -1294,6 +1294,7 @@ Language: de
     <string name="onboarding_import_podcasts_text">Hast du vorher eine andere App genutzt? Nimm deine Podcasts mit.</string>
     <string name="onboarding_import_podcasts_title">Importiere deine Podcasts</string>
     <string name="onboarding_continue_with_google_error">Das Google-Anmeldungsmodul konnte nicht geöffnet werden.</string>
+    <string name="onboarding_continue_with_google_unavailable">Die Google-Anmeldung ist in diesem Build nicht verfügbar.</string>
     <string name="onboarding_find_podcasts">Podcasts suchen</string>
     <string name="onboarding_welcome_recommendations_button">Meinen nächsten Podcast suchen</string>
     <string name="onboarding_welcome_recommendations_text">Auf unserer handverlesenen Seite „Entdecken“ findest du unbekannte und angesagte Podcasts.</string>

@@ -63,6 +63,7 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_terms_link",
         "onboarding_setup_privacy_link",
         "onboarding_setup_account_guest",
+        "onboarding_continue_with_google_unavailable",
     )
 
     /** Locale folders that carry real translations (English falls back to

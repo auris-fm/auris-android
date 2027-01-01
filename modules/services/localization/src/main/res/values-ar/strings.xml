@@ -1294,6 +1294,7 @@ Language: ar
     <string name="onboarding_import_from_castbox_step_1">افتح Castbox.</string>
     <string name="onboarding_import_from_castbox_step_2">اضغط على علامة تبويب \"شخصي\".</string>
     <string name="onboarding_continue_with_google_error">يتعذر بدء تسجل الدخول إلى غوغل.</string>
+    <string name="onboarding_continue_with_google_unavailable">تسجيل الدخول عبر غوغل غير متاح في هذا الإصدار.</string>
     <string name="onboarding_find_podcasts">العثور على حلقات البودكاست</string>
     <string name="plus_trial_duration_free_trial">إصدار تجريبي %s</string>
     <string name="onboarding_log_in">تسجيل الدخول</string>

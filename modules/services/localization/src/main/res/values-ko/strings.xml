@@ -1294,6 +1294,7 @@ Language: ko_KR
     <string name="onboarding_import_podcasts_title">팟캐스트 가져오기</string>
     <string name="onboarding_import_podcasts_button">팟캐스트 가져오기</string>
     <string name="onboarding_continue_with_google_error">Google 로그인을 시작할 수 없습니다.</string>
+    <string name="onboarding_continue_with_google_unavailable">이 빌드에서는 Google 로그인을 사용할 수 없습니다.</string>
     <string name="onboarding_find_podcasts">팟캐스트 찾기</string>
     <string name="onboarding_welcome_recommendations_text">엄선한 발견 페이지에서 소문 없이 유행하는 팟캐스트를 찾아보세요.</string>
     <string name="onboarding_welcome_recommendations_title">새로운 내용 발견</string>

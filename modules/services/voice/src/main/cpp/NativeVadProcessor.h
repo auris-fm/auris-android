@@ -193,10 +193,12 @@ private:
     /** Frames read from the capture ring buffer since start(); read across threads for diagnostics. */
     std::atomic<int64_t> mFramesConsumed{0};
 
+    /** The most recent frame's input RMS (int16 domain); always stored, read by Kotlin for the mic level. */
+    std::atomic<double> mLastInputRms{0.0};
+
     /** Diagnostics: written by the VAD thread, read by Kotlin. Disabled in release builds. */
     std::atomic<bool> mDiagnosticsEnabled{false};
     std::atomic<double> mLastRms{0.0};
-    std::atomic<double> mLastInputRms{0.0};
     std::atomic<float> mLastScore{0.0f};
     std::atomic<bool> mLastGatePassed{false};
     std::atomic<bool> mLastIsSpeech{false};

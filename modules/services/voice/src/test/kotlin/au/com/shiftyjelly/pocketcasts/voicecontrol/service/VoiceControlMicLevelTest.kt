@@ -2,14 +2,11 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mic.MicLevelReader
-import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -81,24 +78,32 @@ class VoiceControlMicLevelTest {
 
         captureStatus.capturing.value = true
         val job = launch { micLevel.level.collect {} }
-        // One poll of the virtual clock lets the flow emit its first read.
-        repeat(3) { testScheduler.runCurrent() }
+        // 5 poll periods: about 5 reads while the collector is live and capture is running.
+        testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 5)
         val readsWhileCapturing = reader.reads
-        assertTrue("reads while collected and capturing", readsWhileCapturing > 0)
+        assertTrue("reads while collected and capturing", readsWhileCapturing >= 3)
 
         captureStatus.capturing.value = false
-        val readsAfterStop = reader.reads
-        repeat(3) { testScheduler.runCurrent() }
-        assertEquals("still reading after capture stopped", readsAfterStop, reader.reads)
+        // 5 more periods with capture off: the poll must not add any reads.
+        testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 5)
+        assertEquals("still reading after capture stopped", readsWhileCapturing, reader.reads)
         assertEquals("level fell back to 0", 0f, micLevel.level.value)
 
         captureStatus.capturing.value = true
-        repeat(3) { testScheduler.runCurrent() }
-        assertTrue("resumed reading when capture resumed", reader.reads > readsAfterStop)
+        testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 5)
+        assertTrue("resumed reading when capture resumed", reader.reads > readsWhileCapturing)
+
+        // The last collector leaves: within the stop timeout at most the in-flight poll and one
+        // tick can read, and after the timeout no more reads at all.
         job.cancel()
         val readsBeforeLeave = reader.reads
-        repeat(3) { testScheduler.runCurrent() }
-        assertEquals("still reading after the last collector left", readsBeforeLeave, reader.reads)
+        testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 2)
+        testScheduler.runCurrent()
+        val readsAtTimeout = reader.reads
+        assertTrue("reading well past the stop timeout", readsAtTimeout <= readsBeforeLeave + 2)
+        testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 5)
+        testScheduler.runCurrent()
+        assertEquals("kept reading after the stop timeout", readsAtTimeout, reader.reads)
     }
 
     @Test
@@ -108,7 +113,7 @@ class VoiceControlMicLevelTest {
         val micLevel = VoiceControlMicLevel(captureStatus, reader, CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler)))
 
         captureStatus.capturing.value = true
-        repeat(5) { testScheduler.runCurrent() }
+        testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 5)
         assertEquals("polling with nobody collecting", 0, reader.reads)
         assertEquals(0f, micLevel.level.value)
     }

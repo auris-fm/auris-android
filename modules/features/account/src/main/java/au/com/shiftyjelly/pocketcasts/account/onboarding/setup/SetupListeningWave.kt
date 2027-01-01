@@ -1,18 +1,16 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -22,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import au.com.shiftyjelly.pocketcasts.compose.theme
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /** Test tag of the wave step 3 draws while it listens. */
 const val SETUP_LISTENING_WAVE_TEST_TAG = "setup.wake.wave"
@@ -31,6 +30,12 @@ internal const val SETUP_WAVE_QUIET_FLOOR = 0.2f
 
 /** The share of the swing a level drives: [SETUP_WAVE_QUIET_FLOOR] + level × the rest. */
 internal fun setupWaveAmplitudeFraction(level: Float): Float = (SETUP_WAVE_QUIET_FLOOR + level.coerceIn(0f, 1f) * (1f - SETUP_WAVE_QUIET_FLOOR))
+
+/** The wave redraws at about this rate instead of every frame: a sine of this many segments is expensive on software renderers, and [SETUP_WAVE_FRAME_MS] steps look smooth at this scale. */
+internal const val SETUP_WAVE_FRAME_MS = 50L
+
+/** The phase advances this much per [SETUP_WAVE_FRAME_MS] tick: one full sweep in ~1.4 s. */
+internal const val SETUP_WAVE_PHASE_STEP = 1f / 28f
 
 /**
  * The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
@@ -46,20 +51,14 @@ fun SetupListeningWave(
     color: Color? = null,
     level: Float = 0f,
 ) {
-    val phase: Float = if (reduceMotion) {
-        0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "setup_wake_wave")
-        val animated by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "setup_wake_wave_phase",
-        )
-        animated
+    var phase by remember { mutableFloatStateOf(0f) }
+    if (!reduceMotion) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                phase = (phase + SETUP_WAVE_PHASE_STEP) % 1f
+                delay(SETUP_WAVE_FRAME_MS)
+            }
+        }
     }
     val waveColor: Color = color ?: MaterialTheme.theme.colors.primaryText01
 

@@ -59,10 +59,19 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_account_lead",
         "onboarding_setup_account_example_question",
         "onboarding_setup_account_no_account",
-        "onboarding_setup_account_terms",
+        "onboarding_setup_account_age_notice",
         "onboarding_setup_terms_link",
         "onboarding_setup_privacy_link",
         "onboarding_setup_account_guest",
+        "onboarding_continue_with_google_unavailable",
+        "onboarding_setup_sign_in_connection_error",
+        // The email sign-in page shown inside setup must translate in every locale too.
+        "sign_in_email_code_title",
+        "sign_in_email_code_sent",
+        "sign_in_email_code_field",
+        "sign_in_email_code_submit",
+        "sign_in_email_code_resend",
+        "sign_in_email_code_change_email",
     )
 
     /** Locale folders that carry real translations (English falls back to
@@ -92,19 +101,39 @@ class OnboardingStringsCoverageTest {
     }
 
     @Test
-    fun `the terms sentence in every locale places both link placeholders`() {
+    fun `the age notice in every locale keeps both link placeholders`() {
+        // One wording for every device, Google available or not: the notice stays valid because
+        // the disabled Google button keeps its device note.
         assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
         val failures = mutableListOf<String>()
         for (dir in localeDirs) {
-            val match = Regex("name=\"onboarding_setup_account_terms\">([^<]*)</string>")
+            val match = Regex("name=\"onboarding_setup_account_age_notice\">([^<]*)</string>")
                 .find(File(dir, "strings.xml").readText())
             val sentence = match?.groupValues?.get(1)
             if (sentence == null || !sentence.contains("%1\$s") || !sentence.contains("%2\$s")) {
-                failures += "${dir.name}/onboarding_setup_account_terms"
+                failures += "${dir.name}/onboarding_setup_account_age_notice"
             }
         }
         assertTrue(
-            "terms sentences missing the link placeholders:\n" + failures.joinToString("\n"),
+            "age notices missing the link placeholders:\n" + failures.joinToString("\n"),
+            failures.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the sent sentence in every locale keeps the email placeholder`() {
+        assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
+        val failures = mutableListOf<String>()
+        for (dir in localeDirs) {
+            val match = Regex("name=\"sign_in_email_code_sent\">([^<]*)</string>")
+                .find(File(dir, "strings.xml").readText())
+            val sentence = match?.groupValues?.get(1)
+            if (sentence == null || !sentence.contains("%1\$s")) {
+                failures += "${dir.name}/sign_in_email_code_sent"
+            }
+        }
+        assertTrue(
+            "sent sentences missing the email placeholder:\n" + failures.joinToString("\n"),
             failures.isEmpty(),
         )
     }

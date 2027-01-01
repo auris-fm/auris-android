@@ -1294,6 +1294,7 @@ Language: it
     <string name="onboarding_import_podcasts_text">Sono provenienti da un\'altra app? Porta i tuoi podcast con te.</string>
     <string name="onboarding_import_podcasts_title">Importa i tuoi podcast</string>
     <string name="onboarding_continue_with_google_error">Impossibile avviare l\'accesso a Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">L’accesso con Google non è disponibile su questo dispositivo.</string>
     <string name="onboarding_find_podcasts">Trova Podcast</string>
     <string name="onboarding_welcome_recommendations_button">Trova il mio prossimo podcast</string>
     <string name="onboarding_welcome_recommendations_text">Trova podcast nascosti e di tendenza nella nostra pagina Discover selezionata.</string>
@@ -2645,7 +2646,7 @@ Language: it
     <string name="onboarding_setup_headset_waiting">In attesa di un microfono esterno</string>
     <string name="onboarding_setup_headset_no_mic_hint">Puoi comunque ascoltare senza microfono.</string>
     <string name="onboarding_setup_headset_waiting_body">Quando il microfono si connette, vedrai il suo nome qui.</string>
-    <string name="onboarding_setup_listen_without_voice">Ascolta senza voce</string>
+    <string name="onboarding_setup_listen_without_voice">Salta il controllo vocale</string>
     <string name="onboarding_setup_continue">Continua</string>
     <string name="onboarding_setup_microphone_title">Usa la voce mentre ascolti.</string>
     <string name="onboarding_setup_microphone_router_title">Quando fai una domanda</string>
@@ -2670,7 +2671,7 @@ Language: it
     <string name="onboarding_setup_account_lead">Chiedi informazioni su cosa hai appena ascoltato senza prendere il telefono.</string>
     <string name="onboarding_setup_account_example_question">“Quanto tempo serve perché un\'abitudine si consolidi?”</string>
     <string name="onboarding_setup_account_no_account">Puoi comunque ascoltare e usare i comandi vocali di riproduzione senza un account.</string>
-    <string name="onboarding_setup_account_terms">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
     <string name="onboarding_setup_terms_link">Termini di servizio</string>
     <string name="onboarding_setup_privacy_link">Informativa sulla privacy</string>
     <string name="onboarding_setup_account_guest">Continua come ospite</string>
@@ -2714,4 +2715,11 @@ Language: it
     <string name="voice_control_model_not_for_language">Non disponibile per questa lingua</string>
     <string name="voice_control_backend_ready">%1$s pronto</string>
     <string name="voice_control_backend_model_missing">Modello %1$s mancante</string>
+    <string name="sign_in_email_code_title">Accedi con l\'email</string>
+    <string name="sign_in_email_code_sent">Se %1$s può ricevere posta, abbiamo inviato un codice a 6 cifre. È valido per 10 minuti.</string>
+    <string name="sign_in_email_code_field">Codice a 6 cifre</string>
+    <string name="sign_in_email_code_submit">Accedi</string>
+    <string name="sign_in_email_code_resend">Invia di nuovo il codice</string>
+    <string name="sign_in_email_code_change_email">Usa un altro indirizzo email</string>
+    <string name="onboarding_setup_sign_in_connection_error">Controlla la connessione e riprova</string>
 </resources>

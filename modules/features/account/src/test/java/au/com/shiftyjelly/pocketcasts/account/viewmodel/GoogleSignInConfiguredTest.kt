@@ -5,12 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The Google button is hidden while no client ID is configured (docs/specs/accounts.md#apps: it is
- * "hidden while no client ID is configured").
+ * The Google button cannot work while no client ID is configured: it renders disabled with the
+ * device note (docs/specs/accounts.md#apps).
  *
- * The shipped ID is a compile-time constant, so the rule is tested through the same predicate the
- * button uses rather than through {@code showContinueWithGoogleButton}, which would additionally
- * need Google Play Services on the test device.
+ * The shipped ID is a compile-time constant, so the rule is tested through the same predicate
+ * [GoogleSignInButtonViewModel.googleSignInAvailability] uses rather than through it directly,
+ * which would additionally need Google Play Services on the test device.
  */
 class GoogleSignInConfiguredTest {
 

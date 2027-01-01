@@ -92,8 +92,10 @@ object OnboardingFlowRoutes {
 
         composable(ROUTE_SIGN_UP) {
             // The password screens are gone: this route is the emailed-code
-            // sign-in, reached both from setup and from any signed-out entry.
+            // sign-in, reached from every signed-out entry; setup hosts its
+            // own copy (SetupRoot).
             SetupEmailSignIn(
+                isSetup = false,
                 onSignedIn = finishOnboardingFlow,
                 onBack = {
                     val hasPopped = navController.popBackStack()

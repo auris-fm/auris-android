@@ -124,7 +124,7 @@ internal object SetupDesign {
     val altWeight = FontWeight.SemiBold
     val altSize = 16.sp
 
-    /** Step 4's aside (the example question) and its terms line. */
+    /** Step 4's aside (the example question) and its age notice. */
     val asideRadius = 20.dp
     val asideSize = 21.sp
     val asideLineHeight = 27.sp

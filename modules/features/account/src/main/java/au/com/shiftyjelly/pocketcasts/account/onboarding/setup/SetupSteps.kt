@@ -327,7 +327,7 @@ fun SetupWakeWordStep(
     }
 }
 
-/** Builds the terms sentence from its raw pattern, linking each placeholder's name at the
+/** Builds the age notice from its raw pattern, linking each placeholder's name at the
  * placeholder's position, in whatever order the locale puts them. */
 internal fun buildTermsLinks(
     pattern: String,
@@ -362,7 +362,7 @@ private data class TermsMark(val mark: String, val name: String, val url: String
 
 /** The design's headline style: large, regular weight, navy. */
 @Composable
-private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
+internal fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
     TextP40(
         text = text,
         color = SetupDesign.headlineColor,
@@ -375,7 +375,7 @@ private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SetupBodyText(
+internal fun SetupBodyText(
     text: String,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = SetupDesign.bodySize,
@@ -548,7 +548,7 @@ private fun SetupNumberedPoint(
 
 /**
  * Step 4 — the optional account. The design's "Sign in to ask": an example question on pale
- * blue, the guest line, and the terms line above the sign-in choices. Google first (the
+ * blue, the guest line, and the age notice above the sign-in choices. Google first (the
  * platform provider; no Apple on Android), email second (it opens the account module's
  * [SignInPage] in place), "Continue as guest" last — guest access opens the player.
  */
@@ -593,7 +593,7 @@ fun SetupAccountStep(
             modifier = Modifier.padding(top = 24.dp),
         )
 
-        SetupTermsLine(modifier = Modifier.padding(top = 16.dp))
+        SetupAgeNoticeLine(modifier = Modifier.padding(top = 16.dp))
 
         Spacer(Modifier.weight(1f))
 
@@ -612,16 +612,16 @@ fun SetupAccountStep(
     }
 }
 
-/** The sign-in choices' agreement line: 18+, account creation on first sign-in, terms and privacy. */
+/** The sign-in choices' age notice: 18+, account creation on first sign-in, terms and privacy. */
 @Composable
-private fun SetupTermsLine(modifier: Modifier = Modifier) {
+private fun SetupAgeNoticeLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val termsTag = stringResource(L10nR.string.onboarding_setup_terms_link)
     val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
     // Raw pattern: the placeholders stand where the linked names go, so splitting on them gives
     // exact link positions by construction, in whatever order the locale puts them (the coverage
     // test pins both placeholders, so a pattern missing either fails the unit test).
-    val pattern = stringResource(L10nR.string.onboarding_setup_account_terms)
+    val pattern = stringResource(L10nR.string.onboarding_setup_account_age_notice)
     val text = buildTermsLinks(
         pattern = pattern,
         termsName = termsTag,

@@ -103,6 +103,7 @@ fun SetupRoot(
                     var showingEmailSignIn by rememberSaveable { mutableStateOf(false) }
                     if (showingEmailSignIn) {
                         SetupEmailSignIn(
+                            isSetup = true,
                             onSignedIn = { currentOnTail() },
                             onBack = { showingEmailSignIn = false },
                             modifier = modifier,

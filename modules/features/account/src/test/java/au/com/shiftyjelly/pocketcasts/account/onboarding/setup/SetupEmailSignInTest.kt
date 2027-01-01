@@ -62,12 +62,13 @@ class SetupEmailSignInTest {
         get() = InstrumentationRegistry.getInstrumentation()
             .targetContext.getString(LR.string.onboarding_setup_sign_in_connection_error)
 
-    private fun setContent(onBack: () -> Unit = {}) {
+    private fun setContent(onBack: () -> Unit = {}, isSetup: Boolean = true) {
         composeTestRule.setContent {
             AppTheme(Theme.ThemeType.LIGHT) {
                 SetupEmailSignIn(
                     onSignedIn = {},
                     onBack = onBack,
+                    isSetup = isSetup,
                     viewModel = viewModel,
                 )
             }
@@ -78,6 +79,17 @@ class SetupEmailSignInTest {
     private fun pressBack() {
         composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun `the page keeps the setup chrome's mark and prompt`() {
+        setContent()
+
+        composeTestRule.onNodeWithText(
+            composeTestRule.activity.getString(LR.string.sign_in_email_code_title),
+        ).assertExists()
+        // The chrome's brand row: the mark with "Auris" beside it.
+        composeTestRule.onNodeWithText("Auris").assertExists()
     }
 
     @Test
@@ -142,5 +154,22 @@ class SetupEmailSignInTest {
         pressBack()
 
         assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun `outside setup, no chrome and no setup header is shown`() {
+        // The signed-out entries (LoggedOut et al.) reach this page through ROUTE_SIGN_UP with
+        // isSetup = false: no step meter, no brand row, no setup title, no setup lead.
+        setContent(isSetup = false)
+
+        // The form is there: the page is the plain sign-in form, nothing above it.
+        composeTestRule.onNode(hasSetTextAction()).assertExists()
+        composeTestRule.onNodeWithText("Auris").assertDoesNotExist()
+        composeTestRule.onNodeWithText(
+            composeTestRule.activity.getString(LR.string.sign_in_email_code_title),
+        ).assertDoesNotExist()
+        composeTestRule.onNodeWithText(
+            composeTestRule.activity.getString(LR.string.onboarding_setup_account_lead),
+        ).assertDoesNotExist()
     }
 }

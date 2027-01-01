@@ -17,4 +17,7 @@
     <string name="voice_cloud_error_turn_conflict">我仲答緊你上一個問題。唔該等一陣再試一次。</string>
     <string name="voice_cloud_error_corrupt_record">唔好意思，我唔記得咗我哋傾到邊。唔該再問一次，咁就會開新嘅對話。</string>
     <string name="voice_cloud_error_connection_lost">連線斷咗。唔該再試一次。</string>
+    <string name="voice_feedback_readback">我會發送呢個意見：{message}。發唔發？</string>
+    <string name="voice_feedback_sent">多謝，你嘅意見會發送</string>
+    <string name="voice_feedback_failed">唔好意思，你嘅意見發送唔到</string>
 </resources>

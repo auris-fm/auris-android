@@ -56,6 +56,26 @@ sealed class CloudRouteEvent {
     data class Result(val results: CloudSearchResults) : CloudRouteEvent()
 
     /**
+     * The server's answer to the `pending_confirmation` a turn carried: what the listener's utterance
+     * resolved to for the pending app-owned confirmation (`{pending_id, outcome}`).
+     *
+     * It authorizes nothing by itself: the app executes only `confirm` whose [pendingId] matches its own
+     * live pending record, and cancels the flow on every other outcome (cloud-assistant.md, Confirmation
+     * and clarification ownership).
+     */
+    data class PendingResolution(
+        val pendingId: String,
+        val outcome: PendingResolutionOutcome,
+    ) : CloudRouteEvent()
+
+    enum class PendingResolutionOutcome(val wireValue: String) {
+        Confirm("confirm"),
+        Deny("deny"),
+        Cancel("cancel"),
+        NewCommand("new_command"),
+    }
+
+    /**
      * The server's acknowledgement that this turn was ADMITTED, not merely that the socket upgraded.
      * It is sent only once admission succeeds, and carries the codec negotiated for the binary audio
      * path plus the reservation the turn's later accounting refers to

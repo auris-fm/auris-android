@@ -95,6 +95,13 @@ object RealServiceReplacements {
     @Provides
     @Singleton
     fun provideCrashLogging(): com.automattic.android.tracks.crashlogging.CrashLogging = org.mockito.Mockito.mock(com.automattic.android.tracks.crashlogging.CrashLogging::class.java)
+
+    /** Uninstalling [CrashLoggingModule] removes its [FeedbackSender] binding too; supply one here. */
+    @Provides
+    @Singleton
+    fun provideFeedbackSender(): au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender = object : au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender {
+        override fun send(message: String, source: String): au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult = au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult.REFUSED
+    }
 }
 
 /**

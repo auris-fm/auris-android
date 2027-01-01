@@ -16,6 +16,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentEndNs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentStartMs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
+import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingAnswerPhrases
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
@@ -176,6 +177,14 @@ class VoiceAsrEngine @Inject constructor(
     // the recognition job's scheduling by hand. Dagger does not apply Kotlin defaults, so
     // the module binding is required.
     private val recognitionDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+    /**
+     * The app's live app-owned confirmation. While one is pending, a confidently-mapped local
+     * control that is not a pending answer phrase preempts it and cancels the pending flow
+     * (voice-intents.md > Multi-turn and Confirmation); every other utterance goes to the cloud
+     * with `pending_confirmation` (the sink reads the same store). Null in tests that do not
+     * exercise it.
+     */
+    private val pendingConfirmations: au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore? = null,
 ) {
 
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1868,23 +1877,49 @@ class VoiceAsrEngine @Inject constructor(
         val diagnostic = outcome.diagnostic
 
         if (intent != null) {
+            // A PENDING CONFIRMATION AND A CONFIDENT LOCAL CONTROL (voice-intents.md > Multi-turn
+            // and Confirmation): while a confirmation is pending, the router still classifies each
+            // utterance. A confidently-mapped local control that is NOT a pending answer phrase
+            // preempts the pending flow and CANCELS it — the cancelled flow cannot later execute
+            // from a stale reply. A pending answer phrase (in English routing text) is never a
+            // preemption: it goes to the cloud with `pending_confirmation`, where the cloud
+            // decides whether it confirms, denies, cancels or is a new command. A cloud_route
+            // intent is not a local control either, so it goes to the cloud as usual.
+            var effectiveIntent = intent
+            if (intent !is VoiceIntent.CloudRoute && pendingConfirmations?.current() != null) {
+                if (PendingAnswerPhrases.isPendingAnswerPhrase(input.routerTranscript)) {
+                    // A pending answer phrase: the cloud coordinator resolves it. The router's
+                    // local mapping for the phrase is NOT executed; the utterance goes to the
+                    // cloud as a routing-failure escalation (its own origin, its own identity).
+                    Timber.i("[VoicePipeline] pending confirmation: utterance is a pending answer phrase; routing to cloud")
+                    effectiveIntent = VoiceIntent.CloudRoute(
+                        request = input.sourceTranscript ?: input.routerTranscript,
+                        sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                        windowGeneration = windowAtRequest,
+                        origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                    )
+                } else {
+                    pendingConfirmations.cancel()
+                    Timber.i("[VoicePipeline] pending confirmation preempted by a local control; flow cancelled")
+                }
+            }
             Timber.i(
                 "[VoicePipeline] intent %s %dms chars=%d",
-                intentCategory(intent) ?: intent::class.simpleName,
+                intentCategory(effectiveIntent) ?: effectiveIntent::class.simpleName,
                 elapsedMs,
                 input.routerTranscript.length,
             )
             // A cloud turn outlives the window it was issued in, so it carries
             // that window's identity and cannot extend a later one.
-            routed(intentCategory(intent))
+            routed(intentCategory(effectiveIntent))
             pendingExecutionContext = capture
             pendingCaptureIdentity = captureIdentity
-            onDispatch(intent is VoiceIntent.CloudRoute)
+            onDispatch(effectiveIntent is VoiceIntent.CloudRoute)
             // NO QUEUE: a local call keeps the recognition slot busy until it has EXECUTED — the
             // dispatcher signals keyed by this utterance's admitted id, before any spoken
             // response renders. A cloud answer is not local recognition; its slot ends at
             // dispatch, which is this function's return for it.
-            val executionSignal = if (intent is VoiceIntent.CloudRoute) {
+            val executionSignal = if (effectiveIntent is VoiceIntent.CloudRoute) {
                 null
             } else {
                 CompletableDeferred<Unit>().also { executionSignals[admittedId] = it }
@@ -1898,15 +1933,15 @@ class VoiceAsrEngine @Inject constructor(
                     // Bind the immutable input for this recognition, not model-authored cloud text.
                     // Local intents keep their English routing protocol unchanged.
                     (
-                        if (intent is VoiceIntent.CloudRoute) {
-                            intent.copy(
+                        if (effectiveIntent is VoiceIntent.CloudRoute) {
+                            effectiveIntent.copy(
                                 request = input.sourceTranscript ?: input.routerTranscript,
                                 sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
                                 // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
                                 speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                             )
                         } else {
-                            intent
+                            effectiveIntent
                         }
                         )
                         .stampedForWindow(windowAtRequest)

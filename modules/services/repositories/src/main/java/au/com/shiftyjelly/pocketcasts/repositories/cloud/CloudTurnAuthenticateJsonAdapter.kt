@@ -16,6 +16,7 @@ import java.util.UUID
  */
 internal class CloudTurnAuthenticateJsonAdapter(moshi: Moshi) : JsonAdapter<CloudTurnFrame.Authenticate>() {
     private val hintAdapter = moshi.adapter(CloudRouteHint::class.java)
+    private val argumentsAdapter = CloudRouteJson.flexibleMapAdapter
 
     override fun toJson(writer: JsonWriter, value: CloudTurnFrame.Authenticate?) {
         if (value == null) {
@@ -67,6 +68,23 @@ internal class CloudTurnAuthenticateJsonAdapter(moshi: Moshi) : JsonAdapter<Clou
             writer.beginObject()
             writer.name("request_id").value(report.requestId)
             report.playbackPositionMs?.let { writer.name("playback_position_ms").value(it) }
+            writer.endObject()
+        }
+        // The app-owned confirmation this turn answers, while one is pending. Omitted when none:
+        // an ordinary turn stays byte-identical. The operation's arguments are written as its own
+        // JSON object, so a nested `message` keeps its type and escaping.
+        value.pendingConfirmation?.let { pending ->
+            writer.name("pending_confirmation")
+            writer.beginObject()
+            writer.name("pending_id").value(pending.pendingId)
+            writer.name("operation")
+            writer.beginObject()
+            writer.name("tool").value(pending.operation.tool)
+            writer.name("action").value(pending.operation.action)
+            writer.name("arguments")
+            argumentsAdapter.toJson(writer, pending.operation.arguments)
+            writer.endObject()
+            writer.name("question").value(pending.question)
             writer.endObject()
         }
         writer.endObject()

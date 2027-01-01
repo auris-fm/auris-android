@@ -17,4 +17,7 @@
     <string name="voice_cloud_error_turn_conflict">前の質問にまだお答えしています。少し待ってからもう一度お試しください。</string>
     <string name="voice_cloud_error_corrupt_record">申し訳ありません。会話の流れがわからなくなってしまいました。もう一度話しかけていただくと、新しい会話が始まります。</string>
     <string name="voice_cloud_error_connection_lost">接続が切れました。もう一度お試しください。</string>
+    <string name="voice_feedback_readback">このフィードバックを送ります：{message}。送信しますか？</string>
+    <string name="voice_feedback_sent">ありがとうございます。フィードバックを送信します</string>
+    <string name="voice_feedback_failed">申し訳ありません。フィードバックを送信できませんでした</string>
 </resources>

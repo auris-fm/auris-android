@@ -17,4 +17,7 @@
     <string name="voice_cloud_error_turn_conflict">이전 질문에 아직 답변하고 있습니다. 잠시 후에 다시 시도해 주세요.</string>
     <string name="voice_cloud_error_corrupt_record">죄송합니다. 대화의 흐름을 놓쳤습니다. 다시 말씀해 주시면 새 대화를 시작합니다.</string>
     <string name="voice_cloud_error_connection_lost">연결이 끊어졌습니다. 다시 시도해 주세요.</string>
+    <string name="voice_feedback_readback">이 피드백을 보내겠습니다: {message}. 보낼까요?</string>
+    <string name="voice_feedback_sent">감사합니다. 피드백을 보내겠습니다</string>
+    <string name="voice_feedback_failed">죄송합니다. 피드백을 보내지 못했습니다</string>
 </resources>

@@ -2671,10 +2671,10 @@ Language: zh_TW
     <string name="voice_control_backend_ready">%1$s 已就緒</string>
     <string name="voice_control_backend_model_missing">缺少 %1$s 模型</string>
     <string name="sign_in_email_code_title">使用電子郵件登入</string>
-    <string name="sign_in_email_code_sent">我們已將 6 位數驗證碼寄到 %1$s，10 分鐘內有效。</string>
+    <string name="sign_in_email_code_sent">若 %1$s 收得到郵件，我們已寄出 6 位數驗證碼，10 分鐘內有效。</string>
     <string name="sign_in_email_code_field">6 位數驗證碼</string>
     <string name="sign_in_email_code_submit">登入</string>
     <string name="sign_in_email_code_resend">重新傳送驗證碼</string>
-    <string name="sign_in_email_code_change_email">使用其他電子郵件</string>
+    <string name="sign_in_email_code_change_email">使用其他電子郵件地址</string>
     <string name="onboarding_setup_sign_in_connection_error">請檢查網路連線後重試</string>
 </resources>

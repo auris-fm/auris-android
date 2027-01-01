@@ -2713,7 +2713,7 @@ Language: fr
     <string name="voice_control_backend_ready">%1$s prêt</string>
     <string name="voice_control_backend_model_missing">Modèle %1$s manquant</string>
     <string name="sign_in_email_code_title">Se connecter avec un courriel</string>
-    <string name="sign_in_email_code_sent">Nous avons envoyé un code à 6 chiffres à %1$s. Il est valable 10 minutes.</string>
+    <string name="sign_in_email_code_sent">Si %1$s peut recevoir du courriel, nous y avons envoyé un code à 6 chiffres. Il est valable 10 minutes.</string>
     <string name="sign_in_email_code_field">Code à 6 chiffres</string>
     <string name="sign_in_email_code_submit">Se connecter</string>
     <string name="sign_in_email_code_resend">Renvoyer le code</string>

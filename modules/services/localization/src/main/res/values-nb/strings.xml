@@ -1438,7 +1438,7 @@ Language: nb_NO
     <string name="voice_control_backend_ready">%1$s klar</string>
     <string name="voice_control_backend_model_missing">Modellen %1$s mangler</string>
     <string name="sign_in_email_code_title">Logg inn med e-post</string>
-    <string name="sign_in_email_code_sent">Vi sendte en 6-sifret kode til %1$s. Den er gyldig i 10 minutter.</string>
+    <string name="sign_in_email_code_sent">Hvis %1$s kan motta e-post, har vi sendt en 6-sifret kode. Den er gyldig i 10 minutter.</string>
     <string name="sign_in_email_code_field">6-sifret kode</string>
     <string name="sign_in_email_code_submit">Logg inn</string>
     <string name="sign_in_email_code_resend">Send koden på nytt</string>

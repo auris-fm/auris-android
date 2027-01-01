@@ -2851,7 +2851,7 @@ Language: ar
     <string name="voice_control_backend_ready">%1$s جاهز</string>
     <string name="voice_control_backend_model_missing">نموذج %1$s مفقود</string>
     <string name="sign_in_email_code_title">تسجيل الدخول بالبريد الإلكتروني</string>
-    <string name="sign_in_email_code_sent">أرسلنا رمزًا من 6 أرقام إلى %1$s. صالح لمدة 10 دقائق.</string>
+    <string name="sign_in_email_code_sent">إذا كان %1$s يستلم البريد، فقد أرسلنا رمزًا من 6 أرقام. صالح لمدة 10 دقائق.</string>
     <string name="sign_in_email_code_field">رمز من 6 أرقام</string>
     <string name="sign_in_email_code_submit">تسجيل الدخول</string>
     <string name="sign_in_email_code_resend">إعادة إرسال الرمز</string>

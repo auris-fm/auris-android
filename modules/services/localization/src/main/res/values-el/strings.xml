@@ -2687,7 +2687,7 @@ Language: el_GR
     <string name="voice_control_backend_ready">%1$s έτοιμο</string>
     <string name="voice_control_backend_model_missing">Λείπει το μοντέλο %1$s</string>
     <string name="sign_in_email_code_title">Σύνδεση με email</string>
-    <string name="sign_in_email_code_sent">Στείλαμε έναν κωδικό 6 ψηφίων στο %1$s. Είναι έγκυρος για 10 λεπτά.</string>
+    <string name="sign_in_email_code_sent">Αν το %1$s λαμβάνει email, έχουμε στείλει έναν κωδικό 6 ψηφίων. Είναι έγκυρος για 10 λεπτά.</string>
     <string name="sign_in_email_code_field">Κωδικός 6 ψηφίων</string>
     <string name="sign_in_email_code_submit">Σύνδεση</string>
     <string name="sign_in_email_code_resend">Επαναποστολή κωδικού</string>

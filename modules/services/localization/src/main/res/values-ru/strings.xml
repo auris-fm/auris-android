@@ -2757,7 +2757,7 @@ Language: ru
     <string name="voice_control_backend_ready">%1$s готов</string>
     <string name="voice_control_backend_model_missing">Отсутствует модель %1$s</string>
     <string name="sign_in_email_code_title">Войти по электронной почте</string>
-    <string name="sign_in_email_code_sent">Мы отправили 6-значный код на %1$s. Он действует 10 минут.</string>
+    <string name="sign_in_email_code_sent">Если %1$s может получать почту, мы отправили 6-значный код. Он действует 10 минут.</string>
     <string name="sign_in_email_code_field">6-значный код</string>
     <string name="sign_in_email_code_submit">Войти</string>
     <string name="sign_in_email_code_resend">Отправить код ещё раз</string>

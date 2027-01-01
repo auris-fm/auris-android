@@ -2715,7 +2715,7 @@ Language: es
     <string name="voice_control_backend_ready">%1$s listo</string>
     <string name="voice_control_backend_model_missing">Falta el modelo %1$s</string>
     <string name="sign_in_email_code_title">Iniciar sesión con correo electrónico</string>
-    <string name="sign_in_email_code_sent">Enviamos un código de 6 dígitos a %1$s. Es válido durante 10 minutos.</string>
+    <string name="sign_in_email_code_sent">Si %1$s puede recibir correo, enviamos un código de 6 dígitos. Es válido durante 10 minutos.</string>
     <string name="sign_in_email_code_field">Código de 6 dígitos</string>
     <string name="sign_in_email_code_submit">Iniciar sesión</string>
     <string name="sign_in_email_code_resend">Reenviar código</string>

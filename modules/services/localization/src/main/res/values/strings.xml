@@ -2387,7 +2387,7 @@
     <string name="log_in_with_code_error">Couldn\'t get your log in code</string>
     <string name="enter_email">Enter email</string>
     <string name="sign_in_email_code_title">Sign in with email</string>
-    <string name="sign_in_email_code_sent">We sent a 6-digit code to %1$s. It\'s valid for 10 minutes.</string>
+    <string name="sign_in_email_code_sent">If %1$s can receive mail, we\'ve sent a 6-digit code. It\'s valid for 10 minutes.</string>
     <string name="sign_in_email_code_field">6-digit code</string>
     <string name="sign_in_email_code_submit">Sign in</string>
     <string name="sign_in_email_code_resend">Resend code</string>

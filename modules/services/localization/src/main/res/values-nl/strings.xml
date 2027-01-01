@@ -2715,7 +2715,7 @@ Language: nl
     <string name="voice_control_backend_ready">%1$s gereed</string>
     <string name="voice_control_backend_model_missing">Model %1$s ontbreekt</string>
     <string name="sign_in_email_code_title">Inloggen met e-mail</string>
-    <string name="sign_in_email_code_sent">We hebben een 6-cijferige code gestuurd naar %1$s. Deze is 10 minuten geldig.</string>
+    <string name="sign_in_email_code_sent">Als %1$s e-mail kan ontvangen, hebben we een 6-cijferige code gestuurd. Deze is 10 minuten geldig.</string>
     <string name="sign_in_email_code_field">6-cijferige code</string>
     <string name="sign_in_email_code_submit">Inloggen</string>
     <string name="sign_in_email_code_resend">Code opnieuw versturen</string>

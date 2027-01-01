@@ -2673,7 +2673,7 @@ Language: ja_JP
     <string name="voice_control_backend_ready">%1$s 準備完了</string>
     <string name="voice_control_backend_model_missing">%1$s モデルが見つかりません</string>
     <string name="sign_in_email_code_title">メールでサインイン</string>
-    <string name="sign_in_email_code_sent">%1$s に6桁のコードを送信しました。有効時間は10分です。</string>
+    <string name="sign_in_email_code_sent">%1$s がメールを受信できる場合、6桁のコードを送信しています。有効時間は10分です。</string>
     <string name="sign_in_email_code_field">6桁のコード</string>
     <string name="sign_in_email_code_submit">サインイン</string>
     <string name="sign_in_email_code_resend">コードを再送信</string>

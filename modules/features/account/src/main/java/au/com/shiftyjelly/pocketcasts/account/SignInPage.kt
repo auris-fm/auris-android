@@ -63,7 +63,8 @@ internal data class SignInPageState(
 /**
  * The email sign-in page. Outside setup it paints its own full-screen background; hosted inside
  * setup ([bare], with the setup chrome around it) it stays transparent and shows the caller's
- * [header] above the fields, so the screen keeps the onboarding mark and prompt.
+ * [header] above the fields, so the screen keeps the onboarding mark and prompt. The header shows
+ * in both orientations; the car layout keeps its own headline and takes none.
  */
 @Composable
 internal fun SignInPage(
@@ -185,6 +186,10 @@ internal fun SignInPage(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Spacer(Modifier.height(16.dp))
+                if (header != null) {
+                    header()
+                    Spacer(Modifier.height(16.dp))
+                }
                 fields()
                 errorText()
                 Spacer(Modifier.height(32.dp))

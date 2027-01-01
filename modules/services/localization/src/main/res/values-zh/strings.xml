@@ -2673,10 +2673,10 @@ Language: zh_CN
     <string name="voice_control_backend_ready">%1$s 已就绪</string>
     <string name="voice_control_backend_model_missing">缺少 %1$s 模型</string>
     <string name="sign_in_email_code_title">使用电子邮件登录</string>
-    <string name="sign_in_email_code_sent">我们已向 %1$s 发送了 6 位数字验证码，10 分钟内有效。</string>
+    <string name="sign_in_email_code_sent">如果 %1$s 能收到邮件，我们已发送 6 位数字验证码，10 分钟内有效。</string>
     <string name="sign_in_email_code_field">6 位数字验证码</string>
     <string name="sign_in_email_code_submit">登录</string>
     <string name="sign_in_email_code_resend">重新发送验证码</string>
-    <string name="sign_in_email_code_change_email">使用其他电子邮件</string>
+    <string name="sign_in_email_code_change_email">使用其他电子邮件地址</string>
     <string name="onboarding_setup_sign_in_connection_error">请检查网络连接后重试</string>
 </resources>

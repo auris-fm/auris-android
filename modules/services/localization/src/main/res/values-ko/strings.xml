@@ -2673,7 +2673,7 @@ Language: ko_KR
     <string name="voice_control_backend_ready">%1$s 준비됨</string>
     <string name="voice_control_backend_model_missing">%1$s 모델 누락</string>
     <string name="sign_in_email_code_title">이메일로 로그인</string>
-    <string name="sign_in_email_code_sent">%1$s(으)로 6자리 코드를 보냈습니다. 10분 동안 유효합니다.</string>
+    <string name="sign_in_email_code_sent">%1$s(으)로 메일을 받을 수 있다면 6자리 코드를 보냈습니다. 10분 동안 유효합니다.</string>
     <string name="sign_in_email_code_field">6자리 코드</string>
     <string name="sign_in_email_code_submit">로그인</string>
     <string name="sign_in_email_code_resend">코드 다시 보내기</string>

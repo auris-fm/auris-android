@@ -2715,7 +2715,7 @@ Language: ca
     <string name="voice_control_backend_ready">%1$s a punt</string>
     <string name="voice_control_backend_model_missing">Falta el model %1$s</string>
     <string name="sign_in_email_code_title">Inicia la sessió amb correu electrònic</string>
-    <string name="sign_in_email_code_sent">Hem enviat un codi de 6 dígits a %1$s. És vàlid durant 10 minuts.</string>
+    <string name="sign_in_email_code_sent">Si %1$s pot rebre correu, hi hem enviat un codi de 6 dígits. És vàlid durant 10 minuts.</string>
     <string name="sign_in_email_code_field">Codi de 6 dígits</string>
     <string name="sign_in_email_code_submit">Inicia la sessió</string>
     <string name="sign_in_email_code_resend">Torna a enviar el codi</string>

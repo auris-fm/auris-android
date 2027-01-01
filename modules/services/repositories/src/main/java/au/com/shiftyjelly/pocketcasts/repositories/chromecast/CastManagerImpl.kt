@@ -108,6 +108,8 @@ class CastManagerImpl @Inject constructor(
     }
 
     private fun getSessionManager(): SessionManager? {
+        // The entrypoints are off: never touch GMS's CastContext from the play paths.
+        if (!CastEntrypoint.ENABLED) return null
         if (!castAvailable()) return null
         return try {
             CastContext.getSharedInstance()?.sessionManager

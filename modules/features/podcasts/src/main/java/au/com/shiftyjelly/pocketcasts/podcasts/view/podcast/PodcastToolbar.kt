@@ -102,18 +102,20 @@ internal fun PodcastToolbar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(end = 8.dp),
                 ) {
-                    ToolbarButton(
-                        iconId = IR.drawable.ic_chrome_cast,
-                        contentDescription = stringResource(LR.string.chromecast),
-                        backgroundColor = colors.buttonBackgroundColor,
-                        iconColor = colors.buttonIconColor,
-                        onClick = {
-                            scope.launch {
-                                performMediaRouteClick.emit(Unit)
-                                onChromeCast()
-                            }
-                        },
-                    )
+                    if (CastEntrypoint.ENABLED) {
+                        ToolbarButton(
+                            iconId = IR.drawable.ic_chrome_cast,
+                            contentDescription = stringResource(LR.string.chromecast),
+                            backgroundColor = colors.buttonBackgroundColor,
+                            iconColor = colors.buttonIconColor,
+                            onClick = {
+                                scope.launch {
+                                    performMediaRouteClick.emit(Unit)
+                                    onChromeCast()
+                                }
+                            },
+                        )
+                    }
 
                     ToolbarButton(
                         iconId = IR.drawable.ic_share,

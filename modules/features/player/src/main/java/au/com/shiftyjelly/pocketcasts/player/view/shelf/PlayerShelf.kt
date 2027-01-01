@@ -264,12 +264,10 @@ private fun PlayerShelfContent(
                     onClick = onShowPodcast,
                 )
 
-                ShelfItem.Cast -> if (CastEntrypoint.ENABLED) {
-                    CastButton(
-                        playerColors = playerColors,
-                        onClick = onCastClick,
-                    )
-                }
+                ShelfItem.Cast -> CastButton(
+                    playerColors = playerColors,
+                    onClick = onCastClick,
+                )
 
                 ShelfItem.Played -> PlayedButton(
                     playerColors = playerColors,

@@ -44,7 +44,7 @@ class CastManagerImpl @Inject constructor(
                 val executor = ContextCompat.getMainExecutor(context)
                 castContextLoader.load(context, executor)
                     .addOnFailureListener { e -> LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}") }
-                    .addOnSuccessListener { castContext -> castContext?.sessionManager?.addSessionManagerListener(sessionManagerListener) }
+                    .addOnSuccessListener { castContext -> castContext.sessionManager.addSessionManagerListener(sessionManagerListener) }
             } catch (e: Exception) {
                 Timber.e(e, "Failed to setup Chromecast.")
             }

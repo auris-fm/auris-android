@@ -94,7 +94,7 @@ internal fun PodcastToolbar(
             actions = {
                 val scope = rememberCoroutineScope()
                 val performMediaRouteClick = remember { MutableSharedFlow<Unit>() }
-                if (!LocalInspectionMode.current && CastEntrypoint.ENABLED) {
+                if (!LocalInspectionMode.current) {
                     MediaRouteButton(performMediaRouteClick)
                 }
 

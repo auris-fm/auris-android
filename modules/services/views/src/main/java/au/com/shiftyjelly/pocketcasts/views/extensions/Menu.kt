@@ -8,8 +8,6 @@ import android.view.MenuItem
 import androidx.annotation.ColorInt
 import androidx.core.view.MenuItemCompat
 import androidx.core.view.children
-import androidx.core.view.forEach
-import androidx.core.view.isVisible
 import androidx.core.view.iterator
 import androidx.mediarouter.app.MediaRouteActionProvider
 import androidx.mediarouter.app.MediaRouteButton
@@ -45,7 +43,7 @@ fun Menu.tintIcons(@ColorInt color: Int, excludeMenuItems: List<Int>? = null) {
 }
 
 private fun Menu.findChromeCastItem(): MenuItem? {
-    return this.children.firstOrNull { MenuItemCompat.getActionProvider(it) is MediaRouteActionProvider }
+    return this.children.firstOrNull { it.actionView is MediaRouteButton || MenuItemCompat.getActionProvider(it) is MediaRouteActionProvider }
 }
 
 fun Menu.setupChromeCastButton(context: Context?, onClick: () -> Unit) {

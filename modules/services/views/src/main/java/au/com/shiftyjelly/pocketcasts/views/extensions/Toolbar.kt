@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.MenuRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
-import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.ui.extensions.getTintedDrawable
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragmentToolbar.ChromeCastButton
@@ -45,10 +44,8 @@ fun Toolbar.setup(
         ChromeCastButton.None -> {}
 
         is ChromeCastButton.Shown ->
-            if (CastEntrypoint.ENABLED) {
-                setupChromeCastButton(context) {
-                    chromeCastButton.chromeCastAnalytics.trackChromeCastViewShown()
-                }
+            setupChromeCastButton(context) {
+                chromeCastButton.chromeCastAnalytics.trackChromeCastViewShown()
             }
     }
     if (toolbarColors != null) {

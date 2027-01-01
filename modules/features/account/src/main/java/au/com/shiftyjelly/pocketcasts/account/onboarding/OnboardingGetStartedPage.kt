@@ -46,7 +46,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.shiftyjelly.pocketcasts.account.R
 import au.com.shiftyjelly.pocketcasts.account.onboarding.components.ContinueWithGoogleButton
 import au.com.shiftyjelly.pocketcasts.account.onboarding.components.FeatureCarousel
-import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInButtonViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingLoginOrSignUpViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingLoginOrSignUpViewModel.UiState
@@ -156,7 +155,6 @@ internal fun OnboardingLoginOrSignUpPage(
     Content(
         state = state,
         flow = flow,
-        showContinueWithGoogleButton = viewModel.showContinueWithGoogleButton,
         onSignUpClick = {
             viewModel.onSignUpClicked(flow)
             onSignUpClick()
@@ -176,7 +174,6 @@ internal fun OnboardingLoginOrSignUpPage(
 private fun Content(
     state: UiState,
     flow: OnboardingFlow,
-    showContinueWithGoogleButton: Boolean,
     onNavigationClick: () -> Unit,
     onSignUpClick: () -> Unit,
     onLoginClick: () -> Unit,
@@ -234,9 +231,9 @@ private fun Content(
             if (state is UiState.Loaded) {
                 val context = LocalContext.current
                 Artwork(
-                    googleSignInShown = GoogleSignInButtonViewModel.showContinueWithGoogleButton(
-                        context,
-                    ),
+                    // The button is always on this page now (disabled when it cannot work),
+                    // so the artwork uses the with-button layout.
+                    googleSignInShown = true,
                     podcasts = state.randomPodcasts,
                     viewWidth = width,
                     viewHeight = height,
@@ -276,15 +273,12 @@ private fun Content(
 
             Spacer(Modifier.weight(1f))
 
-            if (showContinueWithGoogleButton) {
-                Spacer(Modifier.height(8.dp))
-                ContinueWithGoogleButton(
-                    flow = flow,
-                    onComplete = onContinueWithGoogleComplete,
-                )
-            } else {
-                Spacer(Modifier.height(8.dp))
-            }
+            // The component itself decides: unavailable renders disabled with the device note.
+            Spacer(Modifier.height(8.dp))
+            ContinueWithGoogleButton(
+                flow = flow,
+                onComplete = onContinueWithGoogleComplete,
+            )
 
             SignUpButton(onClick = onSignUpClick)
             LogInButton(onClick = onLoginClick)

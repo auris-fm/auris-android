@@ -42,11 +42,8 @@ import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInState
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowOutlinedButton
 import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.utils.Network
-import au.com.shiftyjelly.pocketcasts.utils.extensions.isGooglePlayServicesAvailableSuccess
-import com.google.android.gms.common.GoogleApiAvailability
 import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
@@ -67,10 +64,7 @@ fun ContinueWithGoogleButton(
 ) {
     val activity = checkNotNull(LocalActivity.current)
 
-    val availability = googleSignInAvailability(
-        configured = GoogleSignInButtonViewModel.isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID),
-        playServicesAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailableSuccess(activity),
-    )
+    val availability = GoogleSignInButtonViewModel.googleSignInAvailability(activity)
     GoogleSignInButtonFor(
         availability = availability,
         activity = activity,
@@ -246,9 +240,9 @@ private fun GoogleFilledButton(
 }
 
 /**
- * The Google button when Google sign-in cannot run in this build (no client ID configured, so
- * the button would otherwise vanish): shown disabled, with a note saying it is unavailable,
- * so the option does not silently disappear from step 4.
+ * The Google button whenever it cannot work on this device (no client ID in the build, or no
+ * Play Services): shown disabled, with the device note, so the choice does not silently
+ * disappear from any screen (docs/specs/accounts.md#apps).
  */
 @Composable
 internal fun GoogleSignInUnavailableButton(

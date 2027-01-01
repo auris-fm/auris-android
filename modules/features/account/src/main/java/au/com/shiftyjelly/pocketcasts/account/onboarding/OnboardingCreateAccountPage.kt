@@ -150,19 +150,17 @@ internal fun OnboardingCreateAccountPage(
             contentScale = ContentScale.FillWidth,
         )
         Spacer(modifier = Modifier.weight(2f))
-        if (viewModel.showGoogleSignUp) {
-            ContinueWithGoogleButton(
-                flow = flow,
-                onComplete = onContinueWithGoogleComplete,
-                label = stringResource(
-                    if (flow.shouldOfferLogin) {
-                        LR.string.onboarding_continue_with_google
-                    } else {
-                        LR.string.onboarding_create_account_sign_up_google
-                    },
-                ),
-            )
-        }
+        ContinueWithGoogleButton(
+            flow = flow,
+            onComplete = onContinueWithGoogleComplete,
+            label = stringResource(
+                if (flow.shouldOfferLogin) {
+                    LR.string.onboarding_continue_with_google
+                } else {
+                    LR.string.onboarding_create_account_sign_up_google
+                },
+            ),
+        )
         RowButton(
             text = stringResource(LR.string.onboarding_create_account_sign_up_email),
             enabled = state.enableSubmissionFields,

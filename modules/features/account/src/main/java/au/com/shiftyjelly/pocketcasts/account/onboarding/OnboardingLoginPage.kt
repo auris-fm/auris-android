@@ -158,7 +158,8 @@ internal fun OnboardingLoginPage(
                 },
                 includePadding = false,
             )
-            if (viewModel.showContinueWithGoogleButton && !(flow is OnboardingFlow.Upsell || flow is OnboardingFlow.UpsellSuggestedFolder)) {
+            // The component itself decides availability; the Upsell flows have no Google row.
+            if (!(flow is OnboardingFlow.Upsell || flow is OnboardingFlow.UpsellSuggestedFolder)) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

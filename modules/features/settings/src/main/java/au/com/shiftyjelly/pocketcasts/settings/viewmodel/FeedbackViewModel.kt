@@ -74,7 +74,7 @@ class FeedbackViewModel @Inject constructor(
         val unavailable: Boolean = false,
     ) {
         val canSend: Boolean get() = message.isNotBlank() && !isSending && !sent && !unavailable
-        val isEditable: Boolean get() = !isSending && !sent
+        val isEditable: Boolean get() = !isSending && !sent && !unavailable
     }
 
     private companion object {

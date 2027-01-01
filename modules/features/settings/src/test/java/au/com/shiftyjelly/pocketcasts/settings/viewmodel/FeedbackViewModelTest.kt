@@ -42,6 +42,7 @@ class FeedbackViewModelTest {
         val viewModel = viewModel(sentryDsn = "")
 
         assertTrue(viewModel.state.value.unavailable)
+        assertFalse(viewModel.state.value.isEditable)
 
         viewModel.onMessageChange("The player stops after a while")
         assertFalse(viewModel.state.value.canSend)
@@ -59,6 +60,7 @@ class FeedbackViewModelTest {
         val viewModel = viewModel(sentryDsn = "https://o@example.ingest.sentry.io/1")
 
         assertFalse(viewModel.state.value.unavailable)
+        assertTrue(viewModel.state.value.isEditable)
 
         viewModel.onMessageChange("The player stops after a while")
 

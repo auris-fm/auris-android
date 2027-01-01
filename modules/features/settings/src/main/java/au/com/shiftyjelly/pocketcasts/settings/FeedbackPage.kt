@@ -94,7 +94,7 @@ fun FeedbackPage(
             }
             if (state.unavailable) {
                 // English only on purpose: this note shows in local builds without a Sentry DSN,
-                // which never ship, so it is not worth a translation round (spec decision).
+                // which never ship, so the note is not translated.
                 TextP40(
                     text = "Feedback isn't available in this build.",
                     color = MaterialTheme.theme.colors.primaryText02,

@@ -56,8 +56,8 @@ abstract class CrashLoggingModule {
 
         /**
          * Blank in local builds without the Sentry key: the feedback form then shows its
-         * unavailable note and keeps Send off (feedback-and-error-triage.md), since there is
-         * nowhere to send the report.
+         * unavailable note and turns editing and Send off, since there is nowhere to send
+         * the report.
          */
         @Provides
         @Named("sentryDsn")

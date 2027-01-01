@@ -69,9 +69,10 @@ class GoogleSignInButtonViewModel @Inject constructor(
          * Whether a Google client ID is configured at all.
          *
          * Without one there is nothing to request an ID token for, and the service has no audience
-         * it would accept, so the button must not appear (docs/specs/accounts.md#apps). Split out
-         * from [showContinueWithGoogleButton] so the rule can be tested: the shipped value is a
-         * compile-time constant and cannot be varied in a test.
+         * it would accept, so the button cannot work (docs/specs/accounts.md#apps) and renders
+         * disabled with the device note. Split out from [googleSignInAvailability] so the rule
+         * can be tested: the shipped value is a compile-time constant and cannot be varied in
+         * a test.
          */
         internal fun isGoogleSignInConfigured(clientId: String?): Boolean = !clientId.isNullOrBlank()
     }

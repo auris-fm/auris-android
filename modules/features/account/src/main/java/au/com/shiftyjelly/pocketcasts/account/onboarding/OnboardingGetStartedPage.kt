@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -229,7 +228,6 @@ private fun Content(
             Spacer(Modifier.height(32.dp))
 
             if (state is UiState.Loaded) {
-                val context = LocalContext.current
                 Artwork(
                     // The button is always on this page now (disabled when it cannot work),
                     // so the artwork uses the with-button layout.

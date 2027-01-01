@@ -1049,12 +1049,11 @@ class VoiceLifecycleWiringTest {
 
     /**
      * Help & feedback taking the mic for the keyboard is the user's own doing: the yield stop
-     * logs `mic_capture_stopped: reasons=NotYieldingMic` at INFO (`I ` prefix) and marks no
-     * `CaptureResumption`, since the user asked for the stop; closing the request allows capture
-     * again.
+     * logs `mic_capture_stopped` at INFO (exact priority), the same `logUserRequested` branch
+     * that skips the `CaptureResumption` mark, and closing the request allows capture again.
      */
     @Test
-    fun `help and feedback taking the mic stops capture at INFO without marking a resumption`() = runTest {
+    fun `help and feedback taking the mic stops capture at INFO as a user-requested stop, and closing the request allows capture again`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
@@ -1160,8 +1159,7 @@ class VoiceLifecycleWiringTest {
                 service.setupAllowsListeningCondition = setupAllowsListening
                 service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
                 service.voiceControlServiceController = mock()
-                val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
-                service.audioFeedbackRenderer = audioFeedbackRenderer
+                service.audioFeedbackRenderer = mock()
                 service.gracePeriodSignal = signal
                 service.routeAcquisition = acquisition
                 service.captureStateHolder = VoiceControlCaptureStateHolder()

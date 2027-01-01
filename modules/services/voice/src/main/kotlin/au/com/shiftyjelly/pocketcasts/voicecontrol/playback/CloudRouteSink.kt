@@ -21,6 +21,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.ResolvedSpokenLine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
@@ -208,7 +209,7 @@ class CloudRouteSink internal constructor(
         // Production wiring for [isSignedIn] and [onSignInRequired], same lazy pattern as the
         // terms gate: tests construct without Hilt; Dagger cannot provide a lambda.
         syncManager: dagger.Lazy<SyncManager>? = null,
-        signInRequestSignal: dagger.Lazy<au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal>? = null,
+        signInRequestSignal: dagger.Lazy<SignInRequestSignal>? = null,
     ) : this(
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,

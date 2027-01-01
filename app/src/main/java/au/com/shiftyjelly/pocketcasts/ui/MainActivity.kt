@@ -216,6 +216,7 @@ import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryOffer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
@@ -352,7 +353,7 @@ class MainActivity :
     lateinit var termsAcceptanceGate: TermsAcceptanceGate
 
     @Inject
-    lateinit var signInRequestSignal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
+    lateinit var signInRequestSignal: SignInRequestSignal
 
     @Inject
     lateinit var eventHorizon: EventHorizon
@@ -711,14 +712,18 @@ class MainActivity :
                 // told before uploads and cloud requests quietly sit on hold. Collected, not read
                 // once: an outdated answer from a refresh mid-session shows it too. "Not now"
                 // only dismisses this visit; the account-screen notice remains.
-                // A signed-out voice turn was refused: the spec's sign-in sheet
-                // (docs/specs/onboarding.md) opens over whatever the user was doing.
                 launch {
                     signInRequestSignal.requests.collect {
+                        // A signed-out voice turn was refused: the spec's sign-in sheet
+                        // (docs/specs/onboarding.md) opens over whatever the user was doing.
                         openOnboardingFlow(OnboardingFlow.LoggedOut)
                     }
                 }
                 launch {
+                    // The updated-terms notice follows the app into the foreground once per launch
+                    // (docs/specs/accounts.md#accounts): an account that still owes an acceptance is
+                    // told before uploads and cloud requests quietly sit on hold. Collected, not read
+                    // once: an outdated answer from a refresh mid-session shows it too.
                     termsAcceptanceGate.outdated.collect { outdated ->
                         // Only while signed in: the gate is cleared on sign-out, and a stale
                         // persisted flag must not put the notice up over the sign-in screen.

@@ -3300,6 +3300,24 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a signed-in turn refused unauthorized refreshes silently with the generic line`() = runTest {
+        // Signed in, but the route rejects the credential: the silent refresh and a re-send are
+        // the contract's answer (cloud-assistant.md classifies unauthorized as Generic), so the
+        // turn WAS sent and no sign-in line or sheet may appear.
+        val deps = TestDeps(
+            signedIn = true,
+            events = flowOf(CloudRouteEvent.Error("unauthorized", "")),
+        )
+
+        val result = deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), result.feedback)
+        assertFalse(result.succeeded)
+        assertEquals(1, deps.routeCalls.size)
+        assertEquals(0, deps.signInRequests)
+    }
+
+    @Test
     fun `a budget refusal speaks its own line rather than the generic one`() = runTest {
         // The shared fixture supplies both the code's line and the generic one, so this asserts
         // which the sink picks. The quota case is already covered by

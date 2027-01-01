@@ -14,10 +14,13 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -33,13 +36,19 @@ class CastManagerImpl @Inject constructor(
     override val isConnectedFlow: StateFlow<Boolean> = _isConnectedFlow.asStateFlow()
 
     init {
-        try {
-            val executor = ContextCompat.getMainExecutor(context)
-            CastContext.getSharedInstance(context, executor)
-                .addOnFailureListener { e -> LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}") }
-                .addOnSuccessListener { castContext -> castContext.sessionManager.addSessionManagerListener(sessionManagerListener) }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to setup Chromecast.")
+        // CastContext.getSharedInstance binds to Google Play services and can block the calling
+        // thread for seconds on a cold or slow device — the ANR trace of a cold start shows the
+        // main thread waiting inside it while Application.onCreate built the graph. The setup
+        // runs on a background thread instead; the listener still lands on GMS's main executor.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            try {
+                val executor = ContextCompat.getMainExecutor(context)
+                CastContext.getSharedInstance(context, executor)
+                    .addOnFailureListener { e -> LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}") }
+                    .addOnSuccessListener { castContext -> castContext.sessionManager.addSessionManagerListener(sessionManagerListener) }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to setup Chromecast.")
+            }
         }
     }
 

@@ -8,10 +8,8 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -38,13 +36,7 @@ internal const val SETUP_WAVE_FRAME_MS = 50L
 /** The phase advances this much per [SETUP_WAVE_FRAME_MS] tick: one full sweep in ~1.4 s. */
 internal const val SETUP_WAVE_PHASE_STEP = 1f / 28f
 
-/**
- * The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
- * listens"): a moving sine line while the wake-word stage listens, breathing with the
- * microphone's real input level ([level], 0…1; a quiet floor keeps it visible when silent).
- * It is not drawn once the name is heard — the step takes it away. With Reduce Motion on the
- * wave stays still.
- */
+/** The wave's phase: it steps every [SETUP_WAVE_FRAME_MS] while animating; it settles at 0 while Reduce Motion is on. */
 @Composable
 internal fun setupWavePhase(reduceMotion: Boolean): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
@@ -61,6 +53,13 @@ internal fun setupWavePhase(reduceMotion: Boolean): State<Float> {
     return phase
 }
 
+/**
+ * The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
+ * listens"): a moving sine line while the wake-word stage listens, breathing with the
+ * microphone's real input level ([level], 0…1; a quiet floor keeps it visible when silent).
+ * It is not drawn once the name is heard — the step takes it away. With Reduce Motion on the
+ * wave stays still.
+ */
 @Composable
 fun SetupListeningWave(
     modifier: Modifier = Modifier,

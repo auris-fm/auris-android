@@ -19,6 +19,8 @@ import au.com.shiftyjelly.pocketcasts.repositories.bookmark.BookmarkManager
 import au.com.shiftyjelly.pocketcasts.repositories.bookmark.BookmarkManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.chat.ChatManager
 import au.com.shiftyjelly.pocketcasts.repositories.chat.ChatManagerImpl
+import au.com.shiftyjelly.pocketcasts.repositories.chromecast.CastContextLoader
+import au.com.shiftyjelly.pocketcasts.repositories.chromecast.CastContextLoaderImpl
 import au.com.shiftyjelly.pocketcasts.repositories.chromecast.CastManager
 import au.com.shiftyjelly.pocketcasts.repositories.chromecast.CastManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadManager
@@ -212,6 +214,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun providesCastManager(castManagerImpl: CastManagerImpl): CastManager
+
+    @Binds
+    @Singleton
+    abstract fun providesCastContextLoader(castContextLoaderImpl: CastContextLoaderImpl): CastContextLoader
 
     @Binds
     @Singleton

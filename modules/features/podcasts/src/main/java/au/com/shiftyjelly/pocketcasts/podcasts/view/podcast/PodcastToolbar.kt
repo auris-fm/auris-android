@@ -44,6 +44,7 @@ import androidx.core.graphics.ColorUtils
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
 import au.com.shiftyjelly.pocketcasts.compose.preview.ThemePreviewParameterProvider
 import au.com.shiftyjelly.pocketcasts.compose.theme
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import com.google.android.gms.cast.framework.CastButtonFactory
 import kotlinx.coroutines.flow.Flow
@@ -101,18 +102,20 @@ internal fun PodcastToolbar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(end = 8.dp),
                 ) {
-                    ToolbarButton(
-                        iconId = IR.drawable.ic_chrome_cast,
-                        contentDescription = stringResource(LR.string.chromecast),
-                        backgroundColor = colors.buttonBackgroundColor,
-                        iconColor = colors.buttonIconColor,
-                        onClick = {
-                            scope.launch {
-                                performMediaRouteClick.emit(Unit)
-                                onChromeCast()
-                            }
-                        },
-                    )
+                    if (CastEntrypoint.ENABLED) {
+                        ToolbarButton(
+                            iconId = IR.drawable.ic_chrome_cast,
+                            contentDescription = stringResource(LR.string.chromecast),
+                            backgroundColor = colors.buttonBackgroundColor,
+                            iconColor = colors.buttonIconColor,
+                            onClick = {
+                                scope.launch {
+                                    performMediaRouteClick.emit(Unit)
+                                    onChromeCast()
+                                }
+                            },
+                        )
+                    }
 
                     ToolbarButton(
                         iconId = IR.drawable.ic_share,
@@ -161,6 +164,7 @@ private fun ToolbarButton(
 private fun MediaRouteButton(
     clickTrigger: Flow<Unit>,
 ) {
+    if (!CastEntrypoint.ENABLED) return
     val scope = rememberCoroutineScope()
     AndroidView(
         factory = { context ->

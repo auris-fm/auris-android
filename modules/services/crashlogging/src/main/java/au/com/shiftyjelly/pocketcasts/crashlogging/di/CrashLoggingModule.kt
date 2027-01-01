@@ -22,6 +22,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
+import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 
@@ -52,6 +53,15 @@ abstract class CrashLoggingModule {
         fun provideApplicationFilesDir(@ApplicationContext application: Context): File {
             return File(application.filesDir, "logs")
         }
+
+        /**
+         * Blank in local builds without the Sentry key: the feedback form then shows its
+         * unavailable note and keeps Send off (feedback-and-error-triage.md), since there is
+         * nowhere to send the report.
+         */
+        @Provides
+        @Named("sentryDsn")
+        fun provideSentryDsn(): String = BuildConfig.SENTRY_DSN
 
         @Provides
         @Singleton

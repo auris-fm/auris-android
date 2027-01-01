@@ -92,6 +92,14 @@ fun FeedbackPage(
                     color = MaterialTheme.theme.colors.support05,
                 )
             }
+            if (state.unavailable) {
+                // English only on purpose: this note shows in local builds without a Sentry DSN,
+                // which never ship, so it is not worth a translation round (spec decision).
+                TextP40(
+                    text = "Feedback isn't available in this build.",
+                    color = MaterialTheme.theme.colors.primaryText02,
+                )
+            }
             RowButton(
                 text = stringResource(LR.string.feedback_form_send),
                 enabled = state.canSend,

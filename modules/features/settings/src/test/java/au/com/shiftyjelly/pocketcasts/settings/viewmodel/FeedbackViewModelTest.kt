@@ -24,6 +24,7 @@ class FeedbackViewModelTest {
     private fun viewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
         result: FeedbackSendResult = FeedbackSendResult.ACCEPTED,
+        sentryDsn: String = "https://o@example.ingest.sentry.io/1",
     ) = FeedbackViewModel(
         savedStateHandle = savedStateHandle,
         feedbackSender = object : FeedbackSender {
@@ -33,7 +34,36 @@ class FeedbackViewModelTest {
             }
         },
         ioDispatcher = coroutineRule.testDispatcher,
+        sentryDsn = sentryDsn,
     )
+
+    @Test
+    fun `a blank Sentry DSN marks the form unavailable and keeps Send off`() = runTest {
+        val viewModel = viewModel(sentryDsn = "")
+
+        assertTrue(viewModel.state.value.unavailable)
+
+        viewModel.onMessageChange("The player stops after a while")
+        assertFalse(viewModel.state.value.canSend)
+
+        viewModel.send()
+        advanceUntilIdle()
+
+        assertTrue("nothing reaches the sender", sent.isEmpty())
+        assertFalse(viewModel.state.value.isSending)
+        assertFalse(viewModel.state.value.sent)
+    }
+
+    @Test
+    fun `a present Sentry DSN leaves the form usable`() {
+        val viewModel = viewModel(sentryDsn = "https://o@example.ingest.sentry.io/1")
+
+        assertFalse(viewModel.state.value.unavailable)
+
+        viewModel.onMessageChange("The player stops after a while")
+
+        assertTrue(viewModel.state.value.canSend)
+    }
 
     @Test
     fun `send is disabled until the message has text`() {
@@ -144,6 +174,7 @@ class FeedbackViewModelTest {
                 }
             },
             ioDispatcher = ioDispatcher,
+            sentryDsn = "https://o@example.ingest.sentry.io/1",
         )
 
         viewModel.onMessageChange("The player stops after a while")
@@ -168,6 +199,7 @@ class FeedbackViewModelTest {
                 override fun send(message: String): FeedbackSendResult = throw IllegalStateException("unreadable log")
             },
             ioDispatcher = coroutineRule.testDispatcher,
+            sentryDsn = "https://o@example.ingest.sentry.io/1",
         )
 
         viewModel.onMessageChange("The player stops after a while")

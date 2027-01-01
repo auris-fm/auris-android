@@ -1,14 +1,40 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
-import kotlin.math.sqrt
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mic.MicLevelReader
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * The mic-level mapping step 3's wave breathes with: the frame RMS normalises against full scale,
- * then eases with fast attack and slow decay; no capture means 0.
+ * then eases with fast attack and slow decay; no capture means 0. The poller itself is cold: it
+ * reads only while collected and capturing, and stops when capture stops or the collector leaves.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class VoiceControlMicLevelTest {
+
+    private class FakeCaptureStatus : SetupCaptureStatus {
+        override val capturing = MutableStateFlow(false)
+    }
+
+    private class CountingReader : MicLevelReader {
+        var reads = 0
+        override fun read(): Double {
+            reads++
+            return 2000.0
+        }
+    }
 
     @Test
     fun `no capture is zero whatever the frame says`() {
@@ -48,13 +74,42 @@ class VoiceControlMicLevelTest {
     }
 
     @Test
-    fun `the rms helper matches the gate's formula`() {
-        val samples = ShortArray(320) { 1000 }
-        assertEquals(1000.0, VoiceControlMicLevel.rms(samples), 0.001)
-        // A mix of +a/-a has RMS a.
-        val alternating = ShortArray(320) { if (it % 2 == 0) 2000 else -2000 }
-        assertEquals(2000.0, VoiceControlMicLevel.rms(alternating), 0.001)
-        assertEquals(0.0, VoiceControlMicLevel.rms(ShortArray(0)), 0.001)
-        assertEquals(sqrt(1000.0 * 1000.0 / 2), VoiceControlMicLevel.rms(shortArrayOf(1000, 0)), 0.001)
+    fun `the poller reads while collected and capturing, and stops when capture stops`() = runTest {
+        val captureStatus = FakeCaptureStatus()
+        val reader = CountingReader()
+        val micLevel = VoiceControlMicLevel(captureStatus, reader, CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler)))
+
+        captureStatus.capturing.value = true
+        val job = launch { micLevel.level.collect {} }
+        // One poll of the virtual clock lets the flow emit its first read.
+        repeat(3) { testScheduler.runCurrent() }
+        val readsWhileCapturing = reader.reads
+        assertTrue("reads while collected and capturing", readsWhileCapturing > 0)
+
+        captureStatus.capturing.value = false
+        val readsAfterStop = reader.reads
+        repeat(3) { testScheduler.runCurrent() }
+        assertEquals("still reading after capture stopped", readsAfterStop, reader.reads)
+        assertEquals("level fell back to 0", 0f, micLevel.level.value)
+
+        captureStatus.capturing.value = true
+        repeat(3) { testScheduler.runCurrent() }
+        assertTrue("resumed reading when capture resumed", reader.reads > readsAfterStop)
+        job.cancel()
+        val readsBeforeLeave = reader.reads
+        repeat(3) { testScheduler.runCurrent() }
+        assertEquals("still reading after the last collector left", readsBeforeLeave, reader.reads)
+    }
+
+    @Test
+    fun `no reads without a collector`() = runTest {
+        val captureStatus = FakeCaptureStatus()
+        val reader = CountingReader()
+        val micLevel = VoiceControlMicLevel(captureStatus, reader, CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler)))
+
+        captureStatus.capturing.value = true
+        repeat(5) { testScheduler.runCurrent() }
+        assertEquals("polling with nobody collecting", 0, reader.reads)
+        assertEquals(0f, micLevel.level.value)
     }
 }

@@ -125,6 +125,8 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindSetupMicLevel(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlMicLevel): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupMicLevel
 
+    @Binds abstract fun bindMicLevelReader(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.mic.OboeMicLevelReader): au.com.shiftyjelly.pocketcasts.voicecontrol.mic.MicLevelReader
+
     @Binds abstract fun bindRoutedOutputPublication(impl: RoutedOutputPublicationAdapter): au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication
 
     @Binds abstract fun bindWakeWordDetector(impl: OpenWakeWordDetector): WakeWordDetector

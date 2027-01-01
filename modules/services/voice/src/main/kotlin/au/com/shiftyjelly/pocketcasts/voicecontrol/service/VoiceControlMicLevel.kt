@@ -1,67 +1,63 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
+import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupMicLevel
-import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeNative
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mic.MicLevelReader
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * The microphone's live input level for setup's wake-word wave.
  *
  * The capture pipeline is native: the energy gate computes each frame's RMS on the processing
- * thread (always, as one relaxed store), and this holder polls that level at the wave's update
- * rate. The poll reads a level and drops it — nothing is recorded, buffered or sent.
+ * thread (always, as one relaxed store), and this class polls that level through [MicLevelReader].
+ * The level is cold: it polls only while step 3 is actually collecting it AND capture is running —
+ * outside step 3 nothing runs, no JNI call, no ticker. The poll reads a level and drops it —
+ * nothing is recorded, buffered or sent.
  *
  * Smoothing: fast attack, slow decay, so the wave breathes without flicker; the frame RMS jumps
  * frame to frame, the screen should not. While capture is not running the level is 0.
  */
 @Singleton
+@OptIn(ExperimentalCoroutinesApi::class)
 class VoiceControlMicLevel @Inject constructor(
     private val captureStatus: SetupCaptureStatus,
+    private val reader: MicLevelReader,
+    @ApplicationScope scope: CoroutineScope,
 ) : SetupMicLevel {
-    private val mutableLevel = MutableStateFlow(0f)
 
-    override val level: StateFlow<Float> = mutableLevel.asStateFlow()
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    init {
-        scope.launch {
-            while (isActive) {
-                val capturing = captureStatus.capturing.value
-                if (capturing) {
-                    mutableLevel.value = nextLevel(
-                        previous = mutableLevel.value,
-                        rms = OboeNative.nativeGetInputLevel() / 1000.0,
-                        capturing = true,
-                    )
-                    delay(POLL_MS)
-                } else {
-                    if (mutableLevel.value != 0f) mutableLevel.value = 0f
-                    // Capture is off: no level to read, so idle slowly instead of spinning.
-                    delay(IDLE_POLL_MS)
+    override val level: StateFlow<Float> = captureStatus.capturing
+        .flatMapLatest { capturing ->
+            if (!capturing) {
+                flowOf(0f)
+            } else {
+                flow {
+                    var level = 0f
+                    while (true) {
+                        level = nextLevel(previous = level, rms = reader.read(), capturing = true)
+                        emit(level)
+                        delay(POLL_MS)
+                    }
                 }
             }
         }
-    }
+        .stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = POLL_MS), 0f)
 
     companion object {
         /** The wave's update rate: 50 ms is smooth and cheap. */
         const val POLL_MS = 50L
-
-        /** The idle tick while capture is off: no frames to read, so poll slowly. */
-        const val IDLE_POLL_MS = 500L
 
         /**
          * The int16-domain RMS that maps to a full-scale level. The energy gate's speech bar sits
@@ -85,14 +81,6 @@ class VoiceControlMicLevel @Inject constructor(
             val raw = (rms / FULL_SCALE_RMS).coerceIn(0.0, 1.0)
             val alpha = if (raw > previous) ATTACK else DECAY
             return (previous + (raw - previous) * alpha).toFloat().coerceIn(0f, 1f)
-        }
-
-        /** Frame RMS as the gate computes it, from samples — test helper mirroring the C++ loop. */
-        internal fun rms(samples: ShortArray): Double {
-            if (samples.isEmpty()) return 0.0
-            var sum = 0.0
-            for (s in samples) sum += s.toDouble() * s.toDouble()
-            return sqrt(sum / samples.size.toDouble())
         }
     }
 }

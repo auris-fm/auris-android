@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Step 4 is the optional account: the design's "Sign in to ask" with the example question, the
- * guest line and the terms line above the sign-in choices. Email opens the code sign-in; guest
+ * guest line and the age notice above the sign-in choices. Email opens the code sign-in; guest
  * opens the player.
  */
 @RunWith(RobolectricTestRunner::class)

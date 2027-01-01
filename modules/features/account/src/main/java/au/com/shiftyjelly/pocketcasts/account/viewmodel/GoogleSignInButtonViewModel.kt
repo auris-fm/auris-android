@@ -58,7 +58,7 @@ class GoogleSignInButtonViewModel @Inject constructor(
         /**
          * The one availability check (docs/specs/accounts.md#apps): whenever Google sign-in
          * cannot work — no client ID in the build, or no Play Services on the device — the
-         * button stays, disabled, with the device note, and the terms line leaves Google out.
+         * button stays, disabled, with the device note.
          */
         internal fun googleSignInAvailability(context: Context): GoogleSignInAvailability = routingAvailability(
             configured = isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID),

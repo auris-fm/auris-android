@@ -3,7 +3,6 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,8 +37,6 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import au.com.shiftyjelly.pocketcasts.account.onboarding.components.GoogleSignInAvailability
-import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInButtonViewModel
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
@@ -329,7 +326,7 @@ fun SetupWakeWordStep(
     }
 }
 
-/** Builds the terms sentence from its raw pattern, linking each placeholder's name at the
+/** Builds the age notice from its raw pattern, linking each placeholder's name at the
  * placeholder's position, in whatever order the locale puts them. */
 internal fun buildTermsLinks(
     pattern: String,
@@ -550,7 +547,7 @@ private fun SetupNumberedPoint(
 
 /**
  * Step 4 — the optional account. The design's "Sign in to ask": an example question on pale
- * blue, the guest line, and the terms line above the sign-in choices. Google first (the
+ * blue, the guest line, and the age notice above the sign-in choices. Google first (the
  * platform provider; no Apple on Android), email second (it opens the account module's
  * [SignInPage] in place), "Continue as guest" last — guest access opens the player.
  */

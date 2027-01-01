@@ -163,9 +163,7 @@ class SetupEmailSignInTest {
         setContent(isSetup = false)
 
         // The form is there: the page is the plain sign-in form, nothing above it.
-        composeTestRule.onNode(
-            androidx.compose.ui.test.hasSetTextAction(),
-        ).assertExists()
+        composeTestRule.onNode(hasSetTextAction()).assertExists()
         composeTestRule.onNodeWithText("Auris").assertDoesNotExist()
         composeTestRule.onNodeWithText(
             composeTestRule.activity.getString(LR.string.sign_in_email_code_title),

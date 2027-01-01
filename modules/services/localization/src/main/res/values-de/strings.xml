@@ -2672,7 +2672,6 @@ Language: de
     <string name="onboarding_setup_account_example_question">„Wie lange dauert es, bis eine Gewohnheit sitzt?“</string>
     <string name="onboarding_setup_account_no_account">Du kannst weiterhin zuhören und die Sprachwiedergabesteuerung ohne Konto verwenden.</string>
     <string name="onboarding_setup_account_age_notice">Du musst mindestens 18 Jahre alt sein, um dich anzumelden. Wenn du neu bist, erstellt die Anmeldung mit Google oder E-Mail ein Konto und bedeutet, dass du unsere %1$s und unsere %2$s akzeptierst.</string>
-    <string name="onboarding_setup_account_age_notice_email_only">Du musst mindestens 18 Jahre alt sein, um dich anzumelden. Wenn du neu bist, erstellt die Anmeldung mit E-Mail ein Konto und bedeutet, dass du unsere %1$s und unsere %2$s akzeptierst.</string>
     <string name="onboarding_setup_terms_link">Nutzungsbedingungen</string>
     <string name="onboarding_setup_privacy_link">Datenschutzerklärung</string>
     <string name="onboarding_setup_account_guest">Als Gast fortfahren</string>

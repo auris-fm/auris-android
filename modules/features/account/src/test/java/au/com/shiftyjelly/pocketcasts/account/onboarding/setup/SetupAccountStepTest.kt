@@ -42,7 +42,7 @@ class SetupAccountStepTest {
     }
 
     @Test
-    fun `the terms line names age, account creation and the agreements`() {
+    fun `the age notice names age, account creation and the agreements`() {
         composeTestRule.setContent {
             AppTheme(Theme.ThemeType.LIGHT) {
                 SetupAccountStep(
@@ -53,11 +53,11 @@ class SetupAccountStepTest {
             }
         }
 
-        // Robolectric has no Play Services, so Google sign-in cannot work here and the line
-        // leaves Google out — it names only the methods the user can continue with
-        // (docs/specs/accounts.md#apps).
+        // One wording for every device, Google available or not: Robolectric has no Play
+        // Services, and the line still reads the same because the notice stays valid — the
+        // disabled Google button keeps its device note.
         composeTestRule.onNodeWithText(
-            "You must be 18 or older to sign in. If you\u2019re new, continuing with email creates an account and means you agree to our Terms of Service and Privacy Policy.",
+            "You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our Terms of Service and Privacy Policy.",
             substring = true,
         ).assertExists()
     }

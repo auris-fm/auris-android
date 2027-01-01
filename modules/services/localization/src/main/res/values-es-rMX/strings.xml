@@ -2670,7 +2670,6 @@ Language: es
     <string name="onboarding_setup_account_example_question">“¿Cuánto tarda un hábito en consolidarse?”</string>
     <string name="onboarding_setup_account_no_account">Todavía puedes escuchar y usar los controles de voz de reproducción sin una cuenta.</string>
     <string name="onboarding_setup_account_age_notice">Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con Google o correo electrónico crea una cuenta y significa que aceptas los %1$s y la %2$s.</string>
-    <string name="onboarding_setup_account_age_notice_email_only">Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con correo electrónico crea una cuenta y significa que aceptas los %1$s y la %2$s.</string>
     <string name="onboarding_setup_terms_link">Términos del servicio</string>
     <string name="onboarding_setup_privacy_link">Política de privacidad</string>
     <string name="onboarding_setup_account_guest">Continuar como invitado</string>

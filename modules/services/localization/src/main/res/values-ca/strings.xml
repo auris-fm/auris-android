@@ -2672,7 +2672,6 @@ Language: ca
     <string name="onboarding_setup_account_example_question">“Quant triga un hàbit a consolidar-se?”</string>
     <string name="onboarding_setup_account_no_account">Encara pots escoltar i utilitzar els controls de reproducció de veu sense compte.</string>
     <string name="onboarding_setup_account_age_notice">Has de tenir 18 anys o més per iniciar la sessió. Si ets nou, continuar amb Google o correu electrònic crea un compte i suposa que acceptes les %1$s i la %2$s.</string>
-    <string name="onboarding_setup_account_age_notice_email_only">Has de tenir 18 anys o més per iniciar la sessió. Si ets nou, continuar amb correu electrònic crea un compte i suposa que acceptes les %1$s i la %2$s.</string>
     <string name="onboarding_setup_terms_link">Condicions del servei</string>
     <string name="onboarding_setup_privacy_link">Política de privadesa</string>
     <string name="onboarding_setup_account_guest">Continua com a convidat</string>

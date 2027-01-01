@@ -59,7 +59,6 @@ fun ContinueWithGoogleButton(
     fontSize: TextUnit? = null,
     includePadding: Boolean = true,
     filled: Boolean = false,
-    viewModel: GoogleSignInButtonViewModel? = null,
     label: String = stringResource(LR.string.onboarding_continue_with_google),
 ) {
     val activity = checkNotNull(LocalActivity.current)
@@ -74,7 +73,6 @@ fun ContinueWithGoogleButton(
         fontSize = fontSize,
         includePadding = includePadding,
         filled = filled,
-        viewModel = viewModel,
         label = label,
     )
 }
@@ -101,7 +99,6 @@ internal fun GoogleSignInButtonFor(
     fontSize: TextUnit? = null,
     includePadding: Boolean = true,
     filled: Boolean = false,
-    viewModel: GoogleSignInButtonViewModel? = null,
 ) {
     if (availability == GoogleSignInAvailability.UNAVAILABLE) {
         // Google sign-in cannot work here (no client ID in this build, or no Play Services on
@@ -121,7 +118,7 @@ internal fun GoogleSignInButtonFor(
             onComplete = onComplete,
             fontSize = fontSize,
             filled = filled,
-            viewModel = viewModel ?: hiltViewModel(),
+            viewModel = hiltViewModel(),
             includePadding = includePadding,
             label = label,
             modifier = modifier,
@@ -289,7 +286,11 @@ internal fun GoogleSignInUnavailableButton(
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp),
+                .padding(
+                    start = if (includePadding) 16.dp else 0.dp,
+                    top = 6.dp,
+                    end = if (includePadding) 16.dp else 0.dp,
+                ),
         )
     }
 }

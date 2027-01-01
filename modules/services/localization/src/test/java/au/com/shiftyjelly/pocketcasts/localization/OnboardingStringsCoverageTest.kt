@@ -60,7 +60,6 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_account_example_question",
         "onboarding_setup_account_no_account",
         "onboarding_setup_account_age_notice",
-        "onboarding_setup_account_age_notice_email_only",
         "onboarding_setup_terms_link",
         "onboarding_setup_privacy_link",
         "onboarding_setup_account_guest",
@@ -94,7 +93,9 @@ class OnboardingStringsCoverageTest {
     }
 
     @Test
-    fun `the terms sentence in every locale places both link placeholders`() {
+    fun `the age notice in every locale keeps both link placeholders`() {
+        // One wording for every device, Google available or not: the notice stays valid because
+        // the disabled Google button keeps its device note.
         assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
         val failures = mutableListOf<String>()
         for (dir in localeDirs) {
@@ -106,25 +107,7 @@ class OnboardingStringsCoverageTest {
             }
         }
         assertTrue(
-            "terms sentences missing the link placeholders:\n" + failures.joinToString("\n"),
-            failures.isEmpty(),
-        )
-    }
-
-    @Test
-    fun `the no-google terms sentence in every locale drops Google and keeps the placeholders`() {
-        assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
-        val failures = mutableListOf<String>()
-        for (dir in localeDirs) {
-            val match = Regex("name=\"onboarding_setup_account_age_notice_email_only\">([^<]*)</string>")
-                .find(File(dir, "strings.xml").readText())
-            val sentence = match?.groupValues?.get(1)
-            if (sentence == null || sentence.contains("Google") || !sentence.contains("%1\$s") || !sentence.contains("%2\$s")) {
-                failures += "${dir.name}/onboarding_setup_account_age_notice_email_only"
-            }
-        }
-        assertTrue(
-            "no-google terms sentences wrong:\n" + failures.joinToString("\n"),
+            "age notices missing the link placeholders:\n" + failures.joinToString("\n"),
             failures.isEmpty(),
         )
     }

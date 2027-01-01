@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -127,6 +128,29 @@ class GoogleSignInUnavailableButtonTest {
 
         composeTestRule.onNodeWithText("Sign up with Google").assertIsDisplayed()
         composeTestRule.onNodeWithText("Sign up with Google").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the note takes the button's 16dp horizontal inset when include padding is on`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                GoogleSignInButtonFor(
+                    availability = GoogleSignInAvailability.UNAVAILABLE,
+                    activity = composeTestRule.activity,
+                    flow = OnboardingFlow.InitialOnboarding,
+                    filled = false,
+                    includePadding = true,
+                    onComplete = { _, _ -> },
+                    label = composeTestRule.activity.getString(LR.string.onboarding_continue_with_google),
+                )
+            }
+        }
+
+        val rootWidth = composeTestRule.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val note = composeTestRule.onNodeWithText("Google sign-in isn\u2019t available on this device.").fetchSemanticsNode().boundsInRoot
+        val density = composeTestRule.activity.resources.displayMetrics.density
+        assertEquals("note inset from the left edge by 16dp", 16f * density, note.left, 1f)
+        assertEquals("note inset from the right edge by 16dp", 16f * density, rootWidth - note.right, 1f)
     }
 }
 

@@ -595,7 +595,7 @@ fun SetupAccountStep(
             modifier = Modifier.padding(top = 24.dp),
         )
 
-        SetupTermsLine(modifier = Modifier.padding(top = 16.dp))
+        SetupAgeNoticeLine(modifier = Modifier.padding(top = 16.dp))
 
         Spacer(Modifier.weight(1f))
 
@@ -614,23 +614,16 @@ fun SetupAccountStep(
     }
 }
 
-/** The sign-in choices' agreement line: 18+, account creation on first sign-in, terms and privacy. */
+/** The sign-in choices' age notice: 18+, account creation on first sign-in, terms and privacy. */
 @Composable
-private fun SetupTermsLine(modifier: Modifier = Modifier) {
+private fun SetupAgeNoticeLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val termsTag = stringResource(L10nR.string.onboarding_setup_terms_link)
     val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
-    // When Google sign-in cannot work here (no client ID in the build, no Play Services on the
-    // device), the line leaves Google out — it names only the methods the user can continue
-    // with (docs/specs/accounts.md#apps). Raw pattern: the placeholders stand where the linked
-    // names go, so splitting on them gives exact link positions by construction, in whatever
-    // order the locale puts them (the coverage test pins both placeholders, so a pattern
-    // missing either fails the unit test).
-    val googleEnabled = GoogleSignInButtonViewModel.googleSignInAvailability(checkNotNull(LocalActivity.current)) ==
-        GoogleSignInAvailability.ENABLED
-    val pattern = stringResource(
-        if (googleEnabled) L10nR.string.onboarding_setup_account_age_notice else L10nR.string.onboarding_setup_account_age_notice_email_only,
-    )
+    // Raw pattern: the placeholders stand where the linked names go, so splitting on them gives
+    // exact link positions by construction, in whatever order the locale puts them (the coverage
+    // test pins both placeholders, so a pattern missing either fails the unit test).
+    val pattern = stringResource(L10nR.string.onboarding_setup_account_age_notice)
     val text = buildTermsLinks(
         pattern = pattern,
         termsName = termsTag,

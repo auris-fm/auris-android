@@ -59,8 +59,8 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_account_lead",
         "onboarding_setup_account_example_question",
         "onboarding_setup_account_no_account",
-        "onboarding_setup_account_terms",
-        "onboarding_setup_account_terms_no_google",
+        "onboarding_setup_account_age_notice",
+        "onboarding_setup_account_age_notice_email_only",
         "onboarding_setup_terms_link",
         "onboarding_setup_privacy_link",
         "onboarding_setup_account_guest",
@@ -98,11 +98,11 @@ class OnboardingStringsCoverageTest {
         assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
         val failures = mutableListOf<String>()
         for (dir in localeDirs) {
-            val match = Regex("name=\"onboarding_setup_account_terms\">([^<]*)</string>")
+            val match = Regex("name=\"onboarding_setup_account_age_notice\">([^<]*)</string>")
                 .find(File(dir, "strings.xml").readText())
             val sentence = match?.groupValues?.get(1)
             if (sentence == null || !sentence.contains("%1\$s") || !sentence.contains("%2\$s")) {
-                failures += "${dir.name}/onboarding_setup_account_terms"
+                failures += "${dir.name}/onboarding_setup_account_age_notice"
             }
         }
         assertTrue(
@@ -116,11 +116,11 @@ class OnboardingStringsCoverageTest {
         assertTrue("no locale res folders found — test is running from the wrong directory", localeDirs.isNotEmpty())
         val failures = mutableListOf<String>()
         for (dir in localeDirs) {
-            val match = Regex("name=\"onboarding_setup_account_terms_no_google\">([^<]*)</string>")
+            val match = Regex("name=\"onboarding_setup_account_age_notice_email_only\">([^<]*)</string>")
                 .find(File(dir, "strings.xml").readText())
             val sentence = match?.groupValues?.get(1)
             if (sentence == null || sentence.contains("Google") || !sentence.contains("%1\$s") || !sentence.contains("%2\$s")) {
-                failures += "${dir.name}/onboarding_setup_account_terms_no_google"
+                failures += "${dir.name}/onboarding_setup_account_age_notice_email_only"
             }
         }
         assertTrue(

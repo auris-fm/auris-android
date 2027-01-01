@@ -629,7 +629,7 @@ private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val googleEnabled = GoogleSignInButtonViewModel.googleSignInAvailability(checkNotNull(LocalActivity.current)) ==
         GoogleSignInAvailability.ENABLED
     val pattern = stringResource(
-        if (googleEnabled) L10nR.string.onboarding_setup_account_terms else L10nR.string.onboarding_setup_account_terms_no_google,
+        if (googleEnabled) L10nR.string.onboarding_setup_account_age_notice else L10nR.string.onboarding_setup_account_age_notice_email_only,
     )
     val text = buildTermsLinks(
         pattern = pattern,

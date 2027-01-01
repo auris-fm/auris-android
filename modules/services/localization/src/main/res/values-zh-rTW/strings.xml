@@ -2627,8 +2627,8 @@ Language: zh_TW
     <string name="onboarding_setup_account_lead">不必拿起手機，就能詢問剛聽到的內容。</string>
     <string name="onboarding_setup_account_example_question">“一個習慣要多久才能養成？”</string>
     <string name="onboarding_setup_account_no_account">沒有帳號也可以繼續收聽並使用語音播放控制。</string>
-    <string name="onboarding_setup_account_terms">登入須年滿18歲。如果你是新使用者，繼續使用 Google 或電子郵件即會建立帳號，並表示你同意%1$s和%2$s。</string>
-    <string name="onboarding_setup_account_terms_no_google">登入須年滿18歲。如果你是新使用者，繼續使用電子郵件即會建立帳號，並表示你同意%1$s和%2$s。</string>
+    <string name="onboarding_setup_account_age_notice">登入須年滿18歲。如果你是新使用者，繼續使用 Google 或電子郵件即會建立帳號，並表示你同意%1$s和%2$s。</string>
+    <string name="onboarding_setup_account_age_notice_email_only">登入須年滿18歲。如果你是新使用者，繼續使用電子郵件即會建立帳號，並表示你同意%1$s和%2$s。</string>
     <string name="onboarding_setup_terms_link">服務條款</string>
     <string name="onboarding_setup_privacy_link">隱私權政策</string>
     <string name="onboarding_setup_account_guest">以訪客身分繼續</string>

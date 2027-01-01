@@ -2671,8 +2671,8 @@ Language: pt_BR
     <string name="onboarding_setup_account_lead">Pergunte sobre o que você acabou de ouvir sem pegar o telefone.</string>
     <string name="onboarding_setup_account_example_question">“Quanto tempo leva para um hábito se firmar?”</string>
     <string name="onboarding_setup_account_no_account">Você ainda pode ouvir e usar os controles de voz de reprodução sem uma conta.</string>
-    <string name="onboarding_setup_account_terms">Você deve ter 18 anos ou mais para entrar. Se você é novo, continuar com Google ou e-mail cria uma conta e significa que você concorda com os %1$s e a %2$s.</string>
-    <string name="onboarding_setup_account_terms_no_google">Você deve ter 18 anos ou mais para entrar. Se você é novo, continuar com e-mail cria uma conta e significa que você concorda com os %1$s e a %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Você deve ter 18 anos ou mais para entrar. Se você é novo, continuar com Google ou e-mail cria uma conta e significa que você concorda com os %1$s e a %2$s.</string>
+    <string name="onboarding_setup_account_age_notice_email_only">Você deve ter 18 anos ou mais para entrar. Se você é novo, continuar com e-mail cria uma conta e significa que você concorda com os %1$s e a %2$s.</string>
     <string name="onboarding_setup_terms_link">Termos de serviço</string>
     <string name="onboarding_setup_privacy_link">Política de privacidade</string>
     <string name="onboarding_setup_account_guest">Continuar como convidado</string>

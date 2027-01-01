@@ -2671,8 +2671,8 @@ Language: it
     <string name="onboarding_setup_account_lead">Chiedi informazioni su cosa hai appena ascoltato senza prendere il telefono.</string>
     <string name="onboarding_setup_account_example_question">“Quanto tempo serve perché un\'abitudine si consolidi?”</string>
     <string name="onboarding_setup_account_no_account">Puoi comunque ascoltare e usare i comandi vocali di riproduzione senza un account.</string>
-    <string name="onboarding_setup_account_terms">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
-    <string name="onboarding_setup_account_terms_no_google">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
+    <string name="onboarding_setup_account_age_notice_email_only">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
     <string name="onboarding_setup_terms_link">Termini di servizio</string>
     <string name="onboarding_setup_privacy_link">Informativa sulla privacy</string>
     <string name="onboarding_setup_account_guest">Continua come ospite</string>

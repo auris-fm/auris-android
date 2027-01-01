@@ -2807,8 +2807,8 @@ Language: ar
     <string name="onboarding_setup_account_lead">اطرأ سؤالاً عمّا سمعته للتو دون أن تصل إلى هاتفك.</string>
     <string name="onboarding_setup_account_example_question">“كم يستغرق اكتساب العادة لتترسخ؟”</string>
     <string name="onboarding_setup_account_no_account">لا يزال بإمكانك الاستماع واستخدام عناصر التحكم في تشغيل الصوت بدون حساب.</string>
-    <string name="onboarding_setup_account_terms">يجب أن يكون عمرك 18 عامًا أو أكثر لتسجيل الدخول. إذا كنت جديدًا، فإن المتابعة عبر Google أو البريد الإلكتروني تنشئ حسابًا وتعني موافقتك على %1$s و%2$s.</string>
-    <string name="onboarding_setup_account_terms_no_google">يجب أن يكون عمرك 18 عامًا أو أكثر لتسجيل الدخول. إذا كنت جديدًا، فإن المتابعة عبر البريد الإلكتروني تنشئ حسابًا وتعني موافقتك على %1$s و%2$s.</string>
+    <string name="onboarding_setup_account_age_notice">يجب أن يكون عمرك 18 عامًا أو أكثر لتسجيل الدخول. إذا كنت جديدًا، فإن المتابعة عبر Google أو البريد الإلكتروني تنشئ حسابًا وتعني موافقتك على %1$s و%2$s.</string>
+    <string name="onboarding_setup_account_age_notice_email_only">يجب أن يكون عمرك 18 عامًا أو أكثر لتسجيل الدخول. إذا كنت جديدًا، فإن المتابعة عبر البريد الإلكتروني تنشئ حسابًا وتعني موافقتك على %1$s و%2$s.</string>
     <string name="onboarding_setup_terms_link">شروط الخدمة</string>
     <string name="onboarding_setup_privacy_link">سياسة الخصوصية</string>
     <string name="onboarding_setup_account_guest">المتابعة كضيف</string>

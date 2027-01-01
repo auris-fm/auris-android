@@ -2671,8 +2671,8 @@ Language: nl
     <string name="onboarding_setup_account_lead">Vraag naar wat je net hebt gehoord zonder je telefoon vast te pakken.</string>
     <string name="onboarding_setup_account_example_question">“Hoe lang duurt het voordat een gewoonte zit?”</string>
     <string name="onboarding_setup_account_no_account">Je kunt nog steeds luisteren en de spraakbediening voor afspelen gebruiken zonder account.</string>
-    <string name="onboarding_setup_account_terms">Je moet minimaal 18 jaar oud zijn om in te loggen. Als je nieuw bent, maakt doorgaan met Google of e-mail een account aan en betekent dit dat je akkoord gaat met de %1$s en de %2$s.</string>
-    <string name="onboarding_setup_account_terms_no_google">Je moet minimaal 18 jaar oud zijn om in te loggen. Als je nieuw bent, maakt doorgaan met e-mail een account aan en betekent dit dat je akkoord gaat met de %1$s en de %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Je moet minimaal 18 jaar oud zijn om in te loggen. Als je nieuw bent, maakt doorgaan met Google of e-mail een account aan en betekent dit dat je akkoord gaat met de %1$s en de %2$s.</string>
+    <string name="onboarding_setup_account_age_notice_email_only">Je moet minimaal 18 jaar oud zijn om in te loggen. Als je nieuw bent, maakt doorgaan met e-mail een account aan en betekent dit dat je akkoord gaat met de %1$s en de %2$s.</string>
     <string name="onboarding_setup_terms_link">Servicevoorwaarden</string>
     <string name="onboarding_setup_privacy_link">Privacybeleid</string>
     <string name="onboarding_setup_account_guest">Doorgaan als gast</string>

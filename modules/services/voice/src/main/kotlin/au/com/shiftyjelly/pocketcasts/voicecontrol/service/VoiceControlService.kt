@@ -26,6 +26,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
@@ -786,8 +787,10 @@ class VoiceControlService : Service() {
                                     .filter { it.value !is VoiceControlRuleState.Allowed }
                                 // The resumption flag (CaptureResumption) reads logUserRequested
                                 // at the stop table: a stop the user caused must not mark one.
+                                // Help & feedback taking the mic for the keyboard is also the
+                                // user's own doing, so its stop logs INFO with no resumption.
                                 val isUserRequested = blockedRules.keys.any {
-                                    it == EnabledByUserCondition.ID
+                                    it == EnabledByUserCondition.ID || it == NotYieldingMicCondition.ID
                                 }
                                 engineStart.stop(
                                     EngineSessionLifecycle.StopReason(

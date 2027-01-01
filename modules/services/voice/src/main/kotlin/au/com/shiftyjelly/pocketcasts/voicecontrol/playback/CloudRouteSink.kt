@@ -2244,7 +2244,16 @@ class CloudRouteSink internal constructor(
         Trace.record(Event(Kind.Turn, Reason.ActionReceived, Source.Cloud, generation = origin, owner = myId, requestId = requestId, feedbackKind = "feedback/confirm_required"))
         // `redactText`: the read-back carries the user's own words, so the debug description
         // keeps only its length and digest (voice-intents.md > feedback: never logged).
-        onPendingConfirmation?.invoke(VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, readback, resolved.languageTag, redactText = true), begun.pendingId)
+        onPendingConfirmation?.invoke(
+            VoiceResponse.Combined(
+                EarconId.CONFIRM_REQUIRED,
+                readback,
+                resolved.languageTag,
+                redactText = true,
+                pendingConfirmationId = begun.pendingId,
+            ),
+            begun.pendingId,
+        )
         // NOT performed: nothing ran. The turn's outcome is the read-back above, not an action.
         return ActionOutcome.None
     }

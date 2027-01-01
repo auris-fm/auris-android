@@ -17,6 +17,19 @@ sealed interface VoiceResponse {
      */
     data class Spoken(val text: String, val language: String, val redactText: Boolean = false) : VoiceResponse
 
-    /** An earcon followed by a spoken line; the line carries its own language as in [Spoken]. */
-    data class Combined(val earcon: EarconId, val spokenText: String, val language: String, val redactText: Boolean = false) : VoiceResponse
+    /**
+     * An earcon followed by a spoken line; the line carries its own language as in [Spoken].
+     *
+     * [pendingConfirmationId] names the pending confirmation this line is the read-back for
+     * (voice-intents.md > feedback): if this render is interrupted, the owner cancels THAT record
+     * and no other — a successor that happens to ask the same question is not cancelled by its
+     * predecessor's interruption.
+     */
+    data class Combined(
+        val earcon: EarconId,
+        val spokenText: String,
+        val language: String,
+        val redactText: Boolean = false,
+        val pendingConfirmationId: String? = null,
+    ) : VoiceResponse
 }

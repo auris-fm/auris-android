@@ -414,12 +414,11 @@ abstract class VoiceControlModule {
             // nothing is left to say "yes" to. Matching on the question leaves every other line's
             // interruption alone.
             onResponseInterrupted = { response ->
-                val spoken = when (response) {
-                    is VoiceResponse.Spoken -> response.text
-                    is VoiceResponse.Combined -> response.spokenText
-                    else -> null
-                }
-                if (spoken != null) pendingConfirmations.cancelIfQuestion(spoken)
+                // A RESPONSE NAMES ITS OWN PENDING RECORD: a read-back carries the pending_id it
+                // asks about, so an interruption cancels THAT record and no other — a successor
+                // with the same question text is not its predecessor's casualty.
+                val pendingId = (response as? VoiceResponse.Combined)?.pendingConfirmationId
+                if (pendingId != null) pendingConfirmations.cancelIfMatching(pendingId)
             }
         }
 

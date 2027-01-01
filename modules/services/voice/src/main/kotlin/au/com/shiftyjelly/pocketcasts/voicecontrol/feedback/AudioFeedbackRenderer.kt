@@ -327,6 +327,9 @@ class AudioFeedbackRenderer(
                 }
             } catch (e: TtsPlaybackIncompleteException) {
                 // DROP/FAILURE boundary: submission did not complete.
+                // A reply that stopped mid-speech was never heard to its end: report it as
+                // interrupted, the same fact a superseded or cancelled render states.
+                reportInterrupted(thisCall)
                 if (requestId != null) {
                     VoiceLifecycleDiagnostics.record(
                         VoiceLifecycleDiagnostics.Event(
@@ -362,6 +365,8 @@ class AudioFeedbackRenderer(
                 // ALL TERMINAL FAILURES RELEASE (reviewer 664f82d0): a generic render/TTS exception is
                 // as much an output terminal as an incomplete playback — the held window must not wait
                 // on output that will never sound. Observed as submission_failed, hold released.
+                // The reply never finished playing: interrupted, like any other cut-off output.
+                reportInterrupted(thisCall)
                 if (requestId != null) {
                     VoiceLifecycleDiagnostics.record(
                         VoiceLifecycleDiagnostics.Event(
@@ -857,6 +862,10 @@ class AudioFeedbackRenderer(
         pendingEarcon: Job?,
     ): Boolean {
         if (delivered) return false
+        // The engine never synthesized the line: the listener heard nothing of it, so the response
+        // is interrupted rather than delivered (the feedback read-back's owner cancels the pending
+        // confirmation it belongs to).
+        reportInterrupted(this)
         // The original cue's observation is dead weight now: its half of the combined output will
         // never be joined, so stop it before the fallback cue takes the admission slot.
         pendingEarcon?.cancelAndJoin()

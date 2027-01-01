@@ -2134,6 +2134,48 @@ class AudioFeedbackRendererTest {
         assertTrue("a finished response is not an interruption: $interrupted", interrupted.isEmpty())
     }
 
+    @Test
+    fun `a read-back the engine never synthesized is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakResult = false
+        val readback = VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, "I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(readback)
+        advanceUntilIdle()
+
+        assertEquals("a line the engine never synthesized was never heard; reported interrupted", listOf(readback), interrupted)
+    }
+
+    @Test
+    fun `a read-back that stopped mid-speech is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakFailure = TtsPlaybackIncompleteException(framesWritten = 30, framesPlayed = 10)
+        val readback = VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, "I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(readback)
+        advanceUntilIdle()
+
+        assertEquals("an incomplete playback is an interrupted read-back", listOf(readback), interrupted)
+    }
+
+    @Test
+    fun `a read-back whose render threw is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakFailure = IllegalStateException("tts died")
+        val readback = VoiceResponse.Spoken("I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(readback)
+        advanceUntilIdle()
+
+        assertEquals("a render that threw never finished the line", listOf(readback), interrupted)
+    }
+
     /** Queues dispatched blocks until released, then runs them on the Default dispatcher. */
     private class GatedDispatcher : kotlinx.coroutines.CoroutineDispatcher() {
         private val released = java.util.concurrent.atomic.AtomicBoolean(false)

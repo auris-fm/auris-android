@@ -8215,6 +8215,11 @@ class CloudRouteSinkTest {
         assertEquals("send", pending.action)
         assertEquals(mapOf("message" to "the player stops after a while"), pending.arguments)
         assertEquals(feedback.spokenText, pending.question)
+        assertEquals(
+            "the read-back names the pending record it asks about, so its interruption cancels only that record",
+            pending.pendingId,
+            feedback.pendingConfirmationId,
+        )
     }
 
     @Test

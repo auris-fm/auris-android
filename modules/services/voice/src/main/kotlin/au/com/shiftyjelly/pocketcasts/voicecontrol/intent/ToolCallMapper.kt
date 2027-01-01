@@ -38,11 +38,12 @@ class ToolCallMapper @Inject constructor() {
             // the tool call params (extracted by SlotExtractor).
             val seconds = call.intParam("delta_seconds")
             val direction = call.params["direction"] as? String
-            // Neither amount nor direction: nothing readable states where or
-            // how far to seek. Executing would fall to the forward default and
-            // a backward request that lost its direction word would skip the
-            // wrong way — refuse, so the call defers to the cloud.
-            if (seconds == null && direction == null) return null
+            // With no amount the direction must be readable, not defaulted:
+            // executing anything else falls to the forward branch and a
+            // backward request whose direction word was unread (or a stray
+            // model-authored value like "back" or "") skips the wrong way —
+            // refuse, so the call defers to the cloud.
+            if (seconds == null && direction != "forward" && direction != "backward") return null
             VoiceIntent.Playback.SeekRelative(seconds, direction)
         }
 

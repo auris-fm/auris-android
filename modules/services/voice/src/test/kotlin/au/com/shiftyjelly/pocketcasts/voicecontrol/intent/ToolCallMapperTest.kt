@@ -270,21 +270,21 @@ class ToolCallMapperTest {
     }
 
     @Test
-    fun `map seekRelative with neither amount nor direction refuses to the cloud`() {
-        // The empty-params case extraction can emit ("오 초만 뒤로" losing both
-        // its number and its direction word): executing would fall to the
-        // forward default and skip the wrong way. The mapper refuses, and the
-        // router turns the null into a cloud route.
-        val call = ToolCall("playback", "seek_relative", emptyMap())
-        assertNull(mapper.map(call))
-    }
-
-    @Test
     fun `map seekRelative direction only still maps`() {
         // "go back": no amount, direction states the way — the sink applies
         // its own interval in that direction. Not refused.
         val mapped = mapper.map(ToolCall("playback", "seek_relative", mapOf("direction" to "backward")))
         assertEquals(VoiceIntent.Playback.SeekRelative(null, "backward"), mapped)
+    }
+
+    @Test
+    fun `map seekRelative with unknown direction and no amount refuses to the cloud`() {
+        // Direction values can arrive from model params, not only from the
+        // extractor's own tables: with no amount, anything but exactly
+        // "forward"/"backward" would fall to the executor's forward branch.
+        for (bad in listOf("back", "rewind", "", "Behind")) {
+            assertNull(mapper.map(ToolCall("playback", "seek_relative", mapOf("direction" to bad))))
+        }
     }
 
     @Test

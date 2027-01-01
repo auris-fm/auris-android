@@ -94,8 +94,8 @@ val spotlessPreCommitFiles = providers.gradleProperty("spotlessPreCommitFiles").
             .map { rootProject.file(it) }
             .filter { it.isFile }
     }
-// The Kotlin source roots spotless owns: the app's and every module's sources, plus the
-// automotive, tv and wear flavors' sources under those roots.
+// The Kotlin source roots spotless owns: the app, every module, and the automotive, tv and wear
+// sources kept for upstream merges (not built; see settings.gradle.kts).
 val spotlessKotlinSourceRoots = listOf("app/src/", "automotive/src/", "modules/", "tv/src/", "wear/src/")
 val spotlessPreCommitKotlinFiles = spotlessPreCommitFiles?.filter { file ->
     val path = file.relativeTo(rootDir).invariantSeparatorsPath

@@ -94,8 +94,12 @@ steps:
             - "GRADLE_MAX_WORKERS"
             - "HOSTED_COMPILE_TEST_SPLIT"
             - "GRADLE_TEST_MAX_WORKERS"
+          # One Gradle home per agent: two agents share this host, and Gradle's cache
+          # lock cannot be released across containers, so a shared home times out.
+          # `$$` defers the variable to the job's own agent; the plugin expands it.
+          expand-volume-vars: true
           volumes:
-            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.gradle-cache-$${BUILDKITE_AGENT_NAME}:/gradle-home"
             - "/home/buildkite/.m2-cache:/m2"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"

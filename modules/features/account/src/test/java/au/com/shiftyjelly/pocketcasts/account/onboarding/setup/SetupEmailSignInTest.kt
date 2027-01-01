@@ -81,6 +81,17 @@ class SetupEmailSignInTest {
     }
 
     @Test
+    fun `the page keeps the setup chrome's mark and prompt`() {
+        setContent()
+
+        composeTestRule.onNodeWithText(
+            composeTestRule.activity.getString(LR.string.sign_in_email_code_title),
+        ).assertExists()
+        // The chrome's brand row: the mark with "Auris" beside it.
+        composeTestRule.onNodeWithText("Auris").assertExists()
+    }
+
+    @Test
     fun `an empty email leaves the continue action disabled`() {
         setContent()
 

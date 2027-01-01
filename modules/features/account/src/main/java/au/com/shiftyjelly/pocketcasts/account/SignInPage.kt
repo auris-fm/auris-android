@@ -60,6 +60,11 @@ internal data class SignInPageState(
     val errorText: String?,
 )
 
+/**
+ * The email sign-in page. Outside setup it paints its own full-screen background; hosted inside
+ * setup ([bare], with the setup chrome around it) it stays transparent and shows the caller's
+ * [header] above the fields, so the screen keeps the onboarding mark and prompt.
+ */
 @Composable
 internal fun SignInPage(
     state: SignInPageState,
@@ -69,6 +74,8 @@ internal fun SignInPage(
     onChangeEmailClick: () -> Unit,
     onResendClick: () -> Unit,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
+    bare: Boolean = false,
 ) {
     // The keyboard's Done follows the button's own rule: an incomplete form or a request already
     // in flight must not submit, or the page shows a spinner the view model never clears.
@@ -132,11 +139,11 @@ internal fun SignInPage(
             modifier = buttonModifier,
         )
     }
-    // The page fills the window with its own background; the caller's modifier insets the
-    // content (from the host's window, status bar and keyboard).
+    // The page paints its own background unless it is hosted in the setup chrome (bare): there
+    // the chrome's screen colour shows through and only the caller's modifier insets the content.
     val background = Modifier
         .fillMaxSize()
-        .background(MaterialTheme.theme.colors.primaryUi01)
+        .then(if (bare) Modifier else Modifier.background(MaterialTheme.theme.colors.primaryUi01))
         .then(modifier)
     when {
         state.isCar -> BoxWithConstraints(modifier = background) {
@@ -192,6 +199,10 @@ internal fun SignInPage(
                 .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.height(8.dp))
+            if (header != null) {
+                header()
+                Spacer(Modifier.height(24.dp))
+            }
             fields()
             errorText()
             Spacer(Modifier.height(8.dp))

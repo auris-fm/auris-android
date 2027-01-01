@@ -1368,7 +1368,7 @@ Language: nb_NO
     <string name="onboarding_setup_headset_waiting">Venter på en ekstern mikrofon</string>
     <string name="onboarding_setup_headset_no_mic_hint">Du kan fortsatt lytte uten mikrofon.</string>
     <string name="onboarding_setup_headset_waiting_body">Når mikrofonen kobles til, vises navnet her.</string>
-    <string name="onboarding_setup_listen_without_voice">Lytt uten stemme</string>
+    <string name="onboarding_setup_listen_without_voice">Hopp over stemmestyring</string>
     <string name="onboarding_setup_continue">Fortsett</string>
     <string name="onboarding_setup_microphone_title">Bruk stemmen mens du lytter.</string>
     <string name="onboarding_setup_microphone_router_title">Når du stiller et spørsmål</string>
@@ -1437,4 +1437,11 @@ Language: nb_NO
     <string name="voice_control_model_not_for_language">Ikke tilgjengelig for dette språket</string>
     <string name="voice_control_backend_ready">%1$s klar</string>
     <string name="voice_control_backend_model_missing">Modellen %1$s mangler</string>
+    <string name="sign_in_email_code_title">Logg inn med e-post</string>
+    <string name="sign_in_email_code_sent">Vi sendte en 6-sifret kode til %1$s. Den er gyldig i 10 minutter.</string>
+    <string name="sign_in_email_code_field">6-sifret kode</string>
+    <string name="sign_in_email_code_submit">Logg inn</string>
+    <string name="sign_in_email_code_resend">Send koden på nytt</string>
+    <string name="sign_in_email_code_change_email">Bruk en annen e-postadresse</string>
+    <string name="onboarding_setup_sign_in_connection_error">Sjekk tilkoblingen og prøv igjen</string>
 </resources>

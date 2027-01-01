@@ -2603,7 +2603,7 @@ Language: zh_CN
     <string name="onboarding_setup_headset_waiting">正在等待外接麦克风</string>
     <string name="onboarding_setup_headset_no_mic_hint">没有麦克风也可以继续收听。</string>
     <string name="onboarding_setup_headset_waiting_body">麦克风连接后，这里会显示它的名称。</string>
-    <string name="onboarding_setup_listen_without_voice">不使用语音收听</string>
+    <string name="onboarding_setup_listen_without_voice">暂不使用语音控制</string>
     <string name="onboarding_setup_continue">继续</string>
     <string name="onboarding_setup_microphone_title">边听边用语音操作。</string>
     <string name="onboarding_setup_microphone_router_title">当你提问时</string>
@@ -2672,4 +2672,11 @@ Language: zh_CN
     <string name="voice_control_model_not_for_language">此语言不可用</string>
     <string name="voice_control_backend_ready">%1$s 已就绪</string>
     <string name="voice_control_backend_model_missing">缺少 %1$s 模型</string>
+    <string name="sign_in_email_code_title">使用电子邮件登录</string>
+    <string name="sign_in_email_code_sent">我们已向 %1$s 发送了 6 位数字验证码，10 分钟内有效。</string>
+    <string name="sign_in_email_code_field">6 位数字验证码</string>
+    <string name="sign_in_email_code_submit">登录</string>
+    <string name="sign_in_email_code_resend">重新发送验证码</string>
+    <string name="sign_in_email_code_change_email">使用其他电子邮件</string>
+    <string name="onboarding_setup_sign_in_connection_error">请检查网络连接后重试</string>
 </resources>

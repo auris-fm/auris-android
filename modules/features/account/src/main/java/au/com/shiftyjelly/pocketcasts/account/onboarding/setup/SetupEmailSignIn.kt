@@ -2,11 +2,9 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import au.com.shiftyjelly.pocketcasts.account.SignInForm
 import au.com.shiftyjelly.pocketcasts.account.SignInPage
@@ -29,14 +28,17 @@ import au.com.shiftyjelly.pocketcasts.account.isSignInFormValid
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInError
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInViewModel
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
 /**
  * Setup step 4's email sign-in: the account module's [SignInPage] (the email, then the emailed
- * six-digit code) hosted inside setup, driving the account module's [SignInViewModel]. Signing
- * in ends setup: [onSignedIn] hands back to the tail, which exits into the app. Back leaves the
- * page: from the code step to the email field, from the email step to step 4 ([onBack]).
+ * six-digit code) hosted inside setup, driving the account module's [SignInViewModel]. The page
+ * keeps the setup chrome — step meter, the mark and the "Sign in with email" prompt — like every
+ * other step. Signing in ends setup: [onSignedIn] hands back to the tail, which exits into the
+ * app. Back leaves the page: from the code step to the email field, from the email step to step 4
+ * ([onBack]).
  */
 @Composable
 internal fun SetupEmailSignIn(
@@ -91,51 +93,60 @@ internal fun SetupEmailSignIn(
         }
     }
 
-    // The page fills the window edge to edge like the setup chrome: the page draws behind the
-    // status bar and the keyboard, and its content stays clear of both.
-    SignInPage(
-        state = SignInPageState(
-            isCar = Util.isCarUiMode(context),
-            isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
-            email = email,
-            code = code,
-            isCodeStep = onCodeStep,
-            isEmailValid = !form.isEmailInvalid,
-            isFormValid = isSignInFormValid(step, form, email, code),
-            isLoading = form.isLoading,
-            isProgressVisible = form.isProgressVisible,
-            errorText = form.errorText,
-        ),
-        onEmailChange = {
-            email = it
-            viewModel.updateEmail(it)
-        },
-        onCodeChange = {
-            code = it
-            viewModel.updateCode(it)
-        },
-        onSignInClick = {
-            if (onCodeStep) {
-                form = form.copy(isProgressVisible = true)
-                viewModel.signIn()
-            } else {
+    // The page sits in the setup chrome like every step: the chrome carries the status-bar and
+    // screen insets, the page only stays clear of the keyboard.
+    SetupChrome(stepNumber = SetupStep.Account.number, stepCount = SetupStep.count, modifier = modifier) {
+        SignInPage(
+            state = SignInPageState(
+                isCar = Util.isCarUiMode(context),
+                isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                email = email,
+                code = code,
+                isCodeStep = onCodeStep,
+                isEmailValid = !form.isEmailInvalid,
+                isFormValid = isSignInFormValid(step, form, email, code),
+                isLoading = form.isLoading,
+                isProgressVisible = form.isProgressVisible,
+                errorText = form.errorText,
+            ),
+            onEmailChange = {
+                email = it
+                viewModel.updateEmail(it)
+            },
+            onCodeChange = {
+                code = it
+                viewModel.updateCode(it)
+            },
+            onSignInClick = {
+                if (onCodeStep) {
+                    form = form.copy(isProgressVisible = true)
+                    viewModel.signIn()
+                } else {
+                    form = form.copy(isProgressVisible = true)
+                    viewModel.requestCode()
+                }
+            },
+            onChangeEmailClick = {
+                code = ""
+                viewModel.backToEmail()
+            },
+            onResendClick = {
+                // A resend mints a new code and invalidates the one already typed.
+                code = ""
                 form = form.copy(isProgressVisible = true)
                 viewModel.requestCode()
-            }
-        },
-        onChangeEmailClick = {
-            code = ""
-            viewModel.backToEmail()
-        },
-        onResendClick = {
-            // A resend mints a new code and invalidates the one already typed.
-            code = ""
-            form = form.copy(isProgressVisible = true)
-            viewModel.requestCode()
-        },
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .imePadding(),
-    )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            header = {
+                SetupHeadline(text = stringResource(L10nR.string.sign_in_email_code_title))
+                SetupBodyText(
+                    text = stringResource(L10nR.string.onboarding_setup_account_lead),
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            },
+            bare = true,
+        )
+    }
 }

@@ -2687,7 +2687,7 @@ Language: ru
     <string name="onboarding_setup_headset_waiting">Ожидание внешнего микрофона</string>
     <string name="onboarding_setup_headset_no_mic_hint">Вы можете слушать и без микрофона.</string>
     <string name="onboarding_setup_headset_waiting_body">Когда микрофон подключится, здесь появится его имя.</string>
-    <string name="onboarding_setup_listen_without_voice">Слушать без голоса</string>
+    <string name="onboarding_setup_listen_without_voice">Пропустить голосовое управление</string>
     <string name="onboarding_setup_continue">Продолжить</string>
     <string name="onboarding_setup_microphone_title">Управляйте голосом, пока слушаете.</string>
     <string name="onboarding_setup_microphone_router_title">Когда вы задаёте вопрос</string>
@@ -2756,4 +2756,11 @@ Language: ru
     <string name="voice_control_model_not_for_language">Недоступно для этого языка</string>
     <string name="voice_control_backend_ready">%1$s готов</string>
     <string name="voice_control_backend_model_missing">Отсутствует модель %1$s</string>
+    <string name="sign_in_email_code_title">Войти по электронной почте</string>
+    <string name="sign_in_email_code_sent">Мы отправили 6-значный код на %1$s. Он действует 10 минут.</string>
+    <string name="sign_in_email_code_field">6-значный код</string>
+    <string name="sign_in_email_code_submit">Войти</string>
+    <string name="sign_in_email_code_resend">Отправить код ещё раз</string>
+    <string name="sign_in_email_code_change_email">Использовать другой адрес</string>
+    <string name="onboarding_setup_sign_in_connection_error">Проверьте подключение и попробуйте ещё раз</string>
 </resources>

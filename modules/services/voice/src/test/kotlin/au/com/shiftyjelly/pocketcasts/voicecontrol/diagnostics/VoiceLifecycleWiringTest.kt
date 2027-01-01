@@ -224,7 +224,7 @@ class VoiceLifecycleWiringTest {
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                 appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                 otherAppPlaying = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) },
-                micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
+                notYieldingMic = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                 scope = scope,
             )
             val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -367,7 +367,7 @@ class VoiceLifecycleWiringTest {
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                 appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                 otherAppPlaying = otherApp,
-                micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
+                notYieldingMic = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                 scope = scope,
             )
             val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -543,7 +543,7 @@ class VoiceLifecycleWiringTest {
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                 appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                 otherAppPlaying = otherApp,
-                micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
+                notYieldingMic = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                 scope = scope,
             )
             val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -721,7 +721,7 @@ class VoiceLifecycleWiringTest {
                     batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                     appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                     otherAppPlaying = otherApp,
-                    micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
+                    notYieldingMic = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                     scope = scope,
                 )
                 val requestContext = object : PlaybackContextProvider {
@@ -909,18 +909,25 @@ class VoiceLifecycleWiringTest {
     }
 
     /**
-     * The `NotOnCall` gate now reads call state from `AudioManager`'s audio mode. At the service
-     * level: a call starting must block the gate and stop an active capture with the spec-required
-     * `mic_capture_stopped` event carrying the `on_call` reason; a call ending must allow capture
+     * Help & feedback taking the mic for the keyboard is the user's own doing: the yield stop
+     * logs `mic_capture_stopped: reasons=NotYieldingMic` at INFO (`I ` prefix) and marks no
+     * `CaptureResumption`, since the user asked for the stop; closing the request allows capture
      * again.
      */
     @Test
-    fun `a call starting stops capture with mic_capture_stopped (reason on_call) and a call ending allows capture again`() = runTest {
+    fun `help and feedback taking the mic stops capture at INFO without marking a resumption`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
+        val stopLines = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val stopTree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                if (message.orEmpty().contains("mic_capture_stopped")) stopLines.add((if (priority >= android.util.Log.ERROR) "E " else "I ") + message)
+            }
+        }
+        timber.log.Timber.plant(stopTree)
         try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
@@ -954,6 +961,7 @@ class VoiceLifecycleWiringTest {
                 whenever(settings.onboardingSetupDone).thenReturn(setupDone)
                 whenever(settings.hasCompletedOnboarding()).thenReturn(true)
                 val notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition()
+                val yieldRequest = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest()
                 val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
                 val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
                     playbackContextMonitor = playbackMonitor,
@@ -966,7 +974,7 @@ class VoiceLifecycleWiringTest {
                     batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                     appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                     otherAppPlaying = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) },
-                    micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
+                    notYieldingMic = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition(yieldRequest, scope),
                     scope = scope,
                 )
                 val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -1027,22 +1035,27 @@ class VoiceLifecycleWiringTest {
                     error("bounded service observer did not reach expected capture state")
                 }
                 pumpUntil { service.captureStateHolder.capturing.value }
-                assertTrue("capture starts with no call", gate.state.value.allowed)
+                assertTrue("capture starts with the yield request closed", gate.state.value.allowed)
 
-                notOnCall.updateInCall(true)
+                yieldRequest.setOpen(true)
                 pumpUntil { !service.captureStateHolder.capturing.value }
-                val rule = gate.state.value.rules[au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition.ID]
+                val rule = gate.state.value.rules[au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition.ID]
                 val blocked = rule as? au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState.Blocked
-                assertTrue("the call blocks the NotOnCall rule with the on_call reason", blocked?.reason == "on_call")
-                assertTrue("the capture stop is the service's eligibility-off stop of a live capture", log.lines().any { it.contains("event=Capture reason=EligibilityOff source=ServiceObserver") && it.contains("prior_capture=true capture=false") })
+                assertTrue("the request blocks the NotYieldingMic rule with its reason", blocked?.reason == "NotYieldingMic")
+                val stopped = stopLines.singleOrNull { it.contains("mic_yield=Blocked(reason=NotYieldingMic)") }
+                assertTrue("the stop logs mic_capture_stopped for the yield reason; saw: $stopLines", stopped != null)
+                assertTrue("the yield stop is the user's own, so it logs at INFO: $stopped", stopped!!.startsWith("I "))
+                val resumption = service.javaClass.getDeclaredField("captureResumption").apply { isAccessible = true }.get(service) as au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
+                assertFalse("a user-requested stop marks no CaptureResumption", resumption.suppressesCue())
 
-                notOnCall.updateInCall(false)
+                yieldRequest.setOpen(false)
                 pumpUntil { service.captureStateHolder.capturing.value }
-                assertTrue("a call ending allows capture again", gate.state.value.allowed)
+                assertTrue("closing the request allows capture again", gate.state.value.allowed)
             }
         } finally {
             runCatching { service.onDestroy() }
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            timber.log.Timber.uproot(stopTree)
             Dispatchers.resetMain()
         }
     }

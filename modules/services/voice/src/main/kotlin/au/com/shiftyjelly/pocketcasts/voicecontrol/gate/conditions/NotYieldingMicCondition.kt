@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * open the voice gate blocks, releasing the mic by the same path a call or another app's audio
  * uses, and un-blocking on leaving the page reacquires it.
  */
-class MicYieldCondition(
+class NotYieldingMicCondition(
     private val request: MicYieldRequest,
     private val scope: CoroutineScope,
 ) : VoiceControlRule {
@@ -34,6 +34,6 @@ class MicYieldCondition(
 
     companion object {
         const val ID = "mic_yield"
-        const val REASON = "help_feedback_open"
+        const val REASON = "NotYieldingMic"
     }
 }

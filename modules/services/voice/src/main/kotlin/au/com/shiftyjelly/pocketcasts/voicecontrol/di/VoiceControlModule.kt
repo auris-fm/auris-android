@@ -23,11 +23,11 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition
-import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule
@@ -341,10 +341,10 @@ abstract class VoiceControlModule {
         fun provideMicYieldRequest(): MicYieldRequest = MicYieldRequest()
 
         @Provides @Singleton
-        fun provideMicYieldCondition(
+        fun provideNotYieldingMicCondition(
             request: MicYieldRequest,
             @ApplicationScope scope: CoroutineScope,
-        ): MicYieldCondition = MicYieldCondition(request, scope)
+        ): NotYieldingMicCondition = NotYieldingMicCondition(request, scope)
 
         @Provides @Singleton
         fun provideSignInRequestSignal(): SignInRequestSignal = SignInRequestSignal()
@@ -362,7 +362,7 @@ abstract class VoiceControlModule {
             batteryOk: BatteryOkCondition,
             appInForeground: AppInForegroundCondition,
             otherAppPlaying: OtherAppPlayingCondition,
-            micYield: MicYieldCondition,
+            notYieldingMic: NotYieldingMicCondition,
             @ApplicationScope scope: CoroutineScope,
         ): VoiceControlGate {
             val rules: List<VoiceControlRule> = listOf(
@@ -380,7 +380,7 @@ abstract class VoiceControlModule {
                 notCasting,
                 batteryOk,
                 otherAppPlaying,
-                micYield,
+                notYieldingMic,
                 // Context group
                 appInForeground,
                 PlaybackContextActiveCondition(playbackContextMonitor.context, scope),

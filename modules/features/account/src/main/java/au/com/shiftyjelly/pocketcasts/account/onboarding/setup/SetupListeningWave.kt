@@ -26,16 +26,25 @@ import kotlin.math.sin
 /** Test tag of the wave step 3 draws while it listens. */
 const val SETUP_LISTENING_WAVE_TEST_TAG = "setup.wake.wave"
 
+/** The wave's quiet-floor share of the swing: silent audio keeps a small visible wave. */
+internal const val SETUP_WAVE_QUIET_FLOOR = 0.2f
+
+/** The share of the swing a level drives: [SETUP_WAVE_QUIET_FLOOR] + level × the rest. */
+internal fun setupWaveAmplitudeFraction(level: Float): Float = (SETUP_WAVE_QUIET_FLOOR + level.coerceIn(0f, 1f) * (1f - SETUP_WAVE_QUIET_FLOOR))
+
 /**
  * The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
- * listens"): a moving sine line while the wake-word stage listens. It is not drawn once the name
- * is heard — the step takes it away. With Reduce Motion on the wave stays still.
+ * listens"): a moving sine line while the wake-word stage listens, breathing with the
+ * microphone's real input level ([level], 0…1; a quiet floor keeps it visible when silent).
+ * It is not drawn once the name is heard — the step takes it away. With Reduce Motion on the
+ * wave stays still.
  */
 @Composable
 fun SetupListeningWave(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
     color: Color? = null,
+    level: Float = 0f,
 ) {
     val phase: Float = if (reduceMotion) {
         0f
@@ -62,7 +71,7 @@ fun SetupListeningWave(
             .testTag(SETUP_LISTENING_WAVE_TEST_TAG),
     ) {
         val mid = size.height / 2f
-        val amplitude = size.height / 2f - 2f
+        val amplitude = (size.height / 2f - 2f) * setupWaveAmplitudeFraction(level)
         val width = size.width.coerceAtLeast(1f)
         val path = Path()
         var x = 0f

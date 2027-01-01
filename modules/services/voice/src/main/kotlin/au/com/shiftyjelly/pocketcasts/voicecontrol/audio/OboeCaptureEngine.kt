@@ -82,6 +82,9 @@ internal object OboeNative {
     /** Frames the VAD has consumed from capture since start, for reachability diagnostics. */
     external fun nativeGetFramesConsumed(): Long
 
+    /** The energy gate's input RMS for the most recent frame, scaled by 1000 (int16 domain). */
+    external fun nativeGetInputLevel(): Long
+
     /**
      * Aggregate detector diagnosis, or null when diagnostics are off. Order matches the native
      * contract: rms x1000, score x1000, speechFrames, silentFrames, then gatePassed,

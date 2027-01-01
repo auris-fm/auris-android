@@ -31,7 +31,7 @@ internal const val SETUP_WAVE_QUIET_FLOOR = 0.2f
 /** The share of the swing a level drives: [SETUP_WAVE_QUIET_FLOOR] + level × the rest. */
 internal fun setupWaveAmplitudeFraction(level: Float): Float = (SETUP_WAVE_QUIET_FLOOR + level.coerceIn(0f, 1f) * (1f - SETUP_WAVE_QUIET_FLOOR))
 
-/** The wave redraws at about this rate instead of every frame: a sine of this many segments is expensive on software renderers, and [SETUP_WAVE_FRAME_MS] steps look smooth at this scale. */
+/** Redraw interval: the phase steps every 50 ms (~20 fps) instead of every frame, because redrawing the sine path each frame is costly on software renderers. */
 internal const val SETUP_WAVE_FRAME_MS = 50L
 
 /** The phase advances this much per [SETUP_WAVE_FRAME_MS] tick: one full sweep in ~1.4 s. */
@@ -52,12 +52,16 @@ fun SetupListeningWave(
     level: Float = 0f,
 ) {
     var phase by remember { mutableFloatStateOf(0f) }
-    if (!reduceMotion) {
-        LaunchedEffect(Unit) {
-            while (true) {
+    // Reduce Motion means a still wave: stop stepping and settle back to phase 0 instead of
+    // freezing mid-sweep.
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (reduceMotion) {
+                phase = 0f
+            } else {
                 phase = (phase + SETUP_WAVE_PHASE_STEP) % 1f
-                delay(SETUP_WAVE_FRAME_MS)
             }
+            delay(SETUP_WAVE_FRAME_MS)
         }
     }
     val waveColor: Color = color ?: MaterialTheme.theme.colors.primaryText01

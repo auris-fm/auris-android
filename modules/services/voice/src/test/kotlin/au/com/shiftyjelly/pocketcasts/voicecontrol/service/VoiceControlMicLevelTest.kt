@@ -100,7 +100,7 @@ class VoiceControlMicLevelTest {
         testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 2)
         testScheduler.runCurrent()
         val readsAtTimeout = reader.reads
-        assertTrue("reading well past the stop timeout", readsAtTimeout <= readsBeforeLeave + 2)
+        assertTrue("more than the in-flight poll and one tick after the last collector left", readsAtTimeout <= readsBeforeLeave + 2)
         testScheduler.advanceTimeBy(VoiceControlMicLevel.POLL_MS * 5)
         testScheduler.runCurrent()
         assertEquals("kept reading after the stop timeout", readsAtTimeout, reader.reads)

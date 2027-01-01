@@ -274,9 +274,6 @@ class SpokenTemplateResolverLocaleTest {
     }
 
     @Test
-    fun `unauthorized has no line of its own`() = assertNoLineOfItsOwn("unauthorized")
-
-    @Test
     fun `provider error has no line of its own`() = assertNoLineOfItsOwn("provider_error")
 
     /**

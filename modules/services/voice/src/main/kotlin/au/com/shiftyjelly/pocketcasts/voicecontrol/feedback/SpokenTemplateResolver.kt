@@ -126,12 +126,14 @@ class SpokenTemplateResolver(
          * so a mechanical `voice_cloud_error_<code>` lookup would need a resource per synonym and
          * would hide that sharing. Listing them keeps the pairing visible.
          *
-         * Only codes the contract classifies as Required appear here. A Generic code -- among them
-         * unauthorized and provider_error -- owes the listener the localized generic line, so it is
-         * deliberately absent and falls through to it. Giving one its own English-only string would
-         * be a regression: it would speak English to every non-English speaker.
+         * Only codes the contract classifies as Required appear here, plus `unauthorized`: a
+         * signed-out turn is refused `unauthorized`, and the spec (docs/specs/onboarding.md) has
+         * that refusal say "Sign in to ask about episodes" — the one line the user can act on —
+         * instead of the generic apology. The line ships per locale, so a non-English speaker
+         * still hears their language.
          */
         private val CLOUD_ERROR_LINES: List<Pair<String, Int>> = listOf(
+            KEY_UNAUTHORIZED to R.string.voice_cloud_error_unauthorized,
             KEY_NO_ANSWER to R.string.voice_cloud_error_no_answer,
             KEY_RETRIEVAL_UNAVAILABLE to R.string.voice_cloud_error_retrieval_unavailable,
             KEY_BUDGET_EXCEEDED to R.string.voice_cloud_error_budget_exceeded,
@@ -142,6 +144,7 @@ class SpokenTemplateResolver(
         )
 
         /** Mirrors the sink's `cloud_error_<code>` construction for the overlaid keys. */
+        private const val KEY_UNAUTHORIZED = "cloud_error_unauthorized"
         private const val KEY_NO_ANSWER = "cloud_error_no_answer"
         private const val KEY_RETRIEVAL_UNAVAILABLE = "cloud_error_retrieval_unavailable"
         private const val KEY_BUDGET_EXCEEDED = "cloud_error_budget_exceeded"

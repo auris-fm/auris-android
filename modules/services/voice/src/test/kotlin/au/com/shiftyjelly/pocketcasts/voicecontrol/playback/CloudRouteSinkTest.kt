@@ -3604,8 +3604,8 @@ class CloudRouteSinkTest {
         val deps = TestDeps(
             routeInvoker = { _ ->
                 if (token == null) {
-                    // Client-minted code, no prose: the sink localises it. unauthorized is a
-                    // Generic code, so it resolves to the generic line.
+                    // Client-minted code, no prose: the sink localises it. unauthorized has the
+                    // spec's dedicated sign-in line (docs/specs/onboarding.md).
                     flowOf(CloudRouteEvent.Error("unauthorized", ""))
                 } else {
                     flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1))
@@ -3625,9 +3625,9 @@ class CloudRouteSinkTest {
         token = null
         val second = sink.routeToCloud("second", playbackContext, admitted = testWireId).feedback
 
-        // A rejected credential still speaks rather than earcons: unauthorized is Generic, so it
-        // gets the same localized catch-all as any other code with no line of its own.
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), second)
+        // A rejected credential still speaks rather than earcons: unauthorized has the spec's
+        // dedicated sign-in line, localized like every other code's own line.
+        assertEquals(VoiceResponse.Spoken("Sign in to ask about episodes.", "en"), second)
         assertTrue(deps.playback.calls.none { it.startsWith("seekTo") })
     }
 
@@ -5769,11 +5769,11 @@ class CloudRouteSinkTest {
      * text was spoken".
      */
     @Test
-    fun `a german unauthorized hears the german generic line`() = kotlinx.coroutines.runBlocking {
+    fun `a german unauthorized hears the german sign-in line`() = kotlinx.coroutines.runBlocking {
         assertSpokenInLanguage(
             CloudRouteErrorCodes.UNAUTHORIZED,
             "de",
-            "Entschuldigung, ich konnte diese Anfrage nicht abschließen.",
+            "Melde dich an, um nach Episoden zu fragen.",
         )
     }
 

@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation
 
 import android.content.Context
-import android.util.Log
 
 /**
  * The sharing choice in the PLATFORM settings store (spec/owner call, 2026-11-12): one

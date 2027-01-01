@@ -10,7 +10,6 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsRequest
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer

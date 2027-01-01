@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.speaker
 
-import java.util.UUID
-
 /**
  * The same-speaker check's reference for ONE grace period (recognition-pipeline spec,
  * "Same-speaker check during grace").

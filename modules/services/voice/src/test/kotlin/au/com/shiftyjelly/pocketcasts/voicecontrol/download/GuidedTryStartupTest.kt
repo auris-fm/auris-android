@@ -31,7 +31,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowApplication
 
 /**
  * The background-finish notification watches the download CONTROLLER's state —

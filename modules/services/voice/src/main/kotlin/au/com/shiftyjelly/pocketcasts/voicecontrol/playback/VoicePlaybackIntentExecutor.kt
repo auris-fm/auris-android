@@ -10,7 +10,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
 open class VoicePlaybackIntentExecutor @Inject constructor(

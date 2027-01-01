@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.account
 
 import android.content.Intent
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
@@ -23,7 +22,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 

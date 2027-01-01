@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.content.Context
-import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.CleanAndRetryInterceptor
@@ -25,7 +24,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import java.net.HttpURLConnection
 import kotlin.time.Duration.Companion.minutes
 import okhttp3.Interceptor
 import okhttp3.Request

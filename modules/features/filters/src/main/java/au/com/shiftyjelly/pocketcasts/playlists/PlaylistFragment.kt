@@ -52,6 +52,7 @@ import au.com.shiftyjelly.pocketcasts.playlists.component.PlaylistToolbar
 import au.com.shiftyjelly.pocketcasts.playlists.component.ToolbarConfig
 import au.com.shiftyjelly.pocketcasts.playlists.manual.AddEpisodesFragment
 import au.com.shiftyjelly.pocketcasts.playlists.smart.EditRulesFragment
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayAllResponse
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.Playlist
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.PlaylistManager
@@ -153,6 +154,7 @@ class PlaylistFragment :
     }
 
     private fun PlaylistFragmentBinding.setupChromeCast() {
+        if (!CastEntrypoint.ENABLED) return
         CastButtonFactory.setUpMediaRouteButton(requireContext(), chromeCastButton)
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.chromeCastSignal
@@ -162,7 +164,7 @@ class PlaylistFragment :
     }
 
     private fun PlaylistFragmentBinding.setupSettings() {
-        CastButtonFactory.setUpMediaRouteButton(requireContext(), chromeCastButton)
+        if (CastEntrypoint.ENABLED) CastButtonFactory.setUpMediaRouteButton(requireContext(), chromeCastButton)
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.showSettingsSignal
                 .flowWithLifecycle(viewLifecycleOwner.lifecycle)

@@ -38,6 +38,7 @@ import au.com.shiftyjelly.pocketcasts.player.R
 import au.com.shiftyjelly.pocketcasts.player.databinding.FragmentUpnextBinding
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.PlayerViewModel
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.UpNextViewModel
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.UpNextQueue
@@ -342,7 +343,8 @@ class UpNextFragment :
         if (requiredArgs.source != UpNextSource.UP_NEXT_TAB) {
             toolbar.setNavigationIcon(IR.drawable.ic_close)
         }
-        toolbar.menu.findItem(R.id.media_route_menu_item)?.isVisible = requiredArgs.source == UpNextSource.UP_NEXT_TAB
+        toolbar.menu.findItem(R.id.media_route_menu_item)?.isVisible =
+            CastEntrypoint.ENABLED && requiredArgs.source == UpNextSource.UP_NEXT_TAB
         toolbar.navigationIcon?.setTint(ThemeColor.secondaryIcon01(overrideTheme))
         toolbar.menu.tintIcons(ThemeColor.secondaryIcon01(overrideTheme))
         toolbar.setOnMenuItemClickListener {

@@ -6,9 +6,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldReque
 
 /**
  * Releases the mic for the keyboard while Help & feedback is on screen: the voice gate's
- * conflicts rule sees the request open and stops listening, so the IME's voice input works
- * (docs/specs/onboarding.md). Registered on the fragment's lifecycle; the request closes on
- * pause or destruction, not just on pause, so leaving the screen always yields.
+ * conflicts rule sees the request open and stops listening, so the IME's voice input works;
+ * leaving the screen always gives the mic back.
  */
 class MicYieldWhileResumed(private val request: MicYieldRequest) : DefaultLifecycleObserver {
     override fun onResume(owner: LifecycleOwner) {
@@ -16,10 +15,6 @@ class MicYieldWhileResumed(private val request: MicYieldRequest) : DefaultLifecy
     }
 
     override fun onPause(owner: LifecycleOwner) {
-        request.setOpen(false)
-    }
-
-    override fun onDestroy(owner: LifecycleOwner) {
         request.setOpen(false)
     }
 }

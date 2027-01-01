@@ -35,8 +35,8 @@ class FeedbackFragment : BaseFragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The lifecycle observer owns the yield: resume opens the gate request, pause or
-        // destruction closes it (MicYieldWhileResumed).
+        // The lifecycle observer owns the yield: resume opens the gate request, pause
+        // closes it, so leaving the screen always gives the mic back (MicYieldWhileResumed).
         lifecycle.addObserver(MicYieldWhileResumed(micYieldRequest))
     }
 

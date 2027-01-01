@@ -12,6 +12,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.account.onboarding.components.GoogleSignInAvailability
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
@@ -40,6 +41,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.launch
+import au.com.shiftyjelly.pocketcasts.account.onboarding.components.googleSignInAvailability as routingAvailability
 
 @HiltViewModel
 class GoogleSignInButtonViewModel @Inject constructor(
@@ -53,16 +55,24 @@ class GoogleSignInButtonViewModel @Inject constructor(
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
 
     companion object {
-        fun showContinueWithGoogleButton(context: Context) = isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID) &&
-            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailableSuccess(context)
+        /**
+         * The one availability check (docs/specs/accounts.md#apps): whenever Google sign-in
+         * cannot work — no client ID in the build, or no Play Services on the device — the
+         * button stays, disabled, with the device note.
+         */
+        internal fun googleSignInAvailability(context: Context): GoogleSignInAvailability = routingAvailability(
+            configured = isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID),
+            playServicesAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailableSuccess(context),
+        )
 
         /**
          * Whether a Google client ID is configured at all.
          *
          * Without one there is nothing to request an ID token for, and the service has no audience
-         * it would accept, so the button must not appear (docs/specs/accounts.md#apps). Split out
-         * from [showContinueWithGoogleButton] so the rule can be tested: the shipped value is a
-         * compile-time constant and cannot be varied in a test.
+         * it would accept, so the button cannot work (docs/specs/accounts.md#apps) and renders
+         * disabled with the device note. Split out from [googleSignInAvailability] so the rule
+         * can be tested: the shipped value is a compile-time constant and cannot be varied in
+         * a test.
          */
         internal fun isGoogleSignInConfigured(clientId: String?): Boolean = !clientId.isNullOrBlank()
     }

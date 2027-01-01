@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Step 4 is the optional account: the design's "Sign in to ask" with the example question, the
- * guest line and the terms line above the sign-in choices. Email opens the code sign-in; guest
+ * guest line and the age notice above the sign-in choices. Email opens the code sign-in; guest
  * opens the player.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -42,7 +42,7 @@ class SetupAccountStepTest {
     }
 
     @Test
-    fun `the terms line names age, account creation and the agreements`() {
+    fun `the age notice names age, account creation and the agreements`() {
         composeTestRule.setContent {
             AppTheme(Theme.ThemeType.LIGHT) {
                 SetupAccountStep(
@@ -53,6 +53,9 @@ class SetupAccountStepTest {
             }
         }
 
+        // One wording for every device, Google available or not: Robolectric has no Play
+        // Services, and the line still reads the same because the notice stays valid — the
+        // disabled Google button keeps its device note.
         composeTestRule.onNodeWithText(
             "You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our Terms of Service and Privacy Policy.",
             substring = true,

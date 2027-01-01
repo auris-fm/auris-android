@@ -1267,6 +1267,7 @@ Language: el_GR
     <string name="onboarding_bring_your_podcasts">Φέρε τα podcast σου μαζί</string>
     <string name="onboarding_coming_from_another_app">Έρχεσαι από άλλη εφαρμογή; Κάνε εισαγωγή των podcast σου και άρχισε να ακούς. Μπορείς πάντα να το κάνεις αυτό αργότερα στις Ρυθμίσεις.</string>
     <string name="onboarding_continue_with_google_error">Αδυναμία εκκίνησης της σύνδεσης Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">Η σύνδεση με Google δεν είναι διαθέσιμη σε αυτή τη συσκευή.</string>
     <string name="onboarding_find_podcasts">Βρες Podcasts</string>
     <string name="onboarding_welcome_get_you_listening">Καλωσήρθες, τώρα ας σου βρούμε κάτι να ακούσεις!</string>
     <string name="onboarding_welcome_get_you_listening_plus">Σε ευχαριστουμε, τώρα ας σε βάλουμε να ακούσεις!</string>
@@ -2642,7 +2643,7 @@ Language: el_GR
     <string name="onboarding_setup_account_lead">Ρωτήστε για ό,τι μόλις ακούσατε χωρίς να φτάσετε για το τηλέφωνό σας.</string>
     <string name="onboarding_setup_account_example_question">“Χρειάζεται πολύ χρόνο για να γίνει μια συνήθεια;”</string>
     <string name="onboarding_setup_account_no_account">Μπορείτε ακόμα να ακούτε και να χρησιμοποιείτε τις φωνητικές εντολές αναπαραγωγής χωρίς λογαριασμό.</string>
-    <string name="onboarding_setup_account_terms">Πρέπει να είστε 18 ετών ή μεγαλύτεροι για να συνδεθείτε. Αν είστε νέοι, η συνέχεια με Google ή email δημιουργεί λογαριασμό και σημαίνει ότι αποδέχεστε τους %1$s και την %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Πρέπει να είστε 18 ετών ή μεγαλύτεροι για να συνδεθείτε. Αν είστε νέοι, η συνέχεια με Google ή email δημιουργεί λογαριασμό και σημαίνει ότι αποδέχεστε τους %1$s και την %2$s.</string>
     <string name="onboarding_setup_terms_link">Όρους Χρήσης</string>
     <string name="onboarding_setup_privacy_link">Πολιτική Απορρήτου</string>
     <string name="onboarding_setup_account_guest">Συνέχεια ως επισκέπτης</string>

@@ -4,7 +4,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The terms line's links sit exactly where the sentence's placeholders stand, in any order. */
+/** The age notice's links sit exactly where the sentence's placeholders stand, in any order. */
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 class SetupTermsLinksTest {
     private fun urlAt(text: androidx.compose.ui.text.AnnotatedString, at: Int): String? = text.getLinkAnnotations(0, text.length)

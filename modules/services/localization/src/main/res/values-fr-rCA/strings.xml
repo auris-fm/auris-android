@@ -1294,6 +1294,7 @@ Language: fr
     <string name="onboarding_import_podcasts_text">Vous utilisiez une autre application auparavant ? Emportez vos podcasts partout avec vous.</string>
     <string name="onboarding_import_podcasts_title">Importer vos podcasts</string>
     <string name="onboarding_continue_with_google_error">Impossible de lancer la connexion Google.</string>
+    <string name="onboarding_continue_with_google_unavailable">La connexion avec Google n’est pas disponible sur cet appareil.</string>
     <string name="onboarding_find_podcasts">Trouver des podcasts</string>
     <string name="onboarding_welcome_recommendations_button">Trouver mon prochain podcast</string>
     <string name="onboarding_welcome_recommendations_text">Découvrez des podcasts tendance et d’autres passés inaperçus sur notre page des découvertes sélectionnées avec soin.</string>
@@ -2668,7 +2669,7 @@ Language: fr
     <string name="onboarding_setup_account_lead">Posez des questions sur ce que vous venez d\'écouter sans toucher à votre téléphone.</string>
     <string name="onboarding_setup_account_example_question">« Combien de temps faut-il pour qu\'une habitude s\'installe ? »</string>
     <string name="onboarding_setup_account_no_account">Vous pouvez toujours écouter et utiliser les commandes vocales de lecture sans compte.</string>
-    <string name="onboarding_setup_account_terms">Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Google ou par courriel crée un compte et signifie que vous acceptez les %1$s et la %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Google ou par courriel crée un compte et signifie que vous acceptez les %1$s et la %2$s.</string>
     <string name="onboarding_setup_terms_link">Conditions d\'utilisation</string>
     <string name="onboarding_setup_privacy_link">Politique de confidentialité</string>
     <string name="onboarding_setup_account_guest">Continuer en tant qu\'invité</string>

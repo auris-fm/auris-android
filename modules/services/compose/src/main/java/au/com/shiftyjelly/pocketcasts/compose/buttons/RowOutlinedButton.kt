@@ -58,6 +58,7 @@ fun RowOutlinedButton(
     leadingIcon: Painter? = null,
     tintIcon: Boolean = true,
     fullWidth: Boolean = true,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = modifier
@@ -66,6 +67,7 @@ fun RowOutlinedButton(
     ) {
         OutlinedButton(
             onClick = { onClick() },
+            enabled = enabled,
             shape = RoundedCornerShape(12.dp),
             border = border,
             colors = colors,
@@ -76,6 +78,7 @@ fun RowOutlinedButton(
                     image = leadingIcon,
                     colors = colors,
                     tintIcon = tintIcon,
+                    enabled = enabled,
                 )
                 Row(
                     horizontalArrangement = Arrangement.Center,
@@ -86,10 +89,11 @@ fun RowOutlinedButton(
                         image = textIcon,
                         colors = colors,
                         tintIcon = tintIcon,
+                        enabled = enabled,
                     )
                     TextH30(
                         text = text,
-                        color = colors.contentColor(enabled = true).value,
+                        color = colors.contentColor(enabled = enabled).value,
                         textAlign = TextAlign.Center,
                         fontFamily = fontFamily,
                         fontWeight = fontWeight,
@@ -104,12 +108,12 @@ fun RowOutlinedButton(
 }
 
 @Composable
-private fun RowOutlinedImage(image: Painter?, colors: ButtonColors, tintIcon: Boolean, modifier: Modifier = Modifier) {
+private fun RowOutlinedImage(image: Painter?, colors: ButtonColors, tintIcon: Boolean, enabled: Boolean, modifier: Modifier = Modifier) {
     image ?: return
     Image(
         painter = image,
         contentDescription = null,
-        colorFilter = if (tintIcon) ColorFilter.tint(colors.contentColor(enabled = true).value) else null,
+        colorFilter = if (tintIcon) ColorFilter.tint(colors.contentColor(enabled = enabled).value) else null,
         modifier = modifier,
     )
 }

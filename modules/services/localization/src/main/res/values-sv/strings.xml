@@ -1294,6 +1294,7 @@ Language: sv_SE
     <string name="onboarding_import_podcasts_text">Kommer du från en annan app? Ta dina podcasts med dig.</string>
     <string name="onboarding_import_podcasts_title">Importera dina podcasts</string>
     <string name="onboarding_continue_with_google_error">Det gick inte att starta Google-inloggningen.</string>
+    <string name="onboarding_continue_with_google_unavailable">Google-inloggning är inte tillgänglig på den här enheten.</string>
     <string name="onboarding_find_podcasts">Hitta podcasts</string>
     <string name="onboarding_welcome_recommendations_button">Hitta min nästa podcast</string>
     <string name="onboarding_welcome_recommendations_text">Du kan hitta både mindre kända och trendande podcasts på vår kurerade Upptäck-sida.</string>
@@ -2670,7 +2671,7 @@ Language: sv_SE
     <string name="onboarding_setup_account_lead">Fråga om det du just lyssnade på utan att ta telefonen.</string>
     <string name="onboarding_setup_account_example_question">“Hur lång tid tar det innan en vana sitter?”</string>
     <string name="onboarding_setup_account_no_account">Du kan fortfarande lyssna och använda röstkontrollerna för uppspelning utan ett konto.</string>
-    <string name="onboarding_setup_account_terms">Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar fortsättning med Google eller e-post ett konto och innebär att du godkänner %1$s och %2$s.</string>
+    <string name="onboarding_setup_account_age_notice">Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar fortsättning med Google eller e-post ett konto och innebär att du godkänner %1$s och %2$s.</string>
     <string name="onboarding_setup_terms_link">Användarvillkoren</string>
     <string name="onboarding_setup_privacy_link">Integritetspolicyn</string>
     <string name="onboarding_setup_account_guest">Fortsätt som gäst</string>

@@ -34,6 +34,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.to.RefreshState
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.Settings.MediaNotificationControls
 import au.com.shiftyjelly.pocketcasts.preferences.model.HeadphoneAction
@@ -514,6 +515,7 @@ class MediaSessionManager(
     @OptIn(UnstableApi::class)
     @MainThread
     fun installCastPlayer() {
+        if (!CastEntrypoint.enabled) return
         if (!needsMedia3Session) return
         val player = CastStatePlayer(
             applicationLooper = android.os.Looper.getMainLooper(),

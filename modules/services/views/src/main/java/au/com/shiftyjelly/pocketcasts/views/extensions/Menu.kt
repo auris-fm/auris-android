@@ -9,6 +9,7 @@ import androidx.annotation.ColorInt
 import androidx.core.view.children
 import androidx.core.view.iterator
 import androidx.mediarouter.app.MediaRouteButton
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import com.google.android.gms.cast.framework.CastButtonFactory
 import timber.log.Timber
 
@@ -44,6 +45,7 @@ private fun Menu.findChromeCastItem(): MenuItem? {
 }
 
 fun Menu.setupChromeCastButton(context: Context?, onClick: () -> Unit) {
+    if (!CastEntrypoint.enabled) return
     context ?: return
     try {
         val menuItem = findChromeCastItem() ?: return

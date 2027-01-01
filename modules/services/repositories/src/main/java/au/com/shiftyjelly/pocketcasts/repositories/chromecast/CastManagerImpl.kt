@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.chromecast
 import android.content.Context
 import androidx.core.content.ContextCompat
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.repositories.di.DefaultDispatcher
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.automattic.eventhorizon.ChromecastStartedCastingEvent
@@ -48,19 +49,21 @@ class CastManagerImpl @Inject constructor(
         // main thread waiting inside it while Application.onCreate built the graph. The load runs
         // on the injected dispatcher and delivers on a background executor; only the listener that
         // touches GMS's session manager goes back to the main executor.
-        scope.launch(initDispatcher) {
-            try {
-                val backgroundExecutor: Executor = Dispatchers.Default.asExecutor()
-                val mainExecutor = ContextCompat.getMainExecutor(context)
-                castContextLoader.load(context, backgroundExecutor)
-                    .addOnSuccessListener(mainExecutor) { castContext ->
-                        castContext?.sessionManager?.addSessionManagerListener(sessionManagerListener)
-                    }
-                    .addOnFailureListener(mainExecutor) { e ->
-                        LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}")
-                    }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to setup Chromecast.")
+        if (CastEntrypoint.enabled) {
+            scope.launch(initDispatcher) {
+                try {
+                    val backgroundExecutor: Executor = initDispatcher.asExecutor()
+                    val mainExecutor = ContextCompat.getMainExecutor(context)
+                    castContextLoader.load(context, backgroundExecutor)
+                        .addOnSuccessListener(mainExecutor) { castContext ->
+                            castContext?.sessionManager?.addSessionManagerListener(sessionManagerListener)
+                        }
+                        .addOnFailureListener(mainExecutor) { e ->
+                            LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Failed to init CastContext shared instance ${e.message}")
+                        }
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to setup Chromecast.")
+                }
             }
         }
     }

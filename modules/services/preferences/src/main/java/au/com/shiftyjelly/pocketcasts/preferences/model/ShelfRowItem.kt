@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import com.automattic.eventhorizon.ShelfActionType
 import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
@@ -103,6 +104,9 @@ enum class ShelfItem(
         id = "cast",
         titleId = { LR.string.chromecast },
         iconId = { com.google.android.gms.cast.framework.R.drawable.quantum_ic_cast_connected_white_24 },
+        // The Cast entrypoint stays hidden for release (PR 289); the shelf's own showIf filter
+        // then never shows it, on the shelf or in the overflow sheet.
+        showIf = { CastEntrypoint.enabled },
         analyticsValue = ShelfActionType.Chromecast,
     ),
     Played(

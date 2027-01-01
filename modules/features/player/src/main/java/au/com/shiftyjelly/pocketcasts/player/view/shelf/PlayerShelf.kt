@@ -46,6 +46,7 @@ import au.com.shiftyjelly.pocketcasts.player.viewmodel.PlayerViewModel
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.ShelfSharedViewModel
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.ShelfSharedViewModel.PlayerShelfData
 import au.com.shiftyjelly.pocketcasts.player.viewmodel.ShelfSharedViewModel.ShelfItemSource
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.preferences.model.ShelfItem
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -263,10 +264,12 @@ private fun PlayerShelfContent(
                     onClick = onShowPodcast,
                 )
 
-                ShelfItem.Cast -> CastButton(
-                    playerColors = playerColors,
-                    onClick = onCastClick,
-                )
+                ShelfItem.Cast -> if (CastEntrypoint.enabled) {
+                    CastButton(
+                        playerColors = playerColors,
+                        onClick = onCastClick,
+                    )
+                }
 
                 ShelfItem.Played -> PlayedButton(
                     playerColors = playerColors,
@@ -468,6 +471,7 @@ fun CastButton(
     playerColors: PlayerColors,
     onClick: () -> Unit,
 ) {
+    if (!CastEntrypoint.enabled) return
     AndroidView(
         factory = { context ->
             MediaRouteButton(context).apply {

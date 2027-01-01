@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.chromecast
 
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import com.automattic.eventhorizon.EventHorizon
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.tasks.Task
@@ -12,7 +13,10 @@ import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -59,8 +63,14 @@ class CastManagerImplTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @After
+    fun resetEntrypoint() {
+        CastEntrypoint.setEnabledForTesting(false)
+    }
+
     @Test
     fun `construction does not call the loader on the calling thread`() {
+        CastEntrypoint.setEnabledForTesting(true)
         val dispatcher = QueueingDispatcher()
         val loader = RecordingLoader()
 
@@ -69,7 +79,7 @@ class CastManagerImplTest {
             eventHorizon = mock<EventHorizon>(),
             castContextLoader = loader,
             initDispatcher = dispatcher,
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher),
+            scope = CoroutineScope(SupervisorJob() + dispatcher),
         )
 
         assertEquals("the loader ran inline during construction", 0, loader.callCount)
@@ -79,9 +89,10 @@ class CastManagerImplTest {
 
     @Test
     fun `the loader runs on the injected dispatcher with a background executor`() = runBlocking {
+        CastEntrypoint.setEnabledForTesting(true)
         val dispatcher = QueueingDispatcher()
         val loader = RecordingLoader()
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher)
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
         CastManagerImpl(
             context = context,
@@ -114,9 +125,10 @@ class CastManagerImplTest {
 
     @Test
     fun `a failed load is caught, not thrown to the constructor`() = runBlocking {
+        CastEntrypoint.setEnabledForTesting(true)
         val dispatcher = QueueingDispatcher()
         val loader = RecordingLoader()
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher)
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
         CastManagerImpl(
             context = context,

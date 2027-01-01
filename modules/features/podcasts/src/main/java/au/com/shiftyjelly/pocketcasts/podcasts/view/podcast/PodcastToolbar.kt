@@ -44,6 +44,7 @@ import androidx.core.graphics.ColorUtils
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
 import au.com.shiftyjelly.pocketcasts.compose.preview.ThemePreviewParameterProvider
 import au.com.shiftyjelly.pocketcasts.compose.theme
+import au.com.shiftyjelly.pocketcasts.preferences.CastEntrypoint
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import com.google.android.gms.cast.framework.CastButtonFactory
 import kotlinx.coroutines.flow.Flow
@@ -93,7 +94,7 @@ internal fun PodcastToolbar(
             actions = {
                 val scope = rememberCoroutineScope()
                 val performMediaRouteClick = remember { MutableSharedFlow<Unit>() }
-                if (!LocalInspectionMode.current) {
+                if (!LocalInspectionMode.current && CastEntrypoint.enabled) {
                     MediaRouteButton(performMediaRouteClick)
                 }
 
@@ -161,6 +162,7 @@ private fun ToolbarButton(
 private fun MediaRouteButton(
     clickTrigger: Flow<Unit>,
 ) {
+    if (!CastEntrypoint.enabled) return
     val scope = rememberCoroutineScope()
     AndroidView(
         factory = { context ->

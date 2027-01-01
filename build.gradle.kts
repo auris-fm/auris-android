@@ -137,7 +137,7 @@ spotless {
                 fileTree(rootDir) {
                     include(
                         spotlessKotlinSourceRoots.map { root ->
-                            if (root == "modules/") "modules/**/src/**/*.kt" else "$root**/*.kt"
+                            if (root.startsWith("modules/")) "modules/**/src/**/*.kt" else "$root**/*.kt"
                         },
                     )
                     exclude(

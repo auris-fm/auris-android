@@ -22,6 +22,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition
@@ -334,6 +336,15 @@ abstract class VoiceControlModule {
             scope = scope,
         )
 
+        @Provides @Singleton
+        fun provideMicYieldRequest(): MicYieldRequest = MicYieldRequest()
+
+        @Provides @Singleton
+        fun provideMicYieldCondition(
+            request: MicYieldRequest,
+            @ApplicationScope scope: CoroutineScope,
+        ): MicYieldCondition = MicYieldCondition(request, scope)
+
         @Provides
         @Singleton
         fun provideVoiceControlGate(
@@ -347,6 +358,7 @@ abstract class VoiceControlModule {
             batteryOk: BatteryOkCondition,
             appInForeground: AppInForegroundCondition,
             otherAppPlaying: OtherAppPlayingCondition,
+            micYield: MicYieldCondition,
             @ApplicationScope scope: CoroutineScope,
         ): VoiceControlGate {
             val rules: List<VoiceControlRule> = listOf(
@@ -364,6 +376,7 @@ abstract class VoiceControlModule {
                 notCasting,
                 batteryOk,
                 otherAppPlaying,
+                micYield,
                 // Context group
                 appInForeground,
                 PlaybackContextActiveCondition(playbackContextMonitor.context, scope),

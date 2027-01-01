@@ -224,6 +224,7 @@ class VoiceLifecycleWiringTest {
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                 appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                 otherAppPlaying = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) },
+                micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                 scope = scope,
             )
             val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -366,6 +367,7 @@ class VoiceLifecycleWiringTest {
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                 appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                 otherAppPlaying = otherApp,
+                micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                 scope = scope,
             )
             val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -541,6 +543,7 @@ class VoiceLifecycleWiringTest {
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                 appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                 otherAppPlaying = otherApp,
+                micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                 scope = scope,
             )
             val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
@@ -718,6 +721,7 @@ class VoiceLifecycleWiringTest {
                     batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                     appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                     otherAppPlaying = otherApp,
+                    micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                     scope = scope,
                 )
                 val requestContext = object : PlaybackContextProvider {
@@ -962,6 +966,7 @@ class VoiceLifecycleWiringTest {
                     batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
                     appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
                     otherAppPlaying = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) },
+                    micYield = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
                     scope = scope,
                 )
                 val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))

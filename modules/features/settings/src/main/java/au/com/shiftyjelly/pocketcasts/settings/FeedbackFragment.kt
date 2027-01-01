@@ -17,6 +17,7 @@ import au.com.shiftyjelly.pocketcasts.settings.viewmodel.FeedbackViewModel
 import au.com.shiftyjelly.pocketcasts.ui.extensions.setupKeyboardModePan
 import au.com.shiftyjelly.pocketcasts.ui.extensions.setupKeyboardModeResize
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
@@ -26,6 +27,9 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 class FeedbackFragment : BaseFragment() {
     @Inject
     lateinit var settings: Settings
+
+    @Inject
+    lateinit var micYieldRequest: MicYieldRequest
 
     private val viewModel: FeedbackViewModel by viewModels()
 
@@ -63,5 +67,20 @@ class FeedbackFragment : BaseFragment() {
     override fun onDetach() {
         super.onDetach()
         setupKeyboardModePan()
+    }
+
+    /**
+     * Help & feedback needs the microphone itself — the keyboard's voice input. While the page
+     * is open the voice gate yields the mic (the release/reacquire path an incoming call or
+     * another app's audio already uses); leaving the page gives it back.
+     */
+    override fun onResume() {
+        super.onResume()
+        micYieldRequest.setOpen(true)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        micYieldRequest.setOpen(false)
     }
 }

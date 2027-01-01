@@ -2646,7 +2646,7 @@ Language: ca
     <string name="onboarding_setup_headset_waiting">Espera un micròfon extern</string>
     <string name="onboarding_setup_headset_no_mic_hint">Encara pots escoltar sense micròfon.</string>
     <string name="onboarding_setup_headset_waiting_body">Quan el micròfon es connecti, veuràs el seu nom aquí.</string>
-    <string name="onboarding_setup_listen_without_voice">Escolta sense veu</string>
+    <string name="onboarding_setup_listen_without_voice">Omet el control per veu</string>
     <string name="onboarding_setup_continue">Continua</string>
     <string name="onboarding_setup_microphone_title">Fes servir la veu mentre escoltes.</string>
     <string name="onboarding_setup_microphone_router_title">Quan fas una pregunta</string>
@@ -2715,4 +2715,11 @@ Language: ca
     <string name="voice_control_model_not_for_language">No disponible per a aquesta llengua</string>
     <string name="voice_control_backend_ready">%1$s a punt</string>
     <string name="voice_control_backend_model_missing">Falta el model %1$s</string>
+    <string name="sign_in_email_code_title">Inicia la sessió amb correu electrònic</string>
+    <string name="sign_in_email_code_sent">Si %1$s pot rebre correu, hi hem enviat un codi de 6 dígits. És vàlid durant 10 minuts.</string>
+    <string name="sign_in_email_code_field">Codi de 6 dígits</string>
+    <string name="sign_in_email_code_submit">Inicia la sessió</string>
+    <string name="sign_in_email_code_resend">Torna a enviar el codi</string>
+    <string name="sign_in_email_code_change_email">Utilitza un altre correu electrònic</string>
+    <string name="onboarding_setup_sign_in_connection_error">Comprove la connexió i torna-ho a provar</string>
 </resources>

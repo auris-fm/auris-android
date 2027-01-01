@@ -2646,7 +2646,7 @@ Language: it
     <string name="onboarding_setup_headset_waiting">In attesa di un microfono esterno</string>
     <string name="onboarding_setup_headset_no_mic_hint">Puoi comunque ascoltare senza microfono.</string>
     <string name="onboarding_setup_headset_waiting_body">Quando il microfono si connette, vedrai il suo nome qui.</string>
-    <string name="onboarding_setup_listen_without_voice">Ascolta senza voce</string>
+    <string name="onboarding_setup_listen_without_voice">Salta il controllo vocale</string>
     <string name="onboarding_setup_continue">Continua</string>
     <string name="onboarding_setup_microphone_title">Usa la voce mentre ascolti.</string>
     <string name="onboarding_setup_microphone_router_title">Quando fai una domanda</string>
@@ -2715,4 +2715,11 @@ Language: it
     <string name="voice_control_model_not_for_language">Non disponibile per questa lingua</string>
     <string name="voice_control_backend_ready">%1$s pronto</string>
     <string name="voice_control_backend_model_missing">Modello %1$s mancante</string>
+    <string name="sign_in_email_code_title">Accedi con l\'email</string>
+    <string name="sign_in_email_code_sent">Se %1$s può ricevere posta, abbiamo inviato un codice a 6 cifre. È valido per 10 minuti.</string>
+    <string name="sign_in_email_code_field">Codice a 6 cifre</string>
+    <string name="sign_in_email_code_submit">Accedi</string>
+    <string name="sign_in_email_code_resend">Invia di nuovo il codice</string>
+    <string name="sign_in_email_code_change_email">Usa un altro indirizzo email</string>
+    <string name="onboarding_setup_sign_in_connection_error">Controlla la connessione e riprova</string>
 </resources>

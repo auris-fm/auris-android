@@ -2646,7 +2646,7 @@ Language: nl
     <string name="onboarding_setup_headset_waiting">Wachten op een externe microfoon</string>
     <string name="onboarding_setup_headset_no_mic_hint">Je kunt ook zonder microfoon luisteren.</string>
     <string name="onboarding_setup_headset_waiting_body">Zodra de microfoon verbonden is, zie je hier de naam.</string>
-    <string name="onboarding_setup_listen_without_voice">Luisteren zonder stem</string>
+    <string name="onboarding_setup_listen_without_voice">Spraakbediening overslaan</string>
     <string name="onboarding_setup_continue">Doorgaan</string>
     <string name="onboarding_setup_microphone_title">Gebruik je stem terwijl je luistert.</string>
     <string name="onboarding_setup_microphone_router_title">Als je een vraag stelt</string>
@@ -2715,4 +2715,11 @@ Language: nl
     <string name="voice_control_model_not_for_language">Niet beschikbaar voor deze taal</string>
     <string name="voice_control_backend_ready">%1$s gereed</string>
     <string name="voice_control_backend_model_missing">Model %1$s ontbreekt</string>
+    <string name="sign_in_email_code_title">Inloggen met e-mail</string>
+    <string name="sign_in_email_code_sent">Als %1$s e-mail kan ontvangen, hebben we een 6-cijferige code gestuurd. Deze is 10 minuten geldig.</string>
+    <string name="sign_in_email_code_field">6-cijferige code</string>
+    <string name="sign_in_email_code_submit">Inloggen</string>
+    <string name="sign_in_email_code_resend">Code opnieuw versturen</string>
+    <string name="sign_in_email_code_change_email">Een ander e-mailadres gebruiken</string>
+    <string name="onboarding_setup_sign_in_connection_error">Controleer je verbinding en probeer het opnieuw</string>
 </resources>

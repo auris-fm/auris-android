@@ -2618,7 +2618,7 @@ Language: el_GR
     <string name="onboarding_setup_headset_waiting">Αναμονή για εξωτερικό μικρόφωνο</string>
     <string name="onboarding_setup_headset_no_mic_hint">Μπορείς να ακούσεις και χωρίς μικρόφωνο.</string>
     <string name="onboarding_setup_headset_waiting_body">Όταν συνδεθεί το μικρόφωνο, θα δεις το όνομά του εδώ.</string>
-    <string name="onboarding_setup_listen_without_voice">Ακρόαση χωρίς φωνή</string>
+    <string name="onboarding_setup_listen_without_voice">Παράλειψη φωνητικού ελέγχου</string>
     <string name="onboarding_setup_continue">Συνέχεια</string>
     <string name="onboarding_setup_microphone_title">Χρησιμοποιήστε τη φωνή σας ενώ ακούτε.</string>
     <string name="onboarding_setup_microphone_router_title">Όταν κάνεις μια ερώτηση</string>
@@ -2687,4 +2687,11 @@ Language: el_GR
     <string name="voice_control_model_not_for_language">Μη διαθέσιμο για αυτή τη γλώσσα</string>
     <string name="voice_control_backend_ready">%1$s έτοιμο</string>
     <string name="voice_control_backend_model_missing">Λείπει το μοντέλο %1$s</string>
+    <string name="sign_in_email_code_title">Σύνδεση με email</string>
+    <string name="sign_in_email_code_sent">Αν το %1$s λαμβάνει email, έχουμε στείλει έναν κωδικό 6 ψηφίων. Είναι έγκυρος για 10 λεπτά.</string>
+    <string name="sign_in_email_code_field">Κωδικός 6 ψηφίων</string>
+    <string name="sign_in_email_code_submit">Σύνδεση</string>
+    <string name="sign_in_email_code_resend">Επαναποστολή κωδικού</string>
+    <string name="sign_in_email_code_change_email">Χρήση άλλου email</string>
+    <string name="onboarding_setup_sign_in_connection_error">Έλεγξε τη σύνδεσή σου και δοκίμασε ξανά</string>
 </resources>

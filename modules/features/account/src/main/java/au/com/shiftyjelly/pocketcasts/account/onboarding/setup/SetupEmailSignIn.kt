@@ -5,6 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -159,6 +162,14 @@ internal fun SetupEmailSignIn(
             page(Modifier.fillMaxSize().imePadding())
         }
     } else {
-        page(modifier.fillMaxSize().imePadding())
+        // Outside the chrome nothing else insets the page: the activity is
+        // edge-to-edge, so the status bar has to be padded here or the email
+        // field draws under it.
+        page(
+            modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .imePadding(),
+        )
     }
 }

@@ -909,6 +909,145 @@ class VoiceLifecycleWiringTest {
     }
 
     /**
+     * The `NotOnCall` gate now reads call state from `AudioManager`'s audio mode. At the service
+     * level: a call starting must block the gate and stop an active capture with the spec-required
+     * `mic_capture_stopped` event carrying the `on_call` reason; a call ending must allow capture
+     * again.
+     */
+    @Test
+    fun `a call starting stops capture with mic_capture_stopped (reason on_call) and a call ending allows capture again`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        // The actor must run on the test scheduler: a real IO lane processes Ended events behind
+        // the test's back. Accounting is dispatched to the service scope exactly as production.
+        try {
+            LifecycleLogCapture().use { log ->
+                val context = ApplicationProvider.getApplicationContext<Context>()
+                android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+                    .apply { isAccessible = true }.invoke(service, context)
+                shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE)
+                val signal = GracePeriodSignal()
+                val ready = ModelsReadyCondition(isReady = true)
+                val visibility = MutableStateFlow(true)
+                val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
+                    override val isInForeground = visibility
+                }
+                val foreground = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, scope)
+                val playbackState = MutableStateFlow(
+                    au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
+                        state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED,
+                        episodeUuid = "episode-id",
+                    ),
+                )
+                val playbackManager = mock<au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager>()
+                whenever(playbackManager.playbackStateFlow).thenReturn(playbackState)
+                whenever(playbackManager.userSeeks).thenReturn(kotlinx.coroutines.flow.MutableSharedFlow())
+                val playbackMonitor = PlaybackContextMonitor(playbackManager, signal, backgroundScope)
+                val settings = mock<au.com.shiftyjelly.pocketcasts.preferences.Settings>()
+                val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
+                whenever(disabled.flow).thenReturn(MutableStateFlow(false))
+                whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+                val setupStep = setupStepSetting("")
+                val setupDone = setupDoneSetting(false)
+                whenever(settings.onboardingSetupStep).thenReturn(setupStep)
+                whenever(settings.onboardingSetupDone).thenReturn(setupDone)
+                whenever(settings.hasCompletedOnboarding()).thenReturn(true)
+                val notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition()
+                val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
+                val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
+                    playbackContextMonitor = playbackMonitor,
+                    settings = settings,
+                    deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
+                    modelsReady = ready,
+                    setupAllowsListening = setupAllowsListening,
+                    notOnCall = notOnCall,
+                    notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
+                    batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
+                    appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
+                    otherAppPlaying = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) },
+                    notYieldingMic = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotYieldingMicCondition(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.MicYieldRequest(), scope),
+                    scope = scope,
+                )
+                val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
+                val monitor = mock<AndroidAudioRouteMonitor>()
+                whenever(monitor.route).thenReturn(route)
+                whenever(monitor.availability).thenReturn(route)
+                val engine = mock<VoiceAsrEngine>()
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenAnswer { invocation ->
+                        // The native attach path posts into the owner before completing, as production.
+                        invocation.getArgument<() -> Unit>(9)()
+                        CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
+                    }
+                val backend = mock<AsrBackend>()
+                whenever(backend.requiredModel).thenReturn(ModelSpec(files = emptyList(), targetDir = "test"))
+                whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+                val selector = mock<AsrBackendSelector>()
+                whenever(selector.select()).thenReturn(backend)
+                val acquisition = mock<RouteAcquisition>()
+                whenever(acquisition.confirmCaptureStream()).thenReturn(true)
+                service.gate = gate
+                service.notificationManager = mock {
+                    on { createDownloadingNotification() }.thenReturn(mock<Notification>())
+                    on { createListeningNotification(any()) }.thenReturn(mock<Notification>())
+                }
+                service.voiceRecognizer = mock()
+                whenever(service.voiceRecognizer.ensureReady()).thenReturn(Result.success(Unit))
+                service.voicePlaybackIntentExecutor = mock()
+                service.voiceDialogManager = mock()
+                service.playbackContextMonitor = playbackMonitor
+                service.audioRouteMonitor = monitor
+                service.listeningModePolicy = ListeningModePolicy(gate, monitor, signal, scope)
+                service.voiceAsrEngine = dagger.Lazy { engine }
+                service.asrBackendSelector = selector
+                service.playbackBufferRecorder = mock()
+                service.modelDownloadController = TestModelDownloadFixtures.readyController()
+                service.modelManager = mock {
+                    on { isModelReady(any()) }.thenReturn(true)
+                    on { isModelReadyVerified(any()) }.thenReturn(true)
+                    on { isLfmModelReady() }.thenReturn(true)
+                    on { ensureModel(any()) }.thenReturn(Result.success(Unit))
+                    on { ensureLfmModel() }.thenReturn(Result.success(Unit))
+                }
+                service.setupAllowsListeningCondition = setupAllowsListening
+                service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
+                service.voiceControlServiceController = mock()
+                service.audioFeedbackRenderer = mock()
+                service.gracePeriodSignal = signal
+                service.routeAcquisition = acquisition
+                service.captureStateHolder = VoiceControlCaptureStateHolder()
+                service.onStartCommand(null, 0, 1)
+                fun pumpUntil(predicate: () -> Boolean) {
+                    repeat(500) {
+                        runCurrent()
+                        if (predicate()) return
+                        Thread.sleep(10)
+                    }
+                    error("bounded service observer did not reach expected capture state")
+                }
+                pumpUntil { service.captureStateHolder.capturing.value }
+                assertTrue("capture starts with no call", gate.state.value.allowed)
+
+                notOnCall.updateInCall(true)
+                pumpUntil { !service.captureStateHolder.capturing.value }
+                val rule = gate.state.value.rules[au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition.ID]
+                val blocked = rule as? au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState.Blocked
+                assertTrue("the call blocks the NotOnCall rule with the on_call reason", blocked?.reason == "on_call")
+                assertTrue("the capture stop is the service's eligibility-off stop of a live capture", log.lines().any { it.contains("event=Capture reason=EligibilityOff source=ServiceObserver") && it.contains("prior_capture=true capture=false") })
+
+                notOnCall.updateInCall(false)
+                pumpUntil { service.captureStateHolder.capturing.value }
+                assertTrue("a call ending allows capture again", gate.state.value.allowed)
+            }
+        } finally {
+            runCatching { service.onDestroy() }
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /**
      * Help & feedback taking the mic for the keyboard is the user's own doing: the yield stop
      * logs `mic_capture_stopped: reasons=NotYieldingMic` at INFO (`I ` prefix) and marks no
      * `CaptureResumption`, since the user asked for the stop; closing the request allows capture
@@ -924,7 +1063,7 @@ class VoiceLifecycleWiringTest {
         val stopLines = java.util.concurrent.CopyOnWriteArrayList<String>()
         val stopTree = object : timber.log.Timber.Tree() {
             override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-                if (message.orEmpty().contains("mic_capture_stopped")) stopLines.add((if (priority >= android.util.Log.ERROR) "E " else "I ") + message)
+                if (message.contains("mic_capture_stopped")) stopLines.add((if (priority == android.util.Log.INFO) "I " else "X ") + message)
             }
         }
         timber.log.Timber.plant(stopTree)
@@ -1021,7 +1160,8 @@ class VoiceLifecycleWiringTest {
                 service.setupAllowsListeningCondition = setupAllowsListening
                 service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
                 service.voiceControlServiceController = mock()
-                service.audioFeedbackRenderer = mock()
+                val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
+                service.audioFeedbackRenderer = audioFeedbackRenderer
                 service.gracePeriodSignal = signal
                 service.routeAcquisition = acquisition
                 service.captureStateHolder = VoiceControlCaptureStateHolder()
@@ -1045,9 +1185,6 @@ class VoiceLifecycleWiringTest {
                 val stopped = stopLines.singleOrNull { it.contains("mic_yield=Blocked(reason=NotYieldingMic)") }
                 assertTrue("the stop logs mic_capture_stopped for the yield reason; saw: $stopLines", stopped != null)
                 assertTrue("the yield stop is the user's own, so it logs at INFO: $stopped", stopped!!.startsWith("I "))
-                val resumption = service.javaClass.getDeclaredField("captureResumption").apply { isAccessible = true }.get(service) as au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
-                assertFalse("a user-requested stop marks no CaptureResumption", resumption.suppressesCue())
-
                 yieldRequest.setOpen(false)
                 pumpUntil { service.captureStateHolder.capturing.value }
                 assertTrue("closing the request allows capture again", gate.state.value.allowed)

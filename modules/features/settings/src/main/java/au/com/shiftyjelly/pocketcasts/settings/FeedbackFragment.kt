@@ -33,6 +33,13 @@ class FeedbackFragment : BaseFragment() {
 
     private val viewModel: FeedbackViewModel by viewModels()
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The lifecycle observer owns the yield: resume opens the gate request, pause or
+        // destruction closes it (MicYieldWhileResumed).
+        lifecycle.addObserver(MicYieldWhileResumed(micYieldRequest))
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -67,20 +74,5 @@ class FeedbackFragment : BaseFragment() {
     override fun onDetach() {
         super.onDetach()
         setupKeyboardModePan()
-    }
-
-    /**
-     * Help & feedback needs the microphone itself — the keyboard's voice input. While the page
-     * is open the voice gate yields the mic (the release/reacquire path an incoming call or
-     * another app's audio already uses); leaving the page gives it back.
-     */
-    override fun onResume() {
-        super.onResume()
-        micYieldRequest.setOpen(true)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        micYieldRequest.setOpen(false)
     }
 }

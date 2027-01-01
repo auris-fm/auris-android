@@ -135,5 +135,6 @@ class VoiceLifecycleOutputTest {
     fun `unrecognized rule names use a bit rather than logging their payload`() {
         assertEquals(1 shl 15, VoiceLifecycleDiagnostics.ruleMask(setOf("PRIVATE UTTERANCE")))
         assertEquals((1 shl 8) or (1 shl 9), VoiceLifecycleDiagnostics.ruleMask(setOf("playback_context", "grace_period_active")))
+        assertEquals(1 shl 11, VoiceLifecycleDiagnostics.ruleMask(setOf("mic_yield")))
     }
 }

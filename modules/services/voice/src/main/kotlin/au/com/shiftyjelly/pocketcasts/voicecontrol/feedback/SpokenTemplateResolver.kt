@@ -109,6 +109,9 @@ class SpokenTemplateResolver(
             // The catch-all is overlaid too. Left in the array alone it resolved to English for
             // every locale, because no values-* redefines the array.
             templates[KEY_GENERIC] = resources.getString(R.string.voice_cloud_error_generic)
+            // A signed-out question is refused client-side with the spec's sign-in line
+            // (docs/specs/onboarding.md), overlaid so each locale's iOS-matching wording is spoken.
+            templates[KEY_SIGN_IN_REQUIRED] = resources.getString(R.string.voice_sign_in_required)
             // EVERY cloud error line is overlaid from its own string resource, for the same reason:
             // an array entry cannot be overridden per locale without redefining the whole array, so
             // these codes spoke English to every non-English speaker while the lines above them were
@@ -154,5 +157,6 @@ class SpokenTemplateResolver(
         private const val KEY_SPEECH_UNAVAILABLE = "cloud_error_speech_unavailable"
         private const val KEY_INTERNAL_ERROR = "cloud_error_internal_error"
         private const val KEY_GENERIC = "cloud_error_generic"
+        private const val KEY_SIGN_IN_REQUIRED = "general.sign_in_required"
     }
 }

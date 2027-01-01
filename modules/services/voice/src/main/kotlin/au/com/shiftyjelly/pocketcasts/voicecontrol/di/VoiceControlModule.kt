@@ -11,6 +11,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.MicrophoneCapture
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware
+import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconPlayer
@@ -32,6 +33,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayi
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.LfmIntentRouter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
@@ -401,7 +403,21 @@ abstract class VoiceControlModule {
             earconPlayer: EarconPlayer,
             ttsEngine: TtsEngine,
             gracePeriodSignal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal,
-        ): AudioFeedbackRenderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, gracePeriodSignal)
+            pendingConfirmations: PendingConfirmationStore,
+        ): AudioFeedbackRenderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, gracePeriodSignal).apply {
+            // AN INTERRUPTED READ-BACK CANCELS ITS PENDING CONFIRMATION (voice-intents.md > feedback):
+            // the confirmation lasts only while the listener hears the read-back; cut off mid-line,
+            // nothing is left to say "yes" to. Matching on the question leaves every other line's
+            // interruption alone.
+            onResponseInterrupted = { response ->
+                val spoken = when (response) {
+                    is VoiceResponse.Spoken -> response.text
+                    is VoiceResponse.Combined -> response.spokenText
+                    else -> null
+                }
+                if (spoken != null) pendingConfirmations.cancelIfQuestion(spoken)
+            }
+        }
 
         /**
          * Supplies the monitor's spoken-pause seam to Dagger.

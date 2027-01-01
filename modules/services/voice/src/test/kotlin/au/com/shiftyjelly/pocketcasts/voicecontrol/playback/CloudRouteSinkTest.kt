@@ -8425,7 +8425,7 @@ class CloudRouteSinkTest {
     }
 
     @Test
-    fun `an interrupted read-back cancels the pending confirmation without sending`() = runTest {
+    fun `a server cancel resolution cancels the pending confirmation without sending`() = runTest {
         val deps = TestDeps()
         val sink = deps.sink()
         deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
@@ -8442,5 +8442,43 @@ class CloudRouteSinkTest {
 
         assertTrue("nothing sent", deps.feedbackSends.isEmpty())
         assertNull("the pending flow is gone", deps.pendingConfirmations.current())
+    }
+
+    @Test
+    fun `the read-back response is marked so its text is never logged`() = runTest {
+        val deps = TestDeps(
+            events = flowOf(
+                feedbackAction(message = "the player stops after a while"),
+                CloudRouteEvent.Done(0, 0),
+            ),
+        )
+        val sink = deps.sink()
+
+        val result = sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        val feedback = result.feedback as VoiceResponse.Combined
+        assertTrue("the read-back carries the listener's words", feedback.spokenText.contains("the player stops after a while"))
+        assertTrue("the response says its text must not be logged", feedback.redactText)
+        val described = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer.describeForLog(feedback)
+        assertFalse("the description never contains the message: $described", described.contains("the player stops"))
+        assertTrue("the description keeps the length and digest: $described", described.contains("len=") && described.contains("digest="))
+    }
+
+    @Test
+    fun `a signed-out refusal before a turn is built cancels the pending confirmation`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        assertNotNull("a confirmation is pending after the read-back", deps.pendingConfirmations.current())
+
+        // The reply cannot reach the cloud (signed out): nothing is sent and the pending flow ends,
+        // so a later conversation's "yes" can never confirm it.
+        deps.signedIn = false
+        deps.events = flowOf()
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964fa")
+
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+        assertNull("the pending flow was cancelled by the refused reply", deps.pendingConfirmations.current())
     }
 }

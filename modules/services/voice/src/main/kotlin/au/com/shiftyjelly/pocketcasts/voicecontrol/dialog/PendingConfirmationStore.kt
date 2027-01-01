@@ -98,6 +98,22 @@ class PendingConfirmationStore @Inject constructor() {
     fun cancel(): PendingConfirmation? = pending.getAndSet(null)
 
     /**
+     * Cancels the live pending confirmation IF its own read-back [question] is the line that was
+     * interrupted — a read-back that did not finish playing cancels the pending flow
+     * (voice-intents.md > feedback: "If the read-back is interrupted ... the pending send is
+     * cancelled and nothing is sent"). Matching on the question means an interruption of some
+     * OTHER spoken line never cancels the confirmation, and an old read-back's interruption can
+     * never cancel a successor's.
+     */
+    fun cancelIfQuestion(question: String): PendingConfirmation? {
+        while (true) {
+            val live = pending.get() ?: return null
+            if (live.question != question) return null
+            if (pending.compareAndSet(live, null)) return live
+        }
+    }
+
+    /**
      * Cancels only [pendingId]'s record if it is still the live one — a settlement for an older
      * record must not cancel a successor's confirmation.
      */

@@ -700,6 +700,7 @@ class CloudRouteSink internal constructor(
             // client-owned identity would need the sink to mint one, and a wire request no client
             // log can name is exactly the divergence spec 3b1def9 removes.
             Timber.w("cloud turn refused: no admitted request identity (chars=%d)", request.length)
+            cancelPendingBecauseReplyNeverDispatched("no_identity")
             return CloudTurnResult(
                 feedback = VoiceResponse.Silent,
                 action = CloudRouteActionOutcome.None,
@@ -708,6 +709,9 @@ class CloudRouteSink internal constructor(
         }
         if (resolveBaseUrl().isBlank()) {
             val soon = templateResolver.resolveLocalized(KEY_CLOUD_COMING_SOON, null)
+            // The reply cannot reach the cloud: the pending flow is cancelled and nothing executes
+            // (voice-intents.md > Multi-turn and Confirmation).
+            cancelPendingBecauseReplyNeverDispatched("coming_soon")
             return CloudTurnResult(
                 feedback = if (soon.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)
@@ -728,6 +732,9 @@ class CloudRouteSink internal constructor(
             val resolved = templateResolver.resolveLocalized(KEY_SIGN_IN_REQUIRED, prepared?.sourceLanguage ?: uiLanguage)
             onSignInRequired()
             Timber.i("[CloudRoute] turn refused: signed out; sign-in requested")
+            // The reply cannot reach the cloud: the pending flow is cancelled and nothing executes
+            // (voice-intents.md > Multi-turn and Confirmation).
+            cancelPendingBecauseReplyNeverDispatched("signed_out")
             return CloudTurnResult(
                 feedback = if (resolved.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)
@@ -2005,6 +2012,20 @@ class CloudRouteSink internal constructor(
     private fun uiLanguageForWire(): String? = currentLocale().language.lowercase().takeIf { it.isNotBlank() }
 
     /**
+     * A cloud-bound reply REFUSED BEFORE A TURN EXISTS (signed out, no base URL, no admitted
+     * identity): the reply cannot reach the cloud coordinator, so the pending confirmation is
+     * cancelled and nothing executes (voice-intents.md > Multi-turn and Confirmation). A turn that
+     * was built cancels the record it carried on its own exit; these refusals never build one, so
+     * the cancel happens here — and only when this refusal WAS the reply path, never touching a
+     * record a different dispatch has already replaced.
+     */
+    private fun cancelPendingBecauseReplyNeverDispatched(reason: String) {
+        if (pendingConfirmations.cancel() != null) {
+            Timber.i("[CloudRoute] reply refused before a turn (%s); pending confirmation cancelled", reason)
+        }
+    }
+
+    /**
      * The app-owned confirmation a turn carries, when one is live: `{pending_id, operation,
      * {tool, action, arguments}, question}` (cloud-assistant.md > Turn control fields). Null when
      * none is pending, and then the field is omitted from the frame.
@@ -2172,9 +2193,9 @@ class CloudRouteSink internal constructor(
             Trace.record(Event(Kind.Turn, Reason.ActionRefused, Source.Cloud, generation = origin, owner = myId, requestId = requestId, feedbackKind = "missing_message"))
             return ActionOutcome.None
         }
-        // The read-back is the app's own line, in the utterance's language (same rule as every
-        // other spoken line). `{message}` is filled with the listener's text, verbatim, through the
-        // one templating path.
+        // The read-back is the app's own line, spoken in the APP language (voice-intents.md >
+        // feedback) — the turn's uiLanguage, falling back to the utterance's. `{message}` is
+        // filled with the listener's text, verbatim, through the one templating path.
         val resolved = resolveLocalizedLine(KEY_FEEDBACK_READBACK, confirmationLanguage, mapOf("message" to message))
         val readback = resolved.text
         if (readback.isBlank()) {
@@ -2192,7 +2213,9 @@ class CloudRouteSink internal constructor(
             sourceLanguage = sourceLanguage,
         )
         Trace.record(Event(Kind.Turn, Reason.ActionReceived, Source.Cloud, generation = origin, owner = myId, requestId = requestId, feedbackKind = "feedback/confirm_required"))
-        onPendingConfirmation?.invoke(VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, readback, resolved.languageTag))
+        // `redactText`: the read-back carries the user's own words, so the debug description
+        // keeps only its length and digest (voice-intents.md > feedback: never logged).
+        onPendingConfirmation?.invoke(VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, readback, resolved.languageTag, redactText = true))
         // NOT performed: nothing ran. The turn's outcome is the read-back above, not an action.
         return ActionOutcome.None
     }

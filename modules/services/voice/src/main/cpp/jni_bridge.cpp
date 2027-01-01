@@ -489,6 +489,23 @@ Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeGetFrame
     return static_cast<jlong>(frames);
 }
 
+// The energy gate's input RMS for the most recent frame, scaled by 1000 (int16 domain). A level
+// only — no audio is exported. Always collected, unlike the diagnostics aggregates: it feeds the
+// onboarding wave's real input level.
+extern "C" JNIEXPORT jlong JNICALL
+Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeGetInputLevel(
+    JNIEnv* /*env*/,
+    jclass /*clazz*/)
+{
+    auto* processor = gVadProcessor.acquire();
+    if (processor == nullptr) {
+        return 0;
+    }
+    const double rms = processor->getLastInputLevel();
+    gVadProcessor.release();
+    return static_cast<jlong>(rms * 1000.0);
+}
+
 // Aggregate detector diagnosis for capture debugging, as a long array so ONE call carries the whole
 // snapshot. NOTE: the fields are read INDEPENDENTLY -- there is no atomicity guarantee across them;
 // the array shape is about call economy, not a consistent view. Order: rms, score, speechFrames,

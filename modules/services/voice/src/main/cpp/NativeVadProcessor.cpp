@@ -158,6 +158,10 @@ bool NativeVadProcessor::awaitRunLoopExitForTest(int maxMs) {
     return false;
 }
 
+double NativeVadProcessor::getLastInputLevel() {
+    return mLastInputRms.load(std::memory_order_relaxed);
+}
+
 NativeVadProcessor::VadDiagnostics NativeVadProcessor::getDiagnostics() {
     VadDiagnostics d;
     d.lastRms = mLastRms.load(std::memory_order_relaxed);
@@ -312,6 +316,7 @@ bool NativeVadProcessor::energyGate(const int16_t* samples, int32_t count) {
     if (mDiagnosticsEnabled.load(std::memory_order_relaxed)) {
         mLastRms.store(rms, std::memory_order_relaxed);
     }
+    mLastInputRms.store(rms, std::memory_order_relaxed);
     return rms >= kRmsThreshold;
 }
 

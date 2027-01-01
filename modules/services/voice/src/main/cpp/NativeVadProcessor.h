@@ -136,6 +136,13 @@ public:
     VadDiagnostics getDiagnostics();
 
     /**
+     * The energy gate's input RMS for the most recent frame, in the int16 sample domain. Always
+     * collected: it is one relaxed store the gate already computed, exports a level (no audio),
+     * and feeds the onboarding wave's real input level.
+     */
+    double getLastInputLevel();
+
+    /**
      * Whether diagnostics are collected at all. Off unless a debug/test build turns them on, so a
      * release build does not pay for them and cannot expose them.
      */
@@ -185,6 +192,9 @@ private:
 
     /** Frames read from the capture ring buffer since start(); read across threads for diagnostics. */
     std::atomic<int64_t> mFramesConsumed{0};
+
+    /** The most recent frame's input RMS (int16 domain); always stored, read by Kotlin for the mic level. */
+    std::atomic<double> mLastInputRms{0.0};
 
     /** Diagnostics: written by the VAD thread, read by Kotlin. Disabled in release builds. */
     std::atomic<bool> mDiagnosticsEnabled{false};

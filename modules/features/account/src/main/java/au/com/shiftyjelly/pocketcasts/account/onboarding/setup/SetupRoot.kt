@@ -79,6 +79,7 @@ fun SetupRoot(
 
                 SetupStep.WakeWord -> {
                     val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
+                    val micLevel by viewModel.micLevel.collectAsState()
                     SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
                         SetupWakeWordStep(
                             externalMicrophoneName = externalMicrophoneName,
@@ -87,6 +88,7 @@ fun SetupRoot(
                             showsListeningWave = viewModel.showsListeningWave,
                             downloadReady = viewModel.wakeWordDownloadReady,
                             downloadPercent = viewModel.wakeWordDownloadPercent,
+                            micLevel = micLevel,
                             onContinue = viewModel::continueFromWakeWord,
                             reduceMotion = reduceMotion,
                         )

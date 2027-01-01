@@ -30,6 +30,7 @@ class SetupWakeWordStepTest {
                     showsListeningWave = false,
                     downloadReady = true,
                     downloadPercent = null,
+                    micLevel = 0f,
                     onContinue = {},
                 )
             }
@@ -50,6 +51,7 @@ class SetupWakeWordStepTest {
                     showsListeningWave = true,
                     downloadReady = true,
                     downloadPercent = null,
+                    micLevel = 0f,
                     onContinue = {},
                 )
             }
@@ -70,6 +72,7 @@ class SetupWakeWordStepTest {
                     showsListeningWave = false,
                     downloadReady = false,
                     downloadPercent = 62,
+                    micLevel = 0f,
                     onContinue = {},
                 )
             }
@@ -91,6 +94,7 @@ class SetupWakeWordStepTest {
                     showsListeningWave = false,
                     downloadReady = true,
                     downloadPercent = null,
+                    micLevel = 0f,
                     onContinue = {},
                 )
             }
@@ -112,6 +116,7 @@ class SetupWakeWordStepTest {
                     showsListeningWave = false,
                     downloadReady = true,
                     downloadPercent = null,
+                    micLevel = 0f,
                     onContinue = {},
                 )
             }
@@ -132,6 +137,7 @@ class SetupWakeWordStepTest {
                     showsListeningWave = false,
                     downloadReady = true,
                     downloadPercent = null,
+                    micLevel = 0f,
                     onContinue = {},
                 )
             }

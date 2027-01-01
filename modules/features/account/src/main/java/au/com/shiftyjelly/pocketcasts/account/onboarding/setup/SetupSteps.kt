@@ -237,6 +237,7 @@ fun SetupWakeWordStep(
     showsListeningWave: Boolean,
     downloadReady: Boolean,
     downloadPercent: Int?,
+    micLevel: Float,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
@@ -290,7 +291,7 @@ fun SetupWakeWordStep(
                     Spacer(Modifier.height(SetupDesign.panelWaveGap))
 
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                        SetupListeningWave(reduceMotion = reduceMotion, color = SetupDesign.panelText)
+                        SetupListeningWave(reduceMotion = reduceMotion, color = SetupDesign.panelText, level = micLevel)
                     }
                 }
             } else {

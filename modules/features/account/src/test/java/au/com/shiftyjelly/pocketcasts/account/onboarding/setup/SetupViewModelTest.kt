@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadProgress
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupMicLevel
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguageChooser
@@ -54,6 +55,7 @@ class SetupViewModelTest {
         wakeWordSignal: SetupWakeWordSignal = FakeWakeWordSignal(),
         downloadStatus: SetupDownloadStatus = FakeDownloadStatus(),
         captureStatus: SetupCaptureStatus = FakeCaptureStatus(),
+        micLevel: SetupMicLevel = FakeMicLevel(),
     ): SetupViewModel {
         val microphoneStatus = object : ExternalMicrophoneStatus {
             override val name = name
@@ -66,6 +68,7 @@ class SetupViewModelTest {
             wakeWordSignal,
             downloadStatus,
             captureStatus,
+            micLevel,
         )
     }
 
@@ -77,6 +80,11 @@ class SetupViewModelTest {
     private class FakeCaptureStatus(initial: Boolean = false) : SetupCaptureStatus {
         val emissions = MutableStateFlow(initial)
         override val capturing = emissions
+    }
+
+    private class FakeMicLevel : SetupMicLevel {
+        val emissions = MutableStateFlow(0f)
+        override val level = emissions
     }
 
     private class FakeWakeWordSignal : SetupWakeWordSignal {

@@ -713,23 +713,19 @@ class MainActivity :
                 // once: an outdated answer from a refresh mid-session shows it too. "Not now"
                 // only dismisses this visit; the account-screen notice remains.
                 launch {
-                    signInRequestSignal.requests.collect {
-                        // A signed-out voice turn was refused: the spec's sign-in sheet
-                        // (docs/specs/onboarding.md) opens over whatever the user was doing.
-                        openOnboardingFlow(OnboardingFlow.LoggedOut)
-                    }
-                }
-                launch {
-                    // The updated-terms notice follows the app into the foreground once per launch
-                    // (docs/specs/accounts.md#accounts): an account that still owes an acceptance is
-                    // told before uploads and cloud requests quietly sit on hold. Collected, not read
-                    // once: an outdated answer from a refresh mid-session shows it too.
                     termsAcceptanceGate.outdated.collect { outdated ->
                         // Only while signed in: the gate is cleared on sign-out, and a stale
                         // persisted flag must not put the notice up over the sign-in screen.
                         if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
                             showTermsForegroundDialog()
                         }
+                    }
+                }
+                launch {
+                    signInRequestSignal.requests.collect {
+                        // A signed-out voice turn was refused: the spec's sign-in sheet
+                        // (docs/specs/onboarding.md) opens over whatever the user was doing.
+                        openOnboardingFlow(OnboardingFlow.LoggedOut)
                     }
                 }
                 viewModel.hasUnseenWhatsNew.collect { hasUnseen ->

@@ -70,7 +70,7 @@ class SignInPageTest {
         // The code step names the address it was sent to.
         // The wording names the code length and its lifetime, so the user can tell how long
         // the wait is without guessing.
-        composeTestRule.onNodeWithText("We sent a 6-digit code to test@example.com. It's valid for 10 minutes.").assertExists()
+        composeTestRule.onNodeWithText("If test@example.com can receive mail, we've sent a 6-digit code. It's valid for 10 minutes.").assertExists()
         composeTestRule.onNode(hasImeAction(ImeAction.Done)).assertIsFocused().performTextInput("123456")
         composeTestRule.onNode(hasImeAction(ImeAction.Done)).performImeAction()
 

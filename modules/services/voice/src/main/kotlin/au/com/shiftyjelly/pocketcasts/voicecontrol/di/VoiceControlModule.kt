@@ -411,12 +411,10 @@ abstract class VoiceControlModule {
         ): AudioFeedbackRenderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, gracePeriodSignal).apply {
             // AN INTERRUPTED READ-BACK CANCELS ITS PENDING CONFIRMATION (voice-intents.md > feedback):
             // the confirmation lasts only while the listener hears the read-back; cut off mid-line,
-            // nothing is left to say "yes" to. Matching on the question leaves every other line's
-            // interruption alone.
+            // nothing is left to say "yes" to. A RESPONSE NAMES ITS OWN PENDING RECORD: a read-back
+            // carries the pending_id it asks about, so an interruption cancels THAT record and no
+            // other — a successor with the same question text is not its predecessor's casualty.
             onResponseInterrupted = { response ->
-                // A RESPONSE NAMES ITS OWN PENDING RECORD: a read-back carries the pending_id it
-                // asks about, so an interruption cancels THAT record and no other — a successor
-                // with the same question text is not its predecessor's casualty.
                 val pendingId = (response as? VoiceResponse.Combined)?.pendingConfirmationId
                 if (pendingId != null) pendingConfirmations.cancelIfMatching(pendingId)
             }

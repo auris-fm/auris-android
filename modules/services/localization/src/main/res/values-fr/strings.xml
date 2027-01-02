@@ -1728,6 +1728,7 @@ Language: fr
     <string name="settings_website_link">lien de site Web</string>
     <string name="settings_view">Voir</string>
     <string name="settings_version">Version %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icône de l’app</string>
     <string name="settings_use_android_light_dark_mode">Utiliser le mode clair/sombre d’Android</string>
     <string name="settings_up_next_swipe_summary">L’action par défaut du balayage de gauche à droite sur un épisode sera %s.</string>
     <string name="settings_twitter_link">lien twitter</string>

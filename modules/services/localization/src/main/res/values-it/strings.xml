@@ -1714,6 +1714,7 @@ Language: it
     <string name="settings_website_link">link al sito web</string>
     <string name="settings_view">Visualizza</string>
     <string name="settings_version">Versione %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icona</string>
     <string name="settings_up_next_swipe_summary">Scorrendo da sinistra a destra su un episodio, l\'azione predefinita sarà %s.</string>
     <string name="settings_twitter_link">link twitter</string>
     <string name="settings_title_storage">Archiviazione e utilizzo dei dati</string>

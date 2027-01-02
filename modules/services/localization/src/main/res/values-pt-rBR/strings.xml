@@ -1734,6 +1734,7 @@ Language: pt_BR
     <string name="settings_website_link">link do site</string>
     <string name="settings_view">Visualizar</string>
     <string name="settings_version">Versão %1$s (%2$s)</string>
+    <string name="settings_app_icon">Ícone do app</string>
     <string name="settings_use_android_light_dark_mode">Usar modo claro/escuro do Android</string>
     <string name="settings_up_next_tap_summary">Se esta opção estiver ativa, um item na sua lista de Próximos será reproduzido ao tocar nele. Manter pressionado exibirá as opções do episódio.</string>
     <string name="settings_up_next_tap">Reproduzir lista de Próximos com toque</string>

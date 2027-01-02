@@ -37,9 +37,18 @@ class AboutNoPocketCastsTest {
         )
         val logo = File(imagesDir, "auris_logo.xml")
         assertTrue("the Auris mark drawable auris_logo.xml is missing from the images module", logo.exists())
+        val logoXml = logo.readText()
+        assertFalse(
+            "auris_logo.xml carries a gradient; the static mark must stay monochrome (visual-identity.md Logo)",
+            logoXml.contains("<gradient"),
+        )
         assertTrue(
             "AboutFragment does not draw the Auris mark (auris_logo)",
             aboutVisibleSource.contains("auris_logo"),
+        )
+        assertTrue(
+            "AboutFragment does not tint the mark with the theme's primary text colour",
+            aboutVisibleSource.contains("ColorFilter.tint(MaterialTheme.theme.colors.primaryText01)"),
         )
     }
 

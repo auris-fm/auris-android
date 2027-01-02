@@ -1701,6 +1701,7 @@ Language: de
     <string name="settings_website_link">Website-Link</string>
     <string name="settings_view">Ansehen</string>
     <string name="settings_version">Version %1$s (%2$s)</string>
+    <string name="settings_app_icon">App-Icon</string>
     <string name="settings_twitter_link">Twitter-Link</string>
     <string name="settings_title_help">Hilfe &amp; Feedback</string>
     <string name="settings_title_excluded_podcasts">Ausgeschlossene Podcasts</string>

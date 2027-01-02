@@ -1733,6 +1733,7 @@ Language: zh_CN
     <string name="settings_website_link">网站链接</string>
     <string name="settings_view">查看</string>
     <string name="settings_version">版本 %1$s (%2$s)</string>
+    <string name="settings_app_icon">App 图标</string>
     <string name="settings_use_android_light_dark_mode">使用 Android 浅色/深色模式</string>
     <string name="settings_up_next_tap_summary">如果打开，点按“接下来播放”队列中的某个项目将播放该项目。 长按将显示剧集选项。</string>
     <string name="settings_up_next_tap">点按时播放“接下来播放”剧集</string>

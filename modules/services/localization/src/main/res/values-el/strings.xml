@@ -1719,6 +1719,7 @@ Language: el_GR
     <string name="settings_import_choose_file">Επίλεξε ένα αρχείο OPML.</string>
     <string name="settings_view">Προβολή</string>
     <string name="settings_version">Έκδοση %1$s (%2$s)</string>
+    <string name="settings_app_icon">Εικονίδιο Εφαρμογής</string>
     <string name="settings_title_playback">Γενικά</string>
     <string name="settings_title_import_export">Εισαγωγή &amp; εξαγωγή OPML</string>
     <string name="settings_title_help">Βοήθεια &amp; σχόλια</string>

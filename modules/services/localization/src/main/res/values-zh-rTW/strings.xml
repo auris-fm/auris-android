@@ -1705,6 +1705,7 @@ Language: zh_TW
     <string name="settings_website_link">網站連結</string>
     <string name="settings_view">檢視</string>
     <string name="settings_version">版本 %1$s (%2$s)</string>
+    <string name="settings_app_icon">應用程式圖示</string>
     <string name="settings_use_android_light_dark_mode">使用 Android 淺色/深色模式</string>
     <string name="settings_up_next_tap_summary">若啟用，點選「接下來播放」佇列中的項目將開始播放。 長按將顯示單集選項。</string>
     <string name="settings_up_next_tap">點選「接下來播放」即可播放單集</string>

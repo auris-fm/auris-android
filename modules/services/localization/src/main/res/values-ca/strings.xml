@@ -1721,6 +1721,7 @@ Language: ca
     <string name="settings_auto_up_next_podcasts">Afegir pòdcasts automàticament</string>
     <string name="settings_website_link">enllaç del lloc web</string>
     <string name="settings_version">Versió %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icona de l\'aplicació</string>
     <string name="settings_use_android_light_dark_mode">Empra el mode clar/fosc d\'Android</string>
     <string name="settings_refresh_artwork_message">Auris està actualitzant totes les imatges dels pòdcasts. Aquesta acció es farà en segon pla i és possible que tardi una mica de temps.</string>
     <string name="settings_refresh_all_podcast_artwork">Refresca totes les caràtules dels pòdcasts</string>

@@ -1731,6 +1731,7 @@ Language: nl
     <string name="settings_website_link">websitelink</string>
     <string name="settings_view">Bekijk</string>
     <string name="settings_version">Versie %1$s (%2$s)</string>
+    <string name="settings_app_icon">App-pictogram</string>
     <string name="settings_use_android_light_dark_mode">Lichte/donkere Android-modus gebruiken</string>
     <string name="settings_up_next_swipe_summary">Als je van links naar rechts swipet op een aflevering, is de standaardactie %s.</string>
     <string name="settings_twitter_link">twitterlink</string>

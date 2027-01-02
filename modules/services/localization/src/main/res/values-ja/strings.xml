@@ -1734,6 +1734,7 @@ Language: ja_JP
     <string name="settings_website_link">サイトのリンク</string>
     <string name="settings_view">表示</string>
     <string name="settings_version">バージョン%1$s (%2$s)</string>
+    <string name="settings_app_icon">アプリアイコン</string>
     <string name="settings_use_android_light_dark_mode">Android のライト / ダークモードを使用</string>
     <string name="settings_up_next_tap_summary">オンにすると、次のエピソード待機リストでアイテムをタップすることでアイテムが再生されます。 長押しするとエピソードオプションが表示されます。</string>
     <string name="settings_up_next_tap">タップして次のエピソードを再生</string>

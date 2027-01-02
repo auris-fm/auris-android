@@ -160,10 +160,12 @@ private fun AboutPage(
             contentPadding = PaddingValues(bottom = bottomInset),
         ) {
             item {
-                // The Auris mark is decorative (iOS hides it from accessibility too).
+                // The mark follows the local text colour on every theme (visual-identity.md
+                // "Logo": monochrome in UI, never the gradient); decorative, like iOS.
                 Image(
                     painter = painterResource(IR.drawable.auris_logo),
                     contentDescription = null,
+                    colorFilter = ColorFilter.tint(MaterialTheme.theme.colors.primaryText01),
                     modifier = Modifier.padding(top = 56.dp),
                 )
             }

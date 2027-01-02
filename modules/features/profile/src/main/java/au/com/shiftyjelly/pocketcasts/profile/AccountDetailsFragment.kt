@@ -353,6 +353,7 @@ class AccountDetailsFragment : BaseFragment() {
         get() = TermsNoticePresenter(
             context = requireContext(),
             scope = viewLifecycleOwner.lifecycleScope,
+            lifecycleOwner = viewLifecycleOwner,
             termsAcceptanceGate = termsAcceptanceGate,
             termsHoldNotification = termsHoldNotification,
             termsDialogGuard = termsDialogGuard,

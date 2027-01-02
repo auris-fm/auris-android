@@ -4,6 +4,9 @@ import android.app.Application
 import android.os.Looper
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
@@ -58,12 +61,21 @@ class TermsNoticePresenterTest {
 
     private fun termsDialogs(): List<AlertDialog> = ShadowDialog.getShownDialogs().filterIsInstance<AlertDialog>().filter { it.isShowing }
 
+    private class TestLifecycleOwner : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    private val host = TestLifecycleOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
+
     private fun presenter(
         gate: TermsAcceptanceGate,
         scope: CoroutineScope,
+        lifecycleOwner: LifecycleOwner = host,
     ) = TermsNoticePresenter(
         context = context,
         scope = scope,
+        lifecycleOwner = lifecycleOwner,
         termsAcceptanceGate = gate,
         termsHoldNotification = notification,
         termsDialogGuard = guard,
@@ -85,6 +97,26 @@ class TermsNoticePresenterTest {
         verify(notification).onNoticeOpened()
         verify(gate, never()).accept(any())
         assertFalse("the guard holds while the notice shows", guard.canShow())
+    }
+
+    @Test
+    fun `a host destroyed with the notice showing releases the guard`() = runBlocking {
+        hiltRule.inject()
+        notification = mock()
+        val gate = mock<TermsAcceptanceGate>()
+        val dispatcher = StandardTestDispatcher()
+        val scope = CoroutineScope(dispatcher)
+        val owner = TestLifecycleOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
+
+        presenter(gate, scope, owner).show()
+        idle()
+        assertFalse("the guard is held while the notice shows", guard.canShow())
+
+        // A rotation or theme change: the host is destroyed with the dialog open (its
+        // window leaks without the dismiss listener running).
+        owner.registry.currentState = Lifecycle.State.DESTROYED
+
+        assertTrue("the destroyed host must not leave the guard held", guard.canShow())
     }
 
     @Test

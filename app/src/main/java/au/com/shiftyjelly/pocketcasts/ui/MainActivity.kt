@@ -409,6 +409,7 @@ class MainActivity :
         get() = TermsNoticePresenter(
             context = this,
             scope = lifecycleScope,
+            lifecycleOwner = this,
             termsAcceptanceGate = termsAcceptanceGate,
             termsHoldNotification = termsHoldNotification,
             termsDialogGuard = termsForegroundDialogGuard,

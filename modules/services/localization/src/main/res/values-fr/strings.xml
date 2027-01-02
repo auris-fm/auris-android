@@ -1071,6 +1071,10 @@ Language: fr
     <string name="bookmark_notification_title_added">Signet ajouté</string>
     <string name="notification_channel_description_bookmark">S’affiche lorsque le signet est ajouté avec un casque</string>
     <string name="notification_channel_description_sign_in_error">S’affiche lorsque la déconnexion a eu lieu en arrière-plan et qu’une reconnexion automatique n’a pas pu être faite</string>
+    <string name="notification_channel_description_terms_hold">S\'affiche lorsque vous devez accepter les Conditions mises à jour avant que l\'assistant et la synchronisation continuent</string>
+    <string name="terms_hold_notification_title">Accepter les Conditions mises à jour</string>
+    <string name="terms_hold_notification_text">L\'assistant et la synchronisation attendent votre acceptation. Ouvrez Auris pour accepter.</string>
+    <string name="settings_terms_hold_row">Acceptez les Conditions mises à jour pour utiliser l\'assistant et la synchronisation</string>
     <string name="notification_channel_description_podcast_import">Importez vos collections de podcasts.</string>
     <string name="notification_channel_description_playback">S’affiche lorsque Auris diffuse de l’audio</string>
     <string name="notification_channel_description_playback_error">Des erreurs ont survenues lors de la lecture</string>

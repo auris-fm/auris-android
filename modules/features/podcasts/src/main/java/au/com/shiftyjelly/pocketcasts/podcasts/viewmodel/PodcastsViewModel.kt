@@ -15,6 +15,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.FolderManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.SuggestedFoldersManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
@@ -62,6 +63,7 @@ class PodcastsViewModel @AssistedInject constructor(
     private val suggestedFoldersPopupPolicy: SuggestedFoldersPopupPolicy,
     private val userManager: UserManager,
     private val notificationHelper: NotificationHelper,
+    private val termsHoldActionSignal: TermsHoldActionSignal,
     @Assisted private val folderUuid: String?,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(UiState(isLoadingItems = true))
@@ -287,6 +289,10 @@ class PodcastsViewModel @AssistedInject constructor(
                 source = PullToRefreshSourceType.PodcastsList,
             ),
         )
+        // A user-started sync (docs/specs/accounts.md, After "Not now"): while the account is
+        // held, a manual sync re-offers the updated-terms notice (foreground) or posts its one
+        // notification (background). Automatic refreshes stay silent.
+        termsHoldActionSignal.request()
         podcastManager.refreshPodcasts("Pull down")
     }
 

@@ -1071,6 +1071,10 @@ Language: zh_TW
     <string name="bookmark_notification_title_added">已新增書籤</string>
     <string name="notification_channel_description_bookmark">透過耳機新增書籤時顯示</string>
     <string name="notification_channel_description_sign_in_error">已在背景登出且無法自動重新登入時顯示</string>
+    <string name="notification_channel_description_terms_hold">當你需要先同意更新後的服務條款才能繼續使用助理和同步時顯示</string>
+    <string name="terms_hold_notification_title">請同意更新後的服務條款</string>
+    <string name="terms_hold_notification_text">助理和同步正在等待你的同意。打開 Auris 進行同意。</string>
+    <string name="settings_terms_hold_row">同意更新後的服務條款以使用助理和同步功能</string>
     <string name="notification_channel_description_podcast_import">匯入 Podcast 收藏</string>
     <string name="notification_channel_description_playback">Auris 正在播放音訊時顯示</string>
     <string name="notification_channel_description_playback_error">播放時發生錯誤</string>

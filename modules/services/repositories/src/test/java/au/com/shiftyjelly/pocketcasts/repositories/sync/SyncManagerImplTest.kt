@@ -228,6 +228,9 @@ class SyncManagerImplTest {
             }
         }
         org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+        // The central hold raises no notice signal (docs/specs/accounts.md, After "Not now"):
+        // it also serves automatic background sync, and only a USER-started held action —
+        // the cloud voice gate or a manual-sync gesture — may re-offer the notice.
     }
 
     @Test

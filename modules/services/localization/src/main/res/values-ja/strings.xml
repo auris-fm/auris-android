@@ -1071,6 +1071,10 @@ Language: ja_JP
     <string name="bookmark_notification_title_added">ブックマークを追加しました</string>
     <string name="notification_channel_description_bookmark">ヘッドフォンを使用してブックマークを追加したときに表示されます</string>
     <string name="notification_channel_description_sign_in_error">バックグラウンドでログアウトし、自動で再ログインできないときに表示されます</string>
+    <string name="notification_channel_description_terms_hold">アシスタントと同期を続けるには、先に更新された利用規約に同意する必要があるときに表示されます</string>
+    <string name="terms_hold_notification_title">更新された利用規約に同意してください</string>
+    <string name="terms_hold_notification_text">アシスタントと同期があなたの同意を待っています。Auris を開いて同意してください。</string>
+    <string name="settings_terms_hold_row">アシスタントと同期を使うには、更新された利用規約に同意してください</string>
     <string name="notification_channel_description_podcast_import">ポッドキャストのコレクションをインポート</string>
     <string name="notification_channel_description_playback">Auris の音声の再生中に表示されます</string>
     <string name="notification_channel_description_playback_error">再生中のエラー</string>

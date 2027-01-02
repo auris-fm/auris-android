@@ -1075,6 +1075,10 @@ Language: ca
     <string name="notification_channel_description_download">Es mostra mentre Pocket Cast està descarregat episodis</string>
     <string name="notification_channel_description_bookmark">Mostra quan s\'afegeix un marcador utilitzant uns auriculars</string>
     <string name="notification_channel_description_sign_in_error">Es mostra quan es tanca la sessió en segon pla i no es pot tornar a iniciar sessió automàticament</string>
+    <string name="notification_channel_description_terms_hold">Apareix quan has d\'acceptar les Condicions actualitzades abans de continuar amb l\'assistència i la sincronització</string>
+    <string name="terms_hold_notification_title">Accepta les Condicions actualitzades</string>
+    <string name="terms_hold_notification_text">L\'assistència i la sincronització esperen la teva acceptació. Obre Auris per acceptar-les.</string>
+    <string name="settings_terms_hold_row">Accepta les Condicions actualitzades per fer servir l\'assistència i la sincronització</string>
     <string name="notification_channel_description_podcast_import">Importa col·leccions de pòdcasts</string>
     <string name="bookmark">Marcador</string>
     <string name="details">Notes</string>

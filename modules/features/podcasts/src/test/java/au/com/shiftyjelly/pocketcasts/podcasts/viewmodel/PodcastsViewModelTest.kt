@@ -214,6 +214,7 @@ class PodcastsViewModelTest {
             suggestedFoldersPopupPolicy = mock(),
             userManager = userManager,
             notificationHelper = mock(),
+            termsHoldActionSignal = au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal(),
             folderUuid = folderUuid,
         )
         viewModelStore.put(viewModelStore.keys().size.toString(), viewModel)

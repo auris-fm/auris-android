@@ -112,6 +112,11 @@ class SpokenTemplateResolver(
             // A signed-out question is refused client-side with the spec's sign-in line
             // (docs/specs/onboarding.md), overlaid so each locale's iOS-matching wording is spoken.
             templates[KEY_SIGN_IN_REQUIRED] = resources.getString(R.string.voice_sign_in_required)
+            // The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"): a
+            // foreground turn says the notice was opened, a background one says to open Auris.
+            // Overlaid like the lines above so each locale's translation is spoken.
+            templates[KEY_TERMS_OUTDATED_FOREGROUND] = resources.getString(R.string.voice_terms_outdated_foreground)
+            templates[KEY_TERMS_OUTDATED_BACKGROUND] = resources.getString(R.string.voice_terms_outdated_background)
             // EVERY cloud error line is overlaid from its own string resource, for the same reason:
             // an array entry cannot be overridden per locale without redefining the whole array, so
             // these codes spoke English to every non-English speaker while the lines above them were
@@ -158,5 +163,7 @@ class SpokenTemplateResolver(
         private const val KEY_INTERNAL_ERROR = "cloud_error_internal_error"
         private const val KEY_GENERIC = "cloud_error_generic"
         private const val KEY_SIGN_IN_REQUIRED = "general.sign_in_required"
+        private const val KEY_TERMS_OUTDATED_FOREGROUND = "general.terms_outdated_foreground"
+        private const val KEY_TERMS_OUTDATED_BACKGROUND = "general.terms_outdated_background"
     }
 }

@@ -1071,6 +1071,10 @@ Language: pt_BR
     <string name="bookmark_notification_title_added">Favorito adicionado</string>
     <string name="notification_channel_description_bookmark">Aparece quando um favorito é adicionado usando um headset</string>
     <string name="notification_channel_description_sign_in_error">Aparece quando o usuário é desconectado em segundo plano e não é possível refazer login automaticamente</string>
+    <string name="notification_channel_description_terms_hold">Aparece quando você precisa aceitar os Termos atualizados antes que o assistente e a sincronização continuem</string>
+    <string name="terms_hold_notification_title">Aceite os Termos atualizados</string>
+    <string name="terms_hold_notification_text">O assistente e a sincronização esperam sua aceitação. Abra o Auris para aceitar.</string>
+    <string name="settings_terms_hold_row">Aceite os Termos atualizados para usar o assistente e a sincronização</string>
     <string name="notification_channel_description_podcast_import">Importar coleções de podcast</string>
     <string name="notification_channel_description_playback">Aparece quando o Auris está reproduzindo áudio</string>
     <string name="notification_channel_description_playback_error">Erros durante a reprodução</string>

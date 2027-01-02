@@ -50,6 +50,8 @@ class SettingsFragmentPageTest {
                     bottomInset = 0.dp,
                     onBackPress = {},
                     openFragment = {},
+                    termsHoldOutdated = false,
+                    onShowTermsNotice = {},
                 )
             }
         }

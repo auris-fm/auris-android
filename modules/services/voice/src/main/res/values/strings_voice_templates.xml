@@ -39,6 +39,10 @@
     <!-- The catch-all for a code with no line of its own. Same reason as above. -->
     <string name="voice_cloud_error_generic" translatable="true">Sorry, I couldn\'t complete that request.</string>
     <string name="voice_sign_in_required" translatable="true">Sign in to ask about episodes</string>
+    <!-- The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"): a foreground
+         turn says the notice was opened; a background one says to open Auris. Wording is shared with iOS. -->
+    <string name="voice_terms_outdated_foreground" translatable="true">You need to agree to the updated Terms first. I\'ve opened them for you.</string>
+    <string name="voice_terms_outdated_background" translatable="true">You need to agree to the updated Terms first. Open Auris to agree.</string>
     <!-- Every cloud error line lives OUTSIDE the array, for one reason: an array entry cannot be
          overridden per locale without redefining the whole array, and no values-* does that. Left in
          the array these codes resolved to ENGLISH for every non-English speaker while the daily-limit

@@ -7,7 +7,10 @@
     <string name="voice_cloud_error_conversation_expired">Cette conversation est terminée.</string>
     <string name="voice_cloud_error_answer_unavailable">Désolé, je n\'ai pas pu répondre à cela pour le moment. Veuillez réessayer.</string>
     <string name="voice_cloud_error_generic">Désolé, je n\'ai pas pu terminer cette demande.</string>
-    <string name="voice_sign_in_required">Connecte-toi pour poser cette question.</string>
+        <!-- The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"). -->
+    <string name="voice_terms_outdated_foreground">Tu dois d\'abord accepter les Conditions mises à jour. Je les ai ouvertes pour toi.</string>
+    <string name="voice_terms_outdated_background">Tu dois d\'abord accepter les Conditions mises à jour. Ouvre Auris pour les accepter.</string>
+<string name="voice_sign_in_required">Connecte-toi pour poser cette question.</string>
     <!-- Cloud error lines, taken verbatim from the iOS copy so both apps say the same thing.
          Dedicated strings, not array entries: an array entry cannot be overridden per locale. -->
     <string name="voice_cloud_error_no_answer">Désolé, je n\'ai pas trouvé de réponse à cela. Essayez de le demander autrement.</string>

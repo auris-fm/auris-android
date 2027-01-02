@@ -96,6 +96,14 @@ class NotificationHelperImpl @Inject constructor(@ApplicationContext private val
         }
         channelList.add(signInErrorChannel)
 
+        val termsHoldChannel = NotificationChannel(Settings.NotificationChannel.NOTIFICATION_CHANNEL_ID_TERMS_HOLD.id, "Updated Terms", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(LR.string.notification_channel_description_terms_hold)
+            setShowBadge(false)
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        channelList.add(termsHoldChannel)
+
         val bookmarkChannel = NotificationChannel(Settings.NotificationChannel.NOTIFICATION_CHANNEL_ID_BOOKMARK.id, "Bookmark", NotificationManager.IMPORTANCE_HIGH).apply {
             description = context.getString(LR.string.notification_channel_description_bookmark)
             setShowBadge(false)

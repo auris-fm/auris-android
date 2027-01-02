@@ -1071,6 +1071,10 @@ Language: nl
     <string name="bookmark_notification_title_added">Bladwijzer toegevoegd</string>
     <string name="notification_channel_description_bookmark">Wordt weergegeven wanneer bladwijzer wordt toegevoegd met koptelefoon</string>
     <string name="notification_channel_description_sign_in_error">Wordt weergegeven wanneer er op de achtergrond wordt uitgelogd en er niet automatisch opnieuw kan worden ingelogd</string>
+    <string name="notification_channel_description_terms_hold">Wordt getoond wanneer je eerst de bijgewerkte Voorwaarden moet accepteren voordat de assistent en synchronisatie doorgaan</string>
+    <string name="terms_hold_notification_title">Accepteer de bijgewerkte Voorwaarden</string>
+    <string name="terms_hold_notification_text">De assistent en synchronisatie wachten op je acceptatie. Open Auris om te accepteren.</string>
+    <string name="settings_terms_hold_row">Accepteer de bijgewerkte Voorwaarden om de assistent en synchronisatie te gebruiken</string>
     <string name="notification_channel_description_podcast_import">Podcastverzamelingen importeren</string>
     <string name="notification_channel_description_playback">Wordt weergegeven wanneer Auris audio afspeelt</string>
     <string name="notification_channel_description_playback_error">Fouten tijdens playback</string>

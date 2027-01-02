@@ -17,6 +17,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.shiftyjelly.pocketcasts.compose.AppThemeWithBackground
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.utils.SystemBatteryRestrictions
@@ -36,6 +38,19 @@ class SettingsFragment : BaseFragment() {
 
     @Inject
     lateinit var settings: Settings
+
+    @Inject
+    lateinit var termsAcceptanceGate: TermsAcceptanceGate
+
+    @Inject
+    lateinit var termsNoticeOpener: TermsNoticeOpener
+
+    private fun showUpdatedTermsDialog() {
+        // The one door to the notice (docs/specs/accounts.md, After "Not now"): the foreground
+        // activity opens it through the shared guarded opener, so the row's ask never stacks a
+        // second dialog, and opening it releases the hold notification's once-cap.
+        termsNoticeOpener.requestOpen()
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -70,6 +85,8 @@ class SettingsFragment : BaseFragment() {
                         },
                         isDebug = BuildConfig.DEBUG || BuildConfig.IS_PROTOTYPE,
                         isUnrestrictedBattery = isUnrestrictedBattery,
+                        termsHoldOutdated = termsAcceptanceGate.outdated.collectAsStateWithLifecycle().value,
+                        onShowTermsNotice = { showUpdatedTermsDialog() },
                         openFragment = { fragment ->
                             (activity as? FragmentHostListener)?.addFragment(fragment)
                         },

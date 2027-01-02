@@ -15,6 +15,10 @@ Language: en_GB
     <string name="notification_channel_description_bookmark">Shows when bookmark is added using headphones</string>
     <string name="notification_channel_description_podcast_import">Import podcast collections</string>
     <string name="notification_channel_description_sign_in_error">Shows when signed out in background and cannot auto re sign-in</string>
+    <string name="notification_channel_description_terms_hold">Shows when you need to agree to the updated Terms before the assistant and sync continue</string>
+    <string name="terms_hold_notification_title">Agree to the updated Terms</string>
+    <string name="terms_hold_notification_text">The assistant and sync are waiting for your agreement. Open Auris to agree.</string>
+    <string name="settings_terms_hold_row">Agree to the updated Terms to use the assistant and sync</string>
     <string name="notification_channel_description_playback">Shows while Auris is playing audio</string>
     <string name="notification_channel_description_playback_error">Errors during playback</string>
     <string name="notification_channel_description_episode">Shows when a new episode comes out</string>

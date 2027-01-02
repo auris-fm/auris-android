@@ -44,6 +44,12 @@
 # https://github.com/Automattic/pocket-casts-android/issues/5005
 -keep class au.com.shiftyjelly.pocketcasts.widget.action.** { *; }
 
+# sherpa-onnx's JNI library reads the Kotlin config fields by name via JNI GetFieldID
+# (e.g. decodingMethod, in OfflineRecognizer.newFromFile). Without this rule R8 renames
+# them in release builds and recognition init fails with "Failed to get field ID for
+# decodingMethod" (sentry 7932590454), so voice control falls back to the built-in mic.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+
 #
 # ██      ███████  ██████   █████   ██████ ██    ██      ██████  ██████  ███    ██ ███████ ██  ██████
 # ██      ██      ██       ██   ██ ██       ██  ██      ██      ██    ██ ████   ██ ██      ██ ██

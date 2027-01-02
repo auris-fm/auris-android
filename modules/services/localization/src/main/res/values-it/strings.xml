@@ -1492,8 +1492,7 @@ Language: it
     <string name="settings_about_website">Sito web</string>
     <string name="settings_about_acknowledgements">Ringraziamenti</string>
     <string name="settings_about_terms_of_serivce">Termini di servizio</string>
-    <string name="settings_about_instagram">Instagram</string>
-    <string name="settings_about_share_with_friends_message">Ciao! Ecco un link da cui scaricare l\'app Auris. Mi sto davvero divertendo e penso possa farlo anche tu. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Ciao! Ecco un link da cui scaricare l\'app Auris. Mi sto davvero divertendo e penso possa farlo anche tu. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Condividi con gli amici</string>
     <string name="collapsed">Compresso</string>
     <string name="expanded">Espanso</string>
@@ -1719,6 +1718,7 @@ Language: it
     <string name="settings_website_link">link al sito web</string>
     <string name="settings_view">Visualizza</string>
     <string name="settings_version">Versione %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icona</string>
     <string name="settings_up_next_swipe_summary">Scorrendo da sinistra a destra su un episodio, l\'azione predefinita sarà %s.</string>
     <string name="settings_twitter_link">link twitter</string>
     <string name="settings_title_storage">Archiviazione e utilizzo dei dati</string>
@@ -1758,7 +1758,6 @@ Language: it
     <string name="settings_lock_image">immagine del blocco</string>
     <string name="settings_learn_more">Scopri di più</string>
     <string name="settings_keep_screen_awake">Tieni lo schermo attivo</string>
-    <string name="settings_instagram">link instagram</string>
     <string name="settings_inactive_episodes">Episodi inattivi</string>
     <string name="settings_import_opml_title">Importa OPML</string>
     <string name="settings_import_opml_stop">Interrompi</string>
@@ -1826,7 +1825,6 @@ Language: it
     <string name="settings_notification_play_over">Continua a riprodurre sulle notifiche</string>
     <string name="settings_notification_hide_on_pause">Nascondi la notifica di riproduzione quando in pausa</string>
     <string name="settings_use_android_light_dark_mode">Usa la modalità chiaro/scuro di Android</string>
-    <string name="settings_app_icon">Icona</string>
     <string name="settings_podcast_artwork">Illustrazione del podcast</string>
     <string name="settings_show_artwork">Mostra l\'illustrazione sul blocco schermo</string>
     <string name="settings_show_artwork_details">Questa opzione mostrerà l\'illustrazione anche sui dispositivi Bluetooth collegati, smartwatch, etc.</string>

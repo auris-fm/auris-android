@@ -1494,9 +1494,8 @@ Language: ko_KR
     <string name="settings_about_privacy_policy">개인정보 취급방침</string>
     <string name="settings_about_terms_of_serivce">서비스 약관</string>
     <string name="settings_about_legal">법적 고지 사항 및 기타</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">평가하기</string>
-    <string name="settings_about_share_with_friends_message">안녕하세요! Auris 앱을 다운로드하는 링크가 있습니다. 정말 즐겁게 사용하고 있는데 여러분도 그럴 것입니다. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">안녕하세요! Auris 앱을 다운로드하는 링크가 있습니다. 정말 즐겁게 사용하고 있는데 여러분도 그럴 것입니다. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">친구와 공유</string>
     <string name="collapsed">축소됨</string>
     <string name="expanded">확장됨</string>
@@ -1708,6 +1707,7 @@ Language: ko_KR
     <string name="settings_website_link">웹사이트 링크</string>
     <string name="settings_view">보기</string>
     <string name="settings_version">버전 %1$s(%2$s)</string>
+    <string name="settings_app_icon">앱 아이콘</string>
     <string name="settings_use_android_light_dark_mode">Android 밝게/어둡게 모드 사용</string>
     <string name="settings_up_next_tap_summary">켜진 경우, 다음 차례 대기열의 아이템을 누르면 해당 아이템이 재생됩니다. 길게 누르면 에피소드 옵션이 표시됩니다.</string>
     <string name="settings_up_next_tap">탭에서 다음 차례 에피소드 재생</string>
@@ -1792,7 +1792,6 @@ Language: ko_KR
     <string name="settings_learn_more">더 알아보기</string>
     <string name="settings_keep_screen_awake_summary">켜진 경우, 재생 중 화면이 잠기지 않습니다.</string>
     <string name="settings_keep_screen_awake">활성 상태로 화면 유지</string>
-    <string name="settings_instagram">Instagram 링크</string>
     <string name="settings_inactive_episodes">비활성 에피소드</string>
     <string name="settings_import_opml_toast">팟캐스트를 가져오는 중…</string>
     <string name="settings_import_opml_title">OPML 가져오기</string>
@@ -1849,7 +1848,6 @@ Language: ko_KR
     <string name="settings_apply_group_by">모든 기존 팟캐스트를 %s별로 그룹화하도록 변경하시겠나요?</string>
     <string name="settings_apply_archived_show">모든 기존 팟캐스트를 아카이빙됨 표시로 변경하시겠나요?</string>
     <string name="settings_apply_archived_hide">모든 기존 팟캐스트를 아카이빙됨 숨기기로 변경하시겠나요?</string>
-    <string name="settings_app_icon">앱 아이콘</string>
     <string name="settings">설정</string>
     <string name="plus_monthly">매월</string>
     <string name="plus_yearly">매년</string>

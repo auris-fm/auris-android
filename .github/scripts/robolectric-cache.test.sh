@@ -307,7 +307,6 @@ QUEUE_GB=0
 case "$(grep -A 6 '^agents:' "$PIPE" | grep queue)" in
   *linux-la*) QUEUE_GB=8 ;;  # la-ci: 8 GB RAM, one job at a time
   *linux-small*) QUEUE_GB=4 ;;
-  *linux-medium*) QUEUE_GB=8 ;;
   *linux-large*) QUEUE_GB=16 ;;
 esac
 [ "$QUEUE_GB" -gt 0 ] && PASS=$((PASS+1)) || { FAIL=$((FAIL+1)); echo "FAIL: cannot read the hosted queue from pipeline.hosted.yml"; }

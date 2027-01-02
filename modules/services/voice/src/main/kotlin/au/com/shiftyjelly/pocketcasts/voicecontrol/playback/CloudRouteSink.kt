@@ -2349,28 +2349,30 @@ class CloudRouteSink internal constructor(
             return spokenFeedbackResult(KEY_FEEDBACK_FAILED, language)
         }
         val sender = feedbackSender?.invoke()
-        val result = try {
-            sender?.send(message, FeedbackSender.SOURCE_VOICE_FEEDBACK)
-        } catch (t: Throwable) {
-            Timber.w(t, "[CloudRoute] voice feedback send threw; nothing was retried")
-            null
+        var sendOutcome = "no_sender"
+        if (sender != null) {
+            sendOutcome = try {
+                when (sender.send(message, FeedbackSender.SOURCE_VOICE_FEEDBACK)) {
+                    FeedbackSendResult.ACCEPTED -> "accepted"
+                    FeedbackSendResult.REFUSED -> "refused"
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "[CloudRoute] voice feedback send threw; nothing was retried")
+                "threw"
+            }
         }
-        // THE TRACE MUST ANSWER "DID THE SEND RUN" WITHOUT SENTRY (#core:#229): the accepted
-        // line is the only place the app can say the SDK took the report; refused/null covers
-        // the SDK-off and no-sender cases Merlin's staging session left ambiguous.
+        // THE APP LOG ALONE MUST SHOW WHETHER THE SEND RAN: "accepted" is the only place the
+        // app can say the SDK took the report; no_sender, refused and threw name the other
+        // paths separately.
         Timber.i(
             "[CloudRoute] voice feedback send result=%s messageChars=%d pendingId=%s",
-            when (result) {
-                FeedbackSendResult.ACCEPTED -> "accepted"
-                FeedbackSendResult.REFUSED -> "refused"
-                null -> "no_sender"
-            },
+            sendOutcome,
             message.length,
             confirmed.pendingId,
         )
-        return when (result) {
-            FeedbackSendResult.ACCEPTED -> spokenFeedbackResult(KEY_FEEDBACK_SENT, language)
-            FeedbackSendResult.REFUSED, null -> spokenFeedbackResult(KEY_FEEDBACK_FAILED, language)
+        return when (sendOutcome) {
+            "accepted" -> spokenFeedbackResult(KEY_FEEDBACK_SENT, language)
+            else -> spokenFeedbackResult(KEY_FEEDBACK_FAILED, language)
         }
     }
 

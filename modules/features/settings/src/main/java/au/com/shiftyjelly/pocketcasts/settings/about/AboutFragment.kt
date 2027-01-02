@@ -53,7 +53,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.settings.LicensesFragment
 import au.com.shiftyjelly.pocketcasts.settings.R
 import au.com.shiftyjelly.pocketcasts.settings.components.RowTextButton
-import au.com.shiftyjelly.pocketcasts.ui.extensions.getThemeDrawable
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
 import au.com.shiftyjelly.pocketcasts.utils.rateUs
@@ -61,17 +60,15 @@ import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.LegalAndMoreRowType
 import com.automattic.eventhorizon.RateUsTappedEvent
-import com.automattic.eventhorizon.SettingsAboutInstagramTappedEvent
 import com.automattic.eventhorizon.SettingsAboutLegalAndMoreTappedEvent
 import com.automattic.eventhorizon.SettingsAboutShareWithFriendsTappedEvent
 import com.automattic.eventhorizon.SettingsAboutShownEvent
-import com.automattic.eventhorizon.SettingsAboutTwitterTappedEvent
 import com.automattic.eventhorizon.SettingsAboutWebsiteTappedEvent
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import timber.log.Timber
+import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
-import au.com.shiftyjelly.pocketcasts.ui.R as UR
 
 @AndroidEntryPoint
 class AboutFragment : BaseFragment() {
@@ -115,12 +112,6 @@ class AboutFragment : BaseFragment() {
                 onWebsiteClick = {
                     eventHorizon.track(SettingsAboutWebsiteTappedEvent)
                 },
-                onInstagramClick = {
-                    eventHorizon.track(SettingsAboutInstagramTappedEvent)
-                },
-                onXClick = {
-                    eventHorizon.track(SettingsAboutTwitterTappedEvent)
-                },
                 onTermsOfServiceClick = {
                     eventHorizon.track(
                         SettingsAboutLegalAndMoreTappedEvent(
@@ -151,8 +142,6 @@ private fun AboutPage(
     onRateUsClick: () -> Unit,
     onShareWithFriendsClick: () -> Unit,
     onWebsiteClick: () -> Unit,
-    onInstagramClick: () -> Unit,
-    onXClick: () -> Unit,
     openFragment: (Fragment) -> Unit,
     onTermsOfServiceClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
@@ -171,9 +160,12 @@ private fun AboutPage(
             contentPadding = PaddingValues(bottom = bottomInset),
         ) {
             item {
+                // The mark follows the local text colour on every theme (visual-identity.md
+                // "Logo": monochrome in UI, never the gradient); decorative, like iOS.
                 Image(
-                    painter = painterResource(context.getThemeDrawable(UR.attr.logo_title_vertical)),
-                    contentDescription = stringResource(LR.string.settings_app_icon),
+                    painter = painterResource(IR.drawable.auris_logo),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(MaterialTheme.theme.colors.primaryText01),
                     modifier = Modifier.padding(top = 56.dp),
                 )
             }
@@ -224,30 +216,10 @@ private fun AboutPage(
             item {
                 RowTextButton(
                     text = stringResource(LR.string.settings_about_website),
-                    secondaryText = "pocketcasts.com",
+                    secondaryText = "auris.fm",
                     onClick = {
                         onWebsiteClick()
-                        openUrl("https://www.pocketcasts.com", context)
-                    },
-                )
-            }
-            item {
-                RowTextButton(
-                    text = stringResource(LR.string.settings_about_instagram),
-                    secondaryText = "@pocketcasts",
-                    onClick = {
-                        onInstagramClick()
-                        openUrl("https://www.instagram.com/pocketcasts/", context)
-                    },
-                )
-            }
-            item {
-                RowTextButton(
-                    text = stringResource(LR.string.settings_about_x),
-                    secondaryText = "@pocketcasts",
-                    onClick = {
-                        onXClick()
-                        openUrl("https://x.com/pocketcasts", context)
+                        openUrl("https://auris.fm", context)
                     },
                 )
             }
@@ -346,7 +318,5 @@ private fun AboutPagePreview() {
         onRateUsClick = {},
         onShareWithFriendsClick = {},
         onWebsiteClick = {},
-        onInstagramClick = {},
-        onXClick = {},
     )
 }

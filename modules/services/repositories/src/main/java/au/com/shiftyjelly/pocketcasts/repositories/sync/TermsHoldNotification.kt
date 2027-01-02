@@ -24,24 +24,24 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
  * flag lives in the gate's own prefs file, because the hold it describes survives restarts.
  */
 class TermsHoldNotificationPolicy(private val prefs: SharedPreferences) {
-    private val edit = prefs.edit()
-
     fun shouldPost(): Boolean = !posted
 
     fun onPosted() {
-        edit.putBoolean(KEY_POSTED, true).apply()
+        prefs.edit().putBoolean(KEY_POSTED, true).apply()
     }
 
     /** The notice was opened (foreground dialog or the notification's tap): a new hold may post again. */
     fun onNoticeOpened() {
-        edit.putBoolean(KEY_POSTED, false).apply()
+        prefs.edit().putBoolean(KEY_POSTED, false).apply()
     }
 
     private val posted: Boolean
         get() = prefs.getBoolean(KEY_POSTED, false)
 
-    private companion object {
-        const val KEY_POSTED = "terms_hold_notification_posted"
+    companion object {
+        /** Shared with [TermsAcceptanceGate], which clears the cap when the hold ends. */
+        const val PREFS_NAME = "TermsAcceptance"
+        private const val KEY_POSTED = "terms_hold_notification_posted"
     }
 }
 
@@ -55,7 +55,7 @@ class TermsHoldNotificationPolicy(private val prefs: SharedPreferences) {
 class TermsHoldNotification @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    private val policy = TermsHoldNotificationPolicy(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+    private val policy = TermsHoldNotificationPolicy(context.getSharedPreferences(TermsHoldNotificationPolicy.PREFS_NAME, Context.MODE_PRIVATE))
 
     fun show(openNoticeIntent: Intent) {
         if (!policy.shouldPost()) return
@@ -81,10 +81,6 @@ class TermsHoldNotification @Inject constructor(
     }
 
     fun onNoticeOpened() = policy.onNoticeOpened()
-
-    private companion object {
-        const val PREFS_NAME = "TermsAcceptance"
-    }
 }
 
 /** The [Intent] extra that makes [MainActivity] open the updated-terms notice. */

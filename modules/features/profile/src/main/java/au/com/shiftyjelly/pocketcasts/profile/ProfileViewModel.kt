@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
 import au.com.shiftyjelly.pocketcasts.repositories.user.StatsManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
@@ -54,6 +55,7 @@ class ProfileViewModel @Inject constructor(
     private val userManager: UserManager,
     private val endOfYearManager: EndOfYearManager,
     private val eventHorizon: EventHorizon,
+    private val termsHoldActionSignal: TermsHoldActionSignal,
     whatsNewManager: WhatsNewManager,
 ) : ViewModel() {
     private val refreshStatsTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -233,6 +235,10 @@ class ProfileViewModel @Inject constructor(
 
     internal fun refreshProfile() {
         eventHorizon.track(ProfileRefreshButtonTappedEvent)
+        // A user-started sync (docs/specs/accounts.md, After "Not now"): while the account is
+        // held, a manual sync re-offers the updated-terms notice (foreground) or posts its one
+        // notification (background). Automatic refreshes stay silent.
+        termsHoldActionSignal.request()
         podcastManager.refreshPodcasts("profile")
     }
 

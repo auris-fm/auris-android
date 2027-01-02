@@ -38,7 +38,6 @@ import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
-import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
@@ -81,6 +80,8 @@ class AccountDetailsFragment : BaseFragment() {
     @Inject lateinit var searchHistoryManager: SearchHistoryManager
 
     @Inject lateinit var settings: Settings
+
+    @Inject lateinit var termsNoticeOpener: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 
     @Inject lateinit var upNextQueue: UpNextQueue
 
@@ -322,11 +323,10 @@ class AccountDetailsFragment : BaseFragment() {
     }
 
     private fun showTermsUpdatedDialog(stale: Boolean) {
-        TermsUpdatedDialog.show(
-            context = requireContext(),
-            stale = stale,
-            onAgree = { accountViewModel.acceptUpdatedTerms() },
-            onNotNow = { accountViewModel.dismissTermsNotice() },
-        )
+        // The one door to the notice (docs/specs/accounts.md, After "Not now"): the foreground
+        // activity opens it through the shared guarded opener — same dialog, same guard, and
+        // opening it releases the hold notification's once-cap. The account view model's own
+        // accept/dismiss stays wired for the stale-account case it tracks.
+        termsNoticeOpener.requestOpen()
     }
 }

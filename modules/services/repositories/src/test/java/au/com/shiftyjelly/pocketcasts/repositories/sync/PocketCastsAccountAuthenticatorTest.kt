@@ -85,7 +85,6 @@ class PocketCastsAccountAuthenticatorTest {
             sessionRefresher = sessionRefresher,
             termsAcceptanceGate = NoTermsFeeding,
             termsOutdated = MutableTermsReading(),
-            termsHoldActionSignal = TermsHoldActionSignal(),
             moshi = moshi,
             notificationManager = mock(),
         )

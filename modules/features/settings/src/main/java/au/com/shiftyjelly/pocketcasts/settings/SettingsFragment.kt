@@ -14,21 +14,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import au.com.shiftyjelly.pocketcasts.compose.AppThemeWithBackground
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
-import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.utils.SystemBatteryRestrictions
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class SettingsFragment : BaseFragment() {
@@ -45,33 +42,14 @@ class SettingsFragment : BaseFragment() {
     @Inject
     lateinit var termsAcceptanceGate: TermsAcceptanceGate
 
+    @Inject
+    lateinit var termsNoticeOpener: TermsNoticeOpener
+
     private fun showUpdatedTermsDialog() {
-        TermsUpdatedDialog.show(
-            context = requireContext(),
-            stale = false,
-            onAgree = {
-                viewLifecycleOwner.lifecycleScope.launch {
-                    when (termsAcceptanceGate.accept()) {
-                        // The gate is current now: the row (observing `outdated`) disappears and
-                        // the hold lifts without a relaunch.
-                        TermsAcceptanceOutcome.ACCEPTED -> Unit
-
-                        // The app's shown version is older than the server's: only an update fixes it.
-                        TermsAcceptanceOutcome.STALE -> TermsUpdatedDialog.show(
-                            context = requireContext(),
-                            stale = true,
-                            onAgree = {},
-                            onNotNow = {},
-                        )
-
-                        // The service did not answer or the commit was dropped: the hold stands
-                        // and the row stays; the user can try again.
-                        TermsAcceptanceOutcome.FAILED -> Unit
-                    }
-                }
-            },
-            onNotNow = { /* The row stays: it is the persistent way back. */ },
-        )
+        // The one door to the notice (docs/specs/accounts.md, After "Not now"): the foreground
+        // activity opens it through the shared guarded opener, so the row's ask never stacks a
+        // second dialog, and opening it releases the hold notification's once-cap.
+        termsNoticeOpener.requestOpen()
     }
 
     override fun onCreateView(

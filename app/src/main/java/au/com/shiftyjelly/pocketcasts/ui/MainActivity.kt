@@ -181,8 +181,9 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.EXTRA_OPEN_TERMS_NOTICE
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -216,7 +217,6 @@ import au.com.shiftyjelly.pocketcasts.views.helper.HasBackstack
 import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
-import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
@@ -356,13 +356,10 @@ class MainActivity :
     lateinit var signInRequestSignal: SignInRequestSignal
 
     @Inject
-    lateinit var termsHoldActionSignal: TermsHoldActionSignal
+    lateinit var termsNoticeOpener: TermsNoticeOpener
 
     @Inject
     lateinit var termsHoldNotification: TermsHoldNotification
-
-    @Inject
-    lateinit var foregroundStateMonitor: ForegroundStateMonitor
 
     @Inject
     lateinit var eventHorizon: EventHorizon
@@ -402,9 +399,11 @@ class MainActivity :
     /** "Not now" on the foreground terms notice dismisses it until the next launch. */
     private var termsNoticeDismissedThisLaunch = false
 
-    // One terms dialog at a time: the STARTED collector re-sees the gate's current value on
-    // every foreground return, and a copy still on screen must not be stacked onto.
-    private val termsForegroundDialogGuard = TermsForegroundDialogGuard()
+    // One terms dialog at a time (a @Singleton shared with the Settings row and the account
+    // screen): the STARTED collector re-sees the gate's current value on every foreground
+    // return, and a copy still on screen must not be stacked onto.
+    @Inject
+    lateinit var termsForegroundDialogGuard: TermsDialogGuard
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -735,22 +734,13 @@ class MainActivity :
                     }
                 }
                 launch {
-                    termsHoldActionSignal.requests.collect {
-                        // A held action happened (docs/specs/accounts.md, After "Not now"): the
-                        // foreground opens the notice right away — a held action is the spec's
-                        // own re-offer, so it overrides a "Not now" this launch — and the
-                        // background posts its one notification.
-                        if (syncManager.isLoggedIn() && termsAcceptanceGate.outdated.value) {
-                            if (foregroundStateMonitor.isInForeground.value) {
-                                openTermsNoticeNow()
-                            } else {
-                                termsHoldNotification.show(
-                                    Intent(this@MainActivity, MainActivity::class.java).apply {
-                                        putExtra(EXTRA_OPEN_TERMS_NOTICE, true)
-                                    },
-                                )
-                            }
-                        }
+                    termsNoticeOpener.requests.collect {
+                        // A held action happened (docs/specs/accounts.md, After "Not now") — the
+                        // app-lifetime [TermsHoldActionHandler] decided this is the foreground —
+                        // or the Settings row / account screen asked for the notice: open it right
+                        // away. A held action is the spec's own re-offer, so it overrides a
+                        // "Not now" this launch; the guard keeps one dialog.
+                        openTermsNoticeNow()
                     }
                 }
                 launch {

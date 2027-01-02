@@ -1417,7 +1417,6 @@ class CloudRouteSink internal constructor(
                                 // notice/notification rises through [onTermsHoldEncountered]
                                 // (the transport's [onTermsOutdated] has already marked the gate).
                                 val resolvedError = if (event.code == CloudRouteErrorCodes.TERMS_OUTDATED) {
-                                    onTermsHoldEncountered()
                                     resolveLocalizedLine(
                                         if (isAppInForeground()) KEY_TERMS_OUTDATED_FOREGROUND else KEY_TERMS_OUTDATED_BACKGROUND,
                                         turn.sourceLanguage,
@@ -1437,6 +1436,12 @@ class CloudRouteSink internal constructor(
                                     failureAlreadyReported || failureClaim == FailureClaim.BY_SUCCESSOR -> VoiceResponse.Silent
                                     spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
                                     else -> VoiceResponse.Spoken(spoken, resolvedError.languageTag)
+                                }
+                                // The notice/notification rises only when THIS arm actually rendered the
+                                // refusal (docs/specs/accounts.md, After "Not now"): a turn another failure
+                                // already reported stays silent and must not re-offer the notice.
+                                if (event.code == CloudRouteErrorCodes.TERMS_OUTDATED && outcome !is VoiceResponse.Silent) {
+                                    onTermsHoldEncountered()
                                 }
                                 // Transport boundary: feedback/render decision made for error turn.
                                 val errorFeedbackKind = when (outcome) {

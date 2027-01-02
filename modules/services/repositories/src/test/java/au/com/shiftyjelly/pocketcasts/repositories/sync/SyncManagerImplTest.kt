@@ -72,7 +72,6 @@ class SyncManagerImplTest {
     private lateinit var syncManager: SyncManagerImpl
     private val eventSink = TestEventSink()
     private val termsOutdatedReading = MutableTermsReading()
-    private val termsHoldActionSignal = TermsHoldActionSignal()
 
     @Before
     fun setUp() {
@@ -87,7 +86,6 @@ class SyncManagerImplTest {
             sessionRefresher = sessionRefresher,
             termsAcceptanceGate = NoTermsFeeding,
             termsOutdated = termsOutdatedReading,
-            termsHoldActionSignal = termsHoldActionSignal,
             moshi = moshi,
             notificationManager = notificationManager,
         )
@@ -230,8 +228,9 @@ class SyncManagerImplTest {
             }
         }
         org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
-        // The held action raised the updated-terms notice/notification signal (docs/specs/accounts.md, After "Not now").
-        org.junit.Assert.assertEquals(2, termsHoldActionSignal.requestCount)
+        // The central hold raises no notice signal (docs/specs/accounts.md, After "Not now"):
+        // it also serves automatic background sync, and only a USER-started held action —
+        // the cloud voice gate or a manual-sync gesture — may re-offer the notice.
     }
 
     @Test
@@ -254,7 +253,6 @@ class SyncManagerImplTest {
             testObserver.errors().any { it is TermsHoldException },
         )
         org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
-        org.junit.Assert.assertEquals(1, termsHoldActionSignal.requestCount)
     }
 
     @Test

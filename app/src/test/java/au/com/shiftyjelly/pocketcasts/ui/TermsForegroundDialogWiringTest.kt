@@ -53,7 +53,7 @@ class TermsForegroundDialogWiringTest {
 
     @Inject lateinit var theme: Theme
 
-    @Inject lateinit var termsHoldActionSignal: TermsNoticeOpener
+    @Inject lateinit var termsNoticeOpener: TermsNoticeOpener
 
     private val outdated = MutableStateFlow(false)
     private var acceptOutcome = CompletableDeferred<TermsAcceptanceOutcome>()
@@ -134,7 +134,7 @@ class TermsForegroundDialogWiringTest {
         controller.get().syncManager = syncManager
         // The ask lands while the activity is only CREATED: another activity (onboarding,
         // sign-in, the relay) can be on top, or the STARTED collector not subscribed yet.
-        termsHoldActionSignal.requestOpen()
+        termsNoticeOpener.requestOpen()
         idleMainLooper()
         assertTrue("created-but-not-started shows nothing yet", termsDialogs().isEmpty())
 
@@ -159,7 +159,7 @@ class TermsForegroundDialogWiringTest {
         // The held action arrives (a held voice turn or a held sync): the handler decided this
         // is the foreground and asked through the one opener — the notice comes back without
         // waiting for a server answer (docs/specs/accounts.md, After "Not now").
-        termsHoldActionSignal.requestOpen()
+        termsNoticeOpener.requestOpen()
         idleMainLooper()
         assertEquals(1, termsDialogs().size)
     }
@@ -216,6 +216,24 @@ class TermsForegroundDialogWiringTest {
 
         // The gate is cleared on sign-out; a stale persisted flag must not put the notice
         // up over the sign-in screen.
+        assertTrue(termsDialogs().isEmpty())
+    }
+
+    @Test
+    fun `a pending request that outlives a sign-out opens nothing`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create()
+            .also { controllers += it }
+        controller.get().termsAcceptanceGate = gate
+        controller.get().syncManager = syncManager
+        whenever(syncManager.isLoggedIn()).thenReturn(false)
+        termsNoticeOpener.requestOpen()
+        controller.start()
+        controller.resume()
+        idleMainLooper()
+
+        // The ask was made signed-in (the handler runs app-lifetime), but the user signed
+        // out before MainActivity could act on it: the pending flag must not put the notice
+        // up over a signed-out app.
         assertTrue(termsDialogs().isEmpty())
     }
 

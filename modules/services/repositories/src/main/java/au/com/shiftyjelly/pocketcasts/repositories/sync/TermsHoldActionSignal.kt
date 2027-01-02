@@ -13,8 +13,8 @@ import kotlinx.coroutines.flow.SharedFlow
  * here. Only USER-STARTED actions signal: the voice gate, and the manual-sync gestures (pull
  * to refresh, the profile refresh button); background automatic sync stays silent, because the
  * spec ties the notice/notification to a held action the user tried. The app layer collects
- * [TermsNoticeOpener.pending]: the foreground opens the updated-terms notice, the background posts its one
- * notification.
+ * [requests]: the foreground opens the updated-terms notice (through [TermsNoticeOpener], whose
+ * pending flag the activity consumes), the background posts its one notification.
  */
 class TermsHoldActionSignal {
     private val mutableRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -37,15 +37,18 @@ class TermsHoldActionSignal {
  */
 @Singleton
 class TermsNoticeOpener @Inject constructor() {
-    val pending = MutableStateFlow(false)
+    private val mutablePending = MutableStateFlow(false)
+
+    /** The unconsumed open request; only [requestOpen] and [consume] write it. */
+    val pending: kotlinx.coroutines.flow.StateFlow<Boolean> = mutablePending
 
     fun requestOpen() {
-        pending.value = true
+        mutablePending.value = true
     }
 
     /** The activity consumed the request: it opened the notice, or a dialog already shows. */
     fun consume() {
-        pending.value = false
+        mutablePending.value = false
     }
 }
 

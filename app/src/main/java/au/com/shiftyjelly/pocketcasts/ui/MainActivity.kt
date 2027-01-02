@@ -1919,10 +1919,10 @@ class MainActivity :
 
     /** The held action's re-offer: the notice opens NOW, even after a "Not now" this launch. */
     private fun openTermsNoticeNow() {
-        // Consumed either way: if the guard refuses, a terms dialog already shows and its
-        // dismissal covers this request.
+        // Consumed either way: if a check refuses, a dialog already shows (guard) or no
+        // dialog may show over a signed-out app (a request that outlived a sign-out).
         termsNoticeOpener.consume()
-        if (termsForegroundDialogGuard.canShow()) {
+        if (syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
             showTermsForegroundDialog()
         }
     }

@@ -13,7 +13,9 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.TermsNoticePresenter
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertFalse
@@ -83,6 +85,35 @@ class TermsNoticePresenterTest {
         verify(notification).onNoticeOpened()
         verify(gate, never()).accept(any())
         assertFalse("the guard holds while the notice shows", guard.canShow())
+    }
+
+    @Test
+    fun `a host destroyed during the acceptance releases the guard`() = runBlocking {
+        hiltRule.inject()
+        notification = mock()
+        val gate = mock<TermsAcceptanceGate>()
+        val answer = CompletableDeferred<TermsAcceptanceOutcome>()
+        runBlocking {
+            org.mockito.kotlin.doSuspendableAnswer<TermsAcceptanceOutcome> { answer.await() }
+                .`when`(gate).accept(any())
+        }
+        val dispatcher = StandardTestDispatcher()
+        val scope = CoroutineScope(dispatcher)
+
+        presenter(gate, scope).show()
+        idle()
+        termsDialogs().single().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertFalse("the guard is held while accept() is in flight", guard.canShow())
+
+        // The host is destroyed mid-call: its scope is cancelled. The acceptance runs
+        // NonCancellable, so the guard is released when the answer lands even though the
+        // host's collector is gone.
+        scope.cancel()
+        answer.complete(TermsAcceptanceOutcome.ACCEPTED)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue("a cancelled host must not leave the guard held", guard.canShow())
     }
 
     @Test

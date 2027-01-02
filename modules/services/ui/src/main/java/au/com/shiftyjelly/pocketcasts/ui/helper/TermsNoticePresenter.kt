@@ -5,8 +5,11 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The updated-terms notice's ONE dialog flow (docs/specs/accounts.md#accounts), for every host
@@ -42,26 +45,32 @@ class TermsNoticePresenter(
             onAgree = {
                 onAnswer()
                 scope.launch {
-                    when (termsAcceptanceGate.accept()) {
-                        // Accepted: the gate is current now, so the notice may show again
-                        // if it ever goes outdated anew.
-                        TermsAcceptanceOutcome.ACCEPTED -> termsDialogGuard.onDismissed()
+                    // The guard is process-wide: a host destroyed mid-call (the automotive
+                    // screen closed during the network) must not leave it held forever. The
+                    // acceptance itself runs NonCancellable (it is a commit that must land
+                    // once posted), and the guard is released if the host goes away.
+                    try {
+                        when (withContext(NonCancellable) { termsAcceptanceGate.accept() }) {
+                            // Accepted: the gate is current now, so the notice may show again
+                            // if it ever goes outdated anew.
+                            TermsAcceptanceOutcome.ACCEPTED -> termsDialogGuard.onDismissed()
 
-                        TermsAcceptanceOutcome.STALE -> {
-                            // Hand the guard to the stale variant, which keeps it until
-                            // it is closed: the gate is still outdated, and an unguarded
-                            // variant would itself be stacked onto by the next foreground return.
-                            TermsUpdatedDialog.show(
-                                context = context,
-                                stale = true,
-                                onAgree = {},
-                                onNotNow = {},
-                            ).setOnDismissListener { termsDialogGuard.onDismissed() }
+                            TermsAcceptanceOutcome.STALE -> {
+                                // Hand the guard to the stale variant, which keeps it until
+                                // it is closed: the gate is still outdated, and an unguarded
+                                // variant would itself be stacked onto by the next foreground
+                                // return. A dead host shows nothing: release the guard instead.
+                                if (!showStale()) termsDialogGuard.onDismissed()
+                            }
+
+                            // The service did not answer or the commit was dropped; the notice
+                            // returns on the next foreground, so release it now.
+                            TermsAcceptanceOutcome.FAILED -> termsDialogGuard.onDismissed()
                         }
-
-                        // The service did not answer or the commit was dropped; the notice
-                        // returns on the next foreground, so release it now.
-                        TermsAcceptanceOutcome.FAILED -> termsDialogGuard.onDismissed()
+                    } catch (e: CancellationException) {
+                        // The host went away during the call: whatever the answer was, no
+                        // dialog is left to own the guard, so release it.
+                        termsDialogGuard.onDismissed()
                     }
                 }
             },
@@ -75,5 +84,22 @@ class TermsNoticePresenter(
             if (!answered) termsDialogGuard.onDismissed()
         }
         return true
+    }
+
+    /** The stale variant; false when the host can no longer show a dialog. */
+    private fun showStale(): Boolean {
+        return try {
+            TermsUpdatedDialog.show(
+                context = context,
+                stale = true,
+                onAgree = {},
+                onNotNow = {},
+            ).setOnDismissListener { termsDialogGuard.onDismissed() }
+            true
+        } catch (e: RuntimeException) {
+            // A dead activity/context cannot host a dialog (WindowManager.BadTokenException,
+            // IllegalStateException on a destroyed host).
+            false
+        }
     }
 }

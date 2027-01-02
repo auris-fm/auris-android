@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.settings
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -51,11 +52,11 @@ class AsrModelLicenceEntriesTest {
     fun `both ASR model credits are included on the acknowledgements screen`() {
         // Repo-root discovery (same pattern as the release keep-rules guard): walk up from the
         // test working directory until settings.gradle.kts.
-        var dir = java.io.File(requireNotNull(System.getProperty("user.dir")))
-        while (!java.io.File(dir, "settings.gradle.kts").exists()) {
+        var dir = File(requireNotNull(System.getProperty("user.dir")))
+        while (!File(dir, "settings.gradle.kts").exists()) {
             dir = requireNotNull(dir.parentFile) { "repo root not found" }
         }
-        val source = java.io.File(
+        val source = File(
             dir,
             "modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/LicensesFragment.kt",
         ).readText()

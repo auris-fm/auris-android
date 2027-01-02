@@ -701,7 +701,9 @@ internal val canaryFlashLibrary: Library = Library(
     uniqueId = "canary-180m-flash",
     artifactVersion = "2024",
     name = "Canary 180M Flash (ONNX INT8 conversion)",
-    description = "ASR model weights converted to ONNX INT8 by the sherpa-onnx project",
+    description = "ASR model weights converted to ONNX INT8 by the sherpa-onnx project " +
+        "(csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8 @ " +
+        "9077164e0d3dd1d5353743e89ceaa1d3a770838c)",
     website = "https://huggingface.co/nvidia/canary-180m-flash",
     organization = Organization(
         name = "NVIDIA",

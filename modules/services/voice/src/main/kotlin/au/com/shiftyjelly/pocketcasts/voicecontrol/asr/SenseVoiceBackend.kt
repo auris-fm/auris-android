@@ -164,8 +164,8 @@ class SenseVoiceBackend @Inject constructor() : AsrBackend {
 
     companion object {
         // Hosted on the project's own R2 bucket (download.auris.fm): a byte-identical copy of the
-        // pinned upstream revision, wire-hashed by cloud against the LFS sha256 pins below. The
-        // pinned revision comment from the mirror switch (reviewer 704ef15a) still applies.
+        // exact upstream repo commit the artifacts were verified at (2365baea…, whose
+        // resolve/main path was mutable), wire-hashed by cloud against the LFS sha256 pins below.
         private const val SENSEVOICE_BASE_URL =
             "https://download.auris.fm/asr/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/2365baeacb507f821a0c8120fcee3d484dba7a07"
 

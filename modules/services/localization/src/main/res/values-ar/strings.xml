@@ -1071,6 +1071,10 @@ Language: ar
     <string name="bookmark_notification_title_added">تمت إضافة الإشارة المرجعية</string>
     <string name="notification_channel_description_bookmark">يظهر عند إضافة إشارة مرجعية باستخدام سماعات الرأس</string>
     <string name="notification_channel_description_sign_in_error">يتم عرضه عند تسجيل الخروج في الخلفية ولا يمكن إعادة تسجيل الدخول تلقائيًا</string>
+    <string name="notification_channel_description_terms_hold">تظهر عندما تحتاج إلى الموافقة على شروط الخدمة المحدّثة قبل متابعة المساعد والمزامنة</string>
+    <string name="terms_hold_notification_title">وافق على شروط الخدمة المحدّثة</string>
+    <string name="terms_hold_notification_text">المساعد والمزامنة بانتظار موافقتك. افتح Auris للموافقة.</string>
+    <string name="settings_terms_hold_row">وافق على شروط الخدمة المحدّثة لاستخدام المساعد والمزامنة</string>
     <string name="notification_channel_description_podcast_import">استيراد مجموعات البث الصوتي</string>
     <string name="notification_channel_description_playback">يتم عرضه بينما يقوم Auris بتشغيل الصوت</string>
     <string name="notification_channel_description_playback_error">الأخطاء في أثناء التشغيل</string>

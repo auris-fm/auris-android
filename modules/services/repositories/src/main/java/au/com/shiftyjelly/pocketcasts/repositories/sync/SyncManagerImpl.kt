@@ -105,6 +105,7 @@ class SyncManagerImpl @Inject constructor(
     private val sessionRefresher: AurisSessionRefresher,
     private val termsAcceptanceGate: TermsSessionFeeding,
     private val termsOutdated: TermsOutdatedReading,
+    private val termsHoldActionSignal: TermsHoldActionSignal,
     private val moshi: Moshi,
     private val notificationManager: NotificationManager,
 ) : NamedSettingsCaller,
@@ -846,6 +847,11 @@ class SyncManagerImpl @Inject constructor(
      */
     override suspend fun <T> getCacheTokenOrLogin(accountRoute: Boolean, serverCall: suspend (token: AccessToken) -> T): T {
         if (!accountRoute && isLoggedIn() && termsOutdated.outdated.value) {
+            // The held action raises the notice (foreground) or its one background notification
+            // (docs/specs/accounts.md, After "Not now"): a manual sync in the foreground opens
+            // the notice without waiting for a server answer, and any held background call
+            // posts it. Both are capped by the app layer.
+            termsHoldActionSignal.request()
             throw TermsHoldException()
         }
         if (isLoggedIn()) {
@@ -891,6 +897,7 @@ class SyncManagerImpl @Inject constructor(
     private fun <T : Any> getCacheTokenOrLoginRxSingle(serverCall: (token: AccessToken) -> Single<T>): Single<T> {
         if (isLoggedIn()) {
             if (termsOutdated.outdated.value) {
+                termsHoldActionSignal.request()
                 return Single.error(TermsHoldException())
             }
             return rxSingle {

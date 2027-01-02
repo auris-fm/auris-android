@@ -177,9 +177,12 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
+import au.com.shiftyjelly.pocketcasts.repositories.sync.EXTRA_OPEN_TERMS_NOTICE
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -213,6 +216,7 @@ import au.com.shiftyjelly.pocketcasts.views.helper.HasBackstack
 import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
+import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
@@ -350,6 +354,15 @@ class MainActivity :
 
     @Inject
     lateinit var signInRequestSignal: SignInRequestSignal
+
+    @Inject
+    lateinit var termsHoldActionSignal: TermsHoldActionSignal
+
+    @Inject
+    lateinit var termsHoldNotification: TermsHoldNotification
+
+    @Inject
+    lateinit var foregroundStateMonitor: ForegroundStateMonitor
 
     @Inject
     lateinit var eventHorizon: EventHorizon
@@ -701,6 +714,10 @@ class MainActivity :
             showPlayback2026SheetIfNeeded()
         }
 
+        // The terms notification's tap lands here on a cold start: open the notice over the
+        // app once the lifecycle is up. Warm starts go through onNewIntent.
+        maybeOpenTermsNotice(intent)
+
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The updated-terms notice follows the app into the foreground once per launch
@@ -714,6 +731,25 @@ class MainActivity :
                         // persisted flag must not put the notice up over the sign-in screen.
                         if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
                             showTermsForegroundDialog()
+                        }
+                    }
+                }
+                launch {
+                    termsHoldActionSignal.requests.collect {
+                        // A held action happened (docs/specs/accounts.md, After "Not now"): the
+                        // foreground opens the notice right away — a held action is the spec's
+                        // own re-offer, so it overrides a "Not now" this launch — and the
+                        // background posts its one notification.
+                        if (syncManager.isLoggedIn() && termsAcceptanceGate.outdated.value) {
+                            if (foregroundStateMonitor.isInForeground.value) {
+                                openTermsNoticeNow()
+                            } else {
+                                termsHoldNotification.show(
+                                    Intent(this@MainActivity, MainActivity::class.java).apply {
+                                        putExtra(EXTRA_OPEN_TERMS_NOTICE, true)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1889,9 +1925,26 @@ class MainActivity :
         viewModel.signInState.observeOnce(this, observer)
     }
 
+    /** The held action's re-offer: the notice opens NOW, even after a "Not now" this launch. */
+    private fun openTermsNoticeNow() {
+        if (termsForegroundDialogGuard.canShow()) {
+            showTermsForegroundDialog()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        maybeOpenTermsNotice(intent)
         handleIntent(intent, null)
+    }
+
+    private fun maybeOpenTermsNotice(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_TERMS_NOTICE, false) == true &&
+            syncManager.isLoggedIn() &&
+            termsAcceptanceGate.outdated.value
+        ) {
+            openTermsNoticeNow()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -2446,6 +2499,7 @@ class MainActivity :
     private fun showTermsForegroundDialog() {
         var answered = false
         termsForegroundDialogGuard.onShown()
+        termsHoldNotification.onNoticeOpened()
         // The guard stays held across the whole Agree path: the dialog is gone the moment
         // Agree is tapped, but accept() is still in flight, and a foreground return during
         // the call must not show the notice again on top of that one. So the dismissal of

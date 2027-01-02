@@ -44,6 +44,9 @@ fun SettingsFragmentPage(
     bottomInset: Dp,
     onBackPress: () -> Unit,
     openFragment: (Fragment) -> Unit,
+    /** The signed-in account still owes a terms acceptance (docs/specs/accounts.md, After "Not now"). */
+    termsHoldOutdated: Boolean,
+    onShowTermsNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -59,6 +62,14 @@ fun SettingsFragmentPage(
             contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset + 8.dp),
             modifier = Modifier.background(MaterialTheme.theme.colors.primaryUi02),
         ) {
+            // THE PERSISTENT TERMS ROW (docs/specs/accounts.md, After "Not now"): while the
+            // hold stands, this row sits at the top of Settings and opens the notice, so the
+            // hold stays visible and reachable however it was dismissed before.
+            if (termsHoldOutdated) {
+                item {
+                    TermsHoldRow(onClick = onShowTermsNotice)
+                }
+            }
             if (isDebug) {
                 item {
                     DeveloperRow(onClick = { openFragment(DeveloperFragment()) })
@@ -125,6 +136,15 @@ fun SettingsFragmentPage(
             }
         }
     }
+}
+
+@Composable
+private fun TermsHoldRow(onClick: () -> Unit) {
+    SettingRow(
+        primaryText = stringResource(LR.string.settings_terms_hold_row),
+        icon = painterResource(IR.drawable.ic_failedwarning),
+        modifier = Modifier.rowModifier(onClick),
+    )
 }
 
 @Composable
@@ -309,6 +329,8 @@ private fun SettingsPagePreview(@PreviewParameter(ThemePreviewParameterProvider:
             onBackPress = {},
             openFragment = {},
             bottomInset = 0.dp,
+            termsHoldOutdated = false,
+            onShowTermsNotice = {},
         )
     }
 }

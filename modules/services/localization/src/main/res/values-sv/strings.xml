@@ -1071,6 +1071,10 @@ Language: sv_SE
     <string name="bookmark_notification_title_added">Bokmärke tillagt</string>
     <string name="notification_channel_description_bookmark">Visas när ett bokmärke läggs till med hörlurar</string>
     <string name="notification_channel_description_sign_in_error">Visas vid utloggning i bakgrunden när automatisk återinloggning inte är möjlig</string>
+    <string name="notification_channel_description_terms_hold">Visas när du först behöver godkänna de uppdaterade villkoren innan assistenten och synkroniseringen fortsätter</string>
+    <string name="terms_hold_notification_title">Godkänn de uppdaterade villkoren</string>
+    <string name="terms_hold_notification_text">Assistenten och synkroniseringen väntar på ditt godkännande. Öppna Auris för att godkänna.</string>
+    <string name="settings_terms_hold_row">Godkänn de uppdaterade villkoren för att använda assistenten och synkronisering</string>
     <string name="notification_channel_description_podcast_import">Importera podcastsamlingar</string>
     <string name="notification_channel_description_playback">Visas när Auris spelar upp ljud</string>
     <string name="notification_channel_description_playback_error">Fel vid uppspelning</string>

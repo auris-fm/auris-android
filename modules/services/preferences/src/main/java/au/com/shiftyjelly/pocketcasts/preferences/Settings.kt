@@ -153,6 +153,7 @@ interface Settings : RemoteConfigFetchSettings {
         NOTIFICATION_CHANNEL_ID_TRENDING_AND_RECOMMENDATIONS("trendingAndRecommendations"),
         NOTIFICATION_CHANNEL_ID_NEW_FEATURES_AND_TIPS("newFeaturesAndTips"),
         NOTIFICATION_CHANNEL_ID_OFFERS("offers"),
+        NOTIFICATION_CHANNEL_ID_TERMS_HOLD("termsHold"),
     }
 
     enum class NotificationId(val value: Int) {
@@ -174,6 +175,7 @@ interface Settings : RemoteConfigFetchSettings {
         CONTENT_RECOMMENDATIONS(21483661),
         FEATURES_AND_TIPS(21483662),
         OFFERS(21483663),
+        TERMS_HOLD(21483664),
     }
 
     enum class UpNextAction(

@@ -1071,6 +1071,10 @@ Language: ru
     <string name="bookmark_notification_title_added">Закладка добавлена</string>
     <string name="notification_channel_description_bookmark">Показывает, что закладка добавлена с помощью наушников</string>
     <string name="notification_channel_description_sign_in_error">Показывает, что выполнен выход в фоновом режиме и не удается войти снова</string>
+    <string name="notification_channel_description_terms_hold">Появляется, когда нужно сначала принять обновлённые Условия, прежде чем продолжатся помощь и синхронизация</string>
+    <string name="terms_hold_notification_title">Примите обновлённые Условия</string>
+    <string name="terms_hold_notification_text">Помощь и синхронизация ждут вашего согласия. Откройте Auris, чтобы принять.</string>
+    <string name="settings_terms_hold_row">Примите обновлённые Условия, чтобы пользоваться помощью и синхронизацией</string>
     <string name="notification_channel_description_podcast_import">Импорт коллекций подкастов</string>
     <string name="notification_channel_description_playback">Показывает, что Auris воспроизводит аудио</string>
     <string name="notification_channel_description_playback_error">Ошибки при воспроизведении</string>

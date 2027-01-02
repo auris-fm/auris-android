@@ -1071,6 +1071,10 @@ Language: es
     <string name="bookmark_notification_title_added">Se ha añadido un marcador</string>
     <string name="notification_channel_description_bookmark">Se muestra cuando se añade un marcador utilizando auriculares</string>
     <string name="notification_channel_description_sign_in_error">Se muestra cuando se cierra la sesión en segundo plano y no se puede volver a iniciar sesión automáticamente</string>
+    <string name="notification_channel_description_terms_hold">Aparece cuando tienes que aceptar los Términos actualizados antes de que continúen el asistente y la sincronización</string>
+    <string name="terms_hold_notification_title">Aceptar los Términos actualizados</string>
+    <string name="terms_hold_notification_text">El asistente y la sincronización esperan tu aceptación. Abre Auris para aceptarlos.</string>
+    <string name="settings_terms_hold_row">Acepta los Términos actualizados para usar el asistente y la sincronización</string>
     <string name="notification_channel_description_podcast_import">Importar colecciones de podcast</string>
     <string name="notification_channel_description_playback">Se muestra mientras Auris está reproduciendo audio</string>
     <string name="notification_channel_description_playback_error">Errores durante la reproducción</string>

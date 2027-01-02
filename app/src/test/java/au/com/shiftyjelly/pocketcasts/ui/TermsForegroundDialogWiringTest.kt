@@ -7,7 +7,9 @@ import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
+import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -52,6 +54,8 @@ class TermsForegroundDialogWiringTest {
     @get:Rule val hiltRule = HiltAndroidRule(this)
 
     @Inject lateinit var theme: Theme
+
+    @Inject lateinit var termsHoldActionSignal: TermsHoldActionSignal
 
     private val outdated = MutableStateFlow(false)
     private var acceptOutcome = CompletableDeferred<TermsAcceptanceOutcome>()
@@ -106,6 +110,15 @@ class TermsForegroundDialogWiringTest {
             .also { controllers += it }
         controller.get().termsAcceptanceGate = gate
         controller.get().syncManager = syncManager
+        // The held-action collector reads visibility; Robolectric has no ProcessLifecycleOwner,
+        // so the monitor is pointed at a flow the test drives.
+        val foreground = kotlinx.coroutines.flow.MutableStateFlow(true)
+        controller.get().foregroundStateMonitor = ForegroundStateMonitor(
+            appLifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
+                override val isInForeground: kotlinx.coroutines.flow.StateFlow<Boolean> = foreground
+            },
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
         controller.start()
         controller.resume()
         return controller
@@ -122,6 +135,25 @@ class TermsForegroundDialogWiringTest {
         start()
         resume()
         idleMainLooper()
+    }
+
+    @Test
+    fun `a held action re-offers the notice even after Not now`() {
+        val controller = activity()
+        outdated.value = true
+        idleMainLooper()
+        assertEquals(1, termsDialogs().size)
+
+        // Not now dismisses the notice for this foreground visit.
+        termsDialogs().single().getButton(Dialog.BUTTON_NEGATIVE).performClick()
+        idleMainLooper()
+        assertTrue(termsDialogs().isEmpty())
+
+        // The held action arrives (a held voice turn or a held sync): the notice comes back
+        // without waiting for a server answer (docs/specs/accounts.md, After "Not now").
+        termsHoldActionSignal.request()
+        idleMainLooper()
+        assertEquals(1, termsDialogs().size)
     }
 
     @Test

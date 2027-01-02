@@ -1071,6 +1071,10 @@ Language: de
     <string name="bookmark_notification_title_added">Lesezeichen hinzugefügt</string>
     <string name="notification_channel_description_bookmark">Wird angezeigt, wenn ein Lesezeichen mit Kopfhörern hinzugefügt wurde</string>
     <string name="notification_channel_description_sign_in_error">Wird angezeigt, wenn du dich im Hintergrund abgemeldet hast und dich nicht automatisch erneut anmelden kannst</string>
+    <string name="notification_channel_description_terms_hold">Erscheint, wenn du den aktualisierten Nutzungsbedingungen zuerst zustimmen musst, bevor Assistent und Sync weiterlaufen</string>
+    <string name="terms_hold_notification_title">Aktualisierten Nutzungsbedingungen zustimmen</string>
+    <string name="terms_hold_notification_text">Assistent und Sync warten auf deine Zustimmung. Öffne Auris, um zuzustimmen.</string>
+    <string name="settings_terms_hold_row">Stimme den aktualisierten Nutzungsbedingungen zu, um Assistent und Sync zu nutzen</string>
     <string name="notification_channel_description_podcast_import">Podcast-Sammlungen importieren</string>
     <string name="notification_channel_description_playback">Wird angezeigt, während Auris eine Audiodatei abspielt</string>
     <string name="notification_channel_description_playback_error">Fehler bei der Wiedergabe</string>

@@ -57,6 +57,7 @@ class AurisEmailCodeSignInTest {
                 sessionRefresher = mock(),
                 termsAcceptanceGate = NoTermsFeeding,
                 termsOutdated = MutableTermsReading(),
+                termsHoldActionSignal = TermsHoldActionSignal(),
                 moshi = Moshi.Builder().build(),
                 notificationManager = mock(),
             )

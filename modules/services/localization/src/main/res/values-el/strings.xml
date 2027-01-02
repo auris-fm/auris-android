@@ -1045,6 +1045,10 @@ Language: el_GR
     <string name="notification_channel_description_playback">Εμφανίζεται ενώ το Auris αναπαράγει ήχο</string>
     <string name="notification_channel_description_download">Εμφανίζεται ενώ το Auris κατεβάζει επεισόδια</string>
     <string name="notification_channel_description_sign_in_error">Εμφανίζεται όταν αποσυνδέεται στο παρασκήνιο και δεν μπορεί να συνδεθεί αυτόματα εκ νέου</string>
+    <string name="notification_channel_description_terms_hold">Εμφανίζεται όταν πρέπει πρώτα να αποδεχτείς τους ενημερωμένους Όρους πριν συνεχίσει ο βοηθός και ο συγχρονισμός</string>
+    <string name="terms_hold_notification_title">Αποδέξου τους ενημερωμένους Όρους</string>
+    <string name="terms_hold_notification_text">Ο βοηθός και ο συγχρονισμός περιμένουν την αποδοχή σου. Άνοιξε το Auris για να αποδεχτείς.</string>
+    <string name="settings_terms_hold_row">Αποδέξου τους ενημερωμένους Όρους για να χρησιμοποιήσεις τον βοηθό και τον συγχρονισμό</string>
     <string name="notification_channel_description_bookmark">Εμφανίζεται όταν προστίθεται σελιδοδείκτης χρησιμοποιώντας ακουστικά</string>
     <string name="notification_channel_description_episode">Εμφανίζεται όταν βγαίνει ένα νέο επεισόδιο</string>
     <string name="bookmark_notification_title_added">Προστέθηκε σελιδοδείκτης</string>

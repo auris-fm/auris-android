@@ -1071,6 +1071,10 @@ Language: ko_KR
     <string name="bookmark_notification_title_added">북마크 추가됨</string>
     <string name="notification_channel_description_bookmark">헤드폰을 사용하여 북마크를 추가할 때 표시</string>
     <string name="notification_channel_description_sign_in_error">백그라운드에서 로그아웃했는데 자동으로 다시 로그인할 수 없을 때 표시</string>
+    <string name="notification_channel_description_terms_hold">어시스턴트와 동기화를 계속하려면 먼저 업데이트된 약관에 동의해야 할 때 표시돼요</string>
+    <string name="terms_hold_notification_title">업데이트된 약관에 동의해 주세요</string>
+    <string name="terms_hold_notification_text">어시스턴트와 동기화가 동의를 기다리고 있어요. 동의하려면 Auris를 열어 주세요.</string>
+    <string name="settings_terms_hold_row">어시스턴트와 동기화를 사용하려면 업데이트된 약관에 동의해 주세요</string>
     <string name="notification_channel_description_podcast_import">팟캐스트 컬렉션 가져오기</string>
     <string name="notification_channel_description_playback">Auris를 통해 오디오를 재생하는 동안 표시</string>
     <string name="notification_channel_description_playback_error">재생 중 오류</string>

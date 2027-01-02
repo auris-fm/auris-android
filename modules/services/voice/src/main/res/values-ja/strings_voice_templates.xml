@@ -7,7 +7,10 @@
     <string name="voice_cloud_error_conversation_expired">その会話は終了しました。</string>
     <string name="voice_cloud_error_answer_unavailable">申し訳ありません。今はお答えできませんでした。もう一度お試しください。</string>
     <string name="voice_cloud_error_generic">申し訳ありません。そのリクエストを完了できませんでした。</string>
-    <string name="voice_sign_in_required">それについて質問するにはサインインが必要です。</string>
+        <!-- The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"). -->
+    <string name="voice_terms_outdated_foreground">先に更新された利用規約に同意する必要があります。規約を開きました。</string>
+    <string name="voice_terms_outdated_background">先に更新された利用規約に同意する必要があります。Auris を開いて同意してください。</string>
+<string name="voice_sign_in_required">それについて質問するにはサインインが必要です。</string>
     <!-- Cloud error lines, taken verbatim from the iOS copy so both apps say the same thing.
          Dedicated strings, not array entries: an array entry cannot be overridden per locale. -->
     <string name="voice_cloud_error_no_answer">申し訳ありません。それに対する答えが見つかりませんでした。別の聞き方でお試しください。</string>

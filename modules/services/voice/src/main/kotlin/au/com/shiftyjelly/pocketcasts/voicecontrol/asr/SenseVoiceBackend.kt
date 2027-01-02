@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
+import androidx.annotation.VisibleForTesting
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
@@ -162,10 +163,14 @@ class SenseVoiceBackend @Inject constructor() : AsrBackend {
     }
 
     companion object {
-        // PINNED REVISION (reviewer 704ef15a): resolve/main is mutable, so the base URL names the
-        // exact repo commit the artifacts were verified at (2365baeacb507f821a0c8120fcee3d484dba7a07).
+        // Hosted on the project's own R2 bucket (download.auris.fm): a byte-identical copy of the
+        // exact upstream repo commit the artifacts were verified at (2365baea…, whose
+        // resolve/main path was mutable), wire-hashed by cloud against the LFS sha256 pins below.
         private const val SENSEVOICE_BASE_URL =
-            "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07"
+            "https://download.auris.fm/asr/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/2365baeacb507f821a0c8120fcee3d484dba7a07"
+
+        @VisibleForTesting
+        internal fun modelBaseUrl() = SENSEVOICE_BASE_URL
 
         /**
          * Manifest identity source (reviewer 57719ad2): the dated upstream release tag (2024-07-17)

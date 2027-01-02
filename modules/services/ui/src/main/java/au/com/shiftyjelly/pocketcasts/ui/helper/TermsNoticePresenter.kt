@@ -42,7 +42,6 @@ class TermsNoticePresenter(
 ) {
     private var openDialog: androidx.appcompat.app.AlertDialog? = null
     private var acceptInFlight = false
-    private var watching = false
     private var ownsGuard = false
     private var lifecycleObserver: LifecycleEventObserver? = null
 
@@ -57,7 +56,7 @@ class TermsNoticePresenter(
         fun onAnswer() {
             answered = true
         }
-        val dialog = TermsUpdatedDialog.show(
+        TermsUpdatedDialog.show(
             context = context,
             stale = false,
             onAgree = {
@@ -131,8 +130,7 @@ class TermsNoticePresenter(
     }
 
     private fun observeLifecycle() {
-        if (watching) return
-        watching = true
+        if (lifecycleObserver != null) return
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_DESTROY) onHostDestroyed()
         }

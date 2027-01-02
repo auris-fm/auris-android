@@ -1490,9 +1490,8 @@ Language: fr
     <string name="settings_about_privacy_policy">Vie privée</string>
     <string name="settings_about_terms_of_serivce">Conditions générales d’utilisation</string>
     <string name="settings_about_legal">Droit et divers</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Donnez-nous votre avis</string>
-    <string name="settings_about_share_with_friends_message">Salut, Voici un lien pour télécharger l’application Auris. Je la trouve super et je me suis dit qu’elle pourrait aussi te plaire. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Salut, Voici un lien pour télécharger l’application Auris. Je la trouve super et je me suis dit qu’elle pourrait aussi te plaire. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Partagez l’application avec vos amis</string>
     <string name="collapsed">Réduit</string>
     <string name="expanded">Développé</string>
@@ -1621,7 +1620,6 @@ Language: fr
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioactivité</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">Icône de l’app</string>
     <string name="settings_podcast_artwork">Illustration du podcast</string>
     <string name="settings_theme">Thème</string>
     <string name="settings_auto_up_next_bottom">Bas</string>
@@ -1730,6 +1728,7 @@ Language: fr
     <string name="settings_website_link">lien de site Web</string>
     <string name="settings_view">Voir</string>
     <string name="settings_version">Version %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icône de l’app</string>
     <string name="settings_use_android_light_dark_mode">Utiliser le mode clair/sombre d’Android</string>
     <string name="settings_up_next_swipe_summary">L’action par défaut du balayage de gauche à droite sur un épisode sera %s.</string>
     <string name="settings_twitter_link">lien twitter</string>
@@ -1793,7 +1792,6 @@ Language: fr
     <string name="settings_learn_more">En savoir plus</string>
     <string name="settings_keep_screen_awake_summary">Si cette option est activée, l’écran ne se verrouille pas pendant la lecture.</string>
     <string name="settings_keep_screen_awake">Garder l’écran actif</string>
-    <string name="settings_instagram">lien instagram</string>
     <string name="settings_inactive_episodes">Épisodes inactifs</string>
     <string name="settings_import_opml_toast">Importation de podcasts en cours…</string>
     <string name="settings_import_opml_title">Importation OPML</string>

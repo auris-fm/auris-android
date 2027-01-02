@@ -14,10 +14,8 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -73,7 +72,8 @@ class TermsNoticePresenterTest {
         hiltRule.inject()
         notification = mock()
         val gate = mock<TermsAcceptanceGate>()
-        val scope = TestScope()
+        val dispatcher = StandardTestDispatcher()
+        val scope = CoroutineScope(dispatcher)
 
         val opened = presenter(gate, scope).show()
 
@@ -81,6 +81,7 @@ class TermsNoticePresenterTest {
         assertTrue("the notice opens", opened)
         assertTrue("the dialog shows", termsDialogs().size == 1)
         verify(notification).onNoticeOpened()
+        verify(gate, never()).accept(any())
         assertFalse("the guard holds while the notice shows", guard.canShow())
     }
 
@@ -90,24 +91,16 @@ class TermsNoticePresenterTest {
         notification = mock()
         val gate = mock<TermsAcceptanceGate>()
         whenever(gate.accept(any())).thenReturn(TermsAcceptanceOutcome.ACCEPTED)
-        val scope = Dispatchers.Default.run { CoroutineScope(SupervisorJob()) }
+        val dispatcher = StandardTestDispatcher()
+        val scope = CoroutineScope(dispatcher)
 
         presenter(gate, scope).show()
         idle()
-        val dialog = termsDialogs().single()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        waitUntil { guard.canShow() }
+        termsDialogs().single().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        dispatcher.scheduler.advanceUntilIdle()
 
         verify(gate).accept(any())
         assertTrue("ACCEPTED releases the guard", guard.canShow())
-    }
-
-    private fun waitUntil(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (!condition()) {
-            idle()
-            if (System.nanoTime() > deadline) throw AssertionError("condition never became true")
-            Thread.sleep(10)
-        }
     }
 }

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance
@@ -128,6 +129,22 @@ class TermsAcceptanceGateTest {
         verify(accounts).setAccessToken(AccessToken("access-new"))
         assertFalse("the acceptance said terms_current true", g.outdated.value)
         assertTrue("agreeing ends the hold episode: a later hold may post again", policy.shouldPost())
+    }
+
+    @Test
+    fun `agreeing clears the posted hold notification from the shade`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = androidx.core.app.NotificationManagerCompat.from(context)
+        manager.notify(Settings.NotificationId.TERMS_HOLD.value, androidx.core.app.NotificationCompat.Builder(context, "termsHold").setSmallIcon(android.R.drawable.ic_dialog_info).build())
+        assertTrue("precondition: the hold notification is in the shade", manager.activeNotifications.any { it.id == Settings.NotificationId.TERMS_HOLD.value })
+        tokenPathAnswers(acceptance(accessToken = "access-new", termsCurrent = true))
+        whenever(accounts.getAccount()).thenReturn(android.accounts.Account("owner", "type"))
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+
+        assertEquals(TermsAcceptanceOutcome.ACCEPTED, g.accept())
+
+        assertFalse("the agreed notification must not linger", manager.activeNotifications.any { it.id == Settings.NotificationId.TERMS_HOLD.value })
     }
 
     @Test

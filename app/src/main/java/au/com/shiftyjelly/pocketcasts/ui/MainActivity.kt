@@ -714,8 +714,10 @@ class MainActivity :
         }
 
         // The terms notification's tap lands here on a cold start: open the notice over the
-        // app once the lifecycle is up. Warm starts go through onNewIntent.
-        maybeOpenTermsNotice(intent)
+        // app once the lifecycle is up. Warm starts go through onNewIntent. A recreated
+        // activity (rotation, theme change) gets the same launch intent again — skip it, or
+        // "Not now" would be undone by a rotation (as handleIntent does).
+        if (savedInstanceState == null) maybeOpenTermsNotice(intent)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

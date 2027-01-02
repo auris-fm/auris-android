@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
@@ -118,6 +120,9 @@ class TermsAcceptanceGate @Inject constructor(
     }
 
     private fun resetNotificationCap() {
+        // The posted notification's text is "Open Auris to agree"; once agreed it must not
+        // linger in the shade with a tap that does nothing any more.
+        NotificationManagerCompat.from(context).cancel(Settings.NotificationId.TERMS_HOLD.value)
         TermsHoldNotificationPolicy(context.getSharedPreferences(TermsHoldNotificationPolicy.PREFS_NAME, Context.MODE_PRIVATE)).onNoticeOpened()
     }
 

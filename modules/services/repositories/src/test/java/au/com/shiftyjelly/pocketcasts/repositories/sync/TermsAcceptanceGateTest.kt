@@ -141,12 +141,16 @@ class TermsAcceptanceGateTest {
             android.accounts.Account("someone-else", "type"),
         )
         val g = gate()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
         g.updateFromSession(account(termsCurrent = false))
 
         assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
 
         verify(accounts, org.mockito.kotlin.never()).setAccessToken(any())
         assertTrue("a dropped commit leaves the hold standing", g.outdated.value)
+        assertFalse("a failed acceptance is not an agreement: the cap stands", policy.shouldPost())
     }
 
     @Test
@@ -168,10 +172,14 @@ class TermsAcceptanceGateTest {
     fun `a failed acceptance other than 409 propagates and the hold stands`() = runBlocking {
         tokenPathThrows(code = 500)
         val g = gate()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
         g.updateFromSession(account(termsCurrent = false))
 
         assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
         assertTrue(g.outdated.value)
+        assertFalse("a failed acceptance is not an agreement: the cap stands", policy.shouldPost())
     }
 
     @Test

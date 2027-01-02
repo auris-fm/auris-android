@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -233,8 +234,9 @@ class TermsForegroundDialogWiringTest {
 
         // The ask was made signed-in (the handler runs app-lifetime), but the user signed
         // out before MainActivity could act on it: the pending flag must not put the notice
-        // up over a signed-out app.
+        // up over a signed-out app, and it must not linger to fire after the next sign-in.
         assertTrue(termsDialogs().isEmpty())
+        assertFalse(termsNoticeOpener.pending.value)
     }
 
     @Test

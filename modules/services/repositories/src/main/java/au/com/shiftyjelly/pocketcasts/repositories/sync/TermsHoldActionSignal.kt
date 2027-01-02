@@ -5,6 +5,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * A held action happened: the cloud route refused a cloud-bound turn because the account still
@@ -40,13 +41,14 @@ class TermsNoticeOpener @Inject constructor() {
     private val mutablePending = MutableStateFlow(false)
 
     /** The unconsumed open request; only [requestOpen] and [consume] write it. */
-    val pending: kotlinx.coroutines.flow.StateFlow<Boolean> = mutablePending
+    val pending: StateFlow<Boolean> = mutablePending
 
     fun requestOpen() {
         mutablePending.value = true
     }
 
-    /** The activity consumed the request: it opened the notice, or a dialog already shows. */
+    // The activity consumed the request: it opened the notice, a dialog already shows, or
+    // the app is signed out and no notice may open over a signed-out app.
     fun consume() {
         mutablePending.value = false
     }

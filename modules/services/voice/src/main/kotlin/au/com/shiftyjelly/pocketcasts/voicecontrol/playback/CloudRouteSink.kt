@@ -2355,6 +2355,19 @@ class CloudRouteSink internal constructor(
             Timber.w(t, "[CloudRoute] voice feedback send threw; nothing was retried")
             null
         }
+        // THE TRACE MUST ANSWER "DID THE SEND RUN" WITHOUT SENTRY (#core:#229): the accepted
+        // line is the only place the app can say the SDK took the report; refused/null covers
+        // the SDK-off and no-sender cases Merlin's staging session left ambiguous.
+        Timber.i(
+            "[CloudRoute] voice feedback send result=%s messageChars=%d pendingId=%s",
+            when (result) {
+                FeedbackSendResult.ACCEPTED -> "accepted"
+                FeedbackSendResult.REFUSED -> "refused"
+                null -> "no_sender"
+            },
+            message.length,
+            confirmed.pendingId,
+        )
         return when (result) {
             FeedbackSendResult.ACCEPTED -> spokenFeedbackResult(KEY_FEEDBACK_SENT, language)
             FeedbackSendResult.REFUSED, null -> spokenFeedbackResult(KEY_FEEDBACK_FAILED, language)

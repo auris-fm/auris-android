@@ -42,12 +42,15 @@ class TermsNoticePresenter(
 ) {
     private var openDialog: androidx.appcompat.app.AlertDialog? = null
     private var acceptInFlight = false
-    private var observing = false
+    private var watching = false
+    private var ownsGuard = false
+    private var lifecycleObserver: LifecycleEventObserver? = null
 
     /** Shows the notice through the guard; returns false (and shows nothing) if one shows. */
     fun show(onNotNow: () -> Unit = {}): Boolean {
         if (!termsDialogGuard.canShow()) return false
         var answered = false
+        ownsGuard = true
         termsDialogGuard.onShown()
         termsHoldNotification.onNoticeOpened()
         observeLifecycle()
@@ -65,7 +68,7 @@ class TermsNoticePresenter(
                         when (withContext(NonCancellable) { termsAcceptanceGate.accept() }) {
                             // Accepted: the gate is current now, so the notice may show again
                             // if it ever goes outdated anew.
-                            TermsAcceptanceOutcome.ACCEPTED -> termsDialogGuard.onDismissed()
+                            TermsAcceptanceOutcome.ACCEPTED -> release()
 
                             TermsAcceptanceOutcome.STALE -> {
                                 // Hand the guard to the stale variant, which keeps it until
@@ -77,13 +80,13 @@ class TermsNoticePresenter(
 
                             // The service did not answer or the commit was dropped; the notice
                             // returns on the next foreground, so release it now.
-                            TermsAcceptanceOutcome.FAILED -> termsDialogGuard.onDismissed()
+                            TermsAcceptanceOutcome.FAILED -> release()
                         }
                     } catch (e: CancellationException) {
                         // The host went away during the call (the dialog was dismissed on
                         // ON_DESTROY): release the guard, then let the cancellation end the
                         // coroutine as it should.
-                        termsDialogGuard.onDismissed()
+                        release()
                         throw e
                     } finally {
                         acceptInFlight = false
@@ -93,12 +96,12 @@ class TermsNoticePresenter(
             onNotNow = {
                 onAnswer()
                 onNotNow()
-                termsDialogGuard.onDismissed()
+                release()
             },
         ).also { openDialog = it }
             .setOnDismissListener {
                 // Only an unanswered dismissal reaches here: back, or a tap outside.
-                if (!answered) termsDialogGuard.onDismissed()
+                if (!answered) release()
             }
         return true
     }
@@ -111,17 +114,30 @@ class TermsNoticePresenter(
             onAgree = {},
             onNotNow = {},
         ).also { openDialog = it }
-            .setOnDismissListener { termsDialogGuard.onDismissed() }
+            .setOnDismissListener { release() }
+    }
+
+    /**
+     * The one release path: only the presenter that holds the guard may release it (a finished
+     * presenter's later ON_DESTROY must not free a guard another presenter took over). Stops
+     * watching the host's lifecycle.
+     */
+    private fun release() {
+        if (!ownsGuard) return
+        ownsGuard = false
+        termsDialogGuard.onDismissed()
+        lifecycleObserver?.let { lifecycleOwner.lifecycle.removeObserver(it) }
+        lifecycleObserver = null
     }
 
     private fun observeLifecycle() {
-        if (observing) return
-        observing = true
-        lifecycleOwner.lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_DESTROY) onHostDestroyed()
-            },
-        )
+        if (watching) return
+        watching = true
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY) onHostDestroyed()
+        }
+        lifecycleObserver = observer
+        lifecycleOwner.lifecycle.addObserver(observer)
     }
 
     private fun onHostDestroyed() {
@@ -131,6 +147,9 @@ class TermsNoticePresenter(
         // unless an accept() is still in flight, whose own completion owns the release.
         openDialog?.dismiss()
         openDialog = null
-        if (!acceptInFlight) termsDialogGuard.onDismissed()
+        // Only this presenter's own guard: one that already released must not free the guard
+        // a later presenter took over (the account screen's presenter outliving its flow). And
+        // an accept() in flight owns its own release.
+        if (!acceptInFlight) release()
     }
 }

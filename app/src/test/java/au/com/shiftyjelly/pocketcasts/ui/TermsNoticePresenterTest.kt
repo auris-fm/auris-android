@@ -120,6 +120,38 @@ class TermsNoticePresenterTest {
     }
 
     @Test
+    fun `a finished presenter's host dying does not free a later presenter's guard`() = runBlocking {
+        hiltRule.inject()
+        notification = mock()
+        val gate = mock<TermsAcceptanceGate>()
+        kotlinx.coroutines.runBlocking {
+            org.mockito.kotlin.doSuspendableAnswer<TermsAcceptanceOutcome> { TermsAcceptanceOutcome.ACCEPTED }
+                .`when`(gate).accept(any())
+        }
+        val dispatcher = StandardTestDispatcher()
+        val scope = CoroutineScope(dispatcher)
+        val ownerA = TestLifecycleOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
+        val ownerB = TestLifecycleOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
+
+        // Presenter A (account screen) shows the notice and the user agrees: its guard is done.
+        presenter(gate, scope, ownerA).show()
+        idle()
+        termsDialogs().single().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue("A released its guard", guard.canShow())
+
+        // Presenter B (MainActivity) shows the notice and holds the guard.
+        presenter(gate, scope, ownerB).show()
+        idle()
+        assertFalse("B holds the guard", guard.canShow())
+
+        // A's host is destroyed afterwards: it no longer owns the guard and must not release B's.
+        ownerA.registry.currentState = Lifecycle.State.DESTROYED
+        assertFalse("A's late ON_DESTROY must not free B's guard", guard.canShow())
+    }
+
+    @Test
     fun `a host destroyed during the acceptance releases the guard`() = runBlocking {
         hiltRule.inject()
         notification = mock()
@@ -131,21 +163,26 @@ class TermsNoticePresenterTest {
         }
         val dispatcher = StandardTestDispatcher()
         val scope = CoroutineScope(dispatcher)
+        val owner = TestLifecycleOwner().apply { registry.currentState = Lifecycle.State.RESUMED }
 
-        presenter(gate, scope).show()
+        presenter(gate, scope, owner).show()
         idle()
         termsDialogs().single().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         idle()
         dispatcher.scheduler.advanceUntilIdle()
         assertFalse("the guard is held while accept() is in flight", guard.canShow())
 
-        // The host is destroyed mid-call: its scope is cancelled. The acceptance runs
-        // NonCancellable, so the guard is released when the answer lands even though the
-        // host's collector is gone.
+        // The host is destroyed mid-call. The in-flight accept() owns the release, so the
+        // destroyed host must NOT free the guard on its own: a new activity cannot show the
+        // notice over a commit that has not landed.
+        owner.registry.currentState = Lifecycle.State.DESTROYED
         scope.cancel()
+        assertFalse("an in-flight accept() keeps the guard held", guard.canShow())
+
+        // The acceptance runs NonCancellable, so the guard is released when the answer lands.
         answer.complete(TermsAcceptanceOutcome.ACCEPTED)
         dispatcher.scheduler.advanceUntilIdle()
-        assertTrue("a cancelled host must not leave the guard held", guard.canShow())
+        assertTrue("the answer's release frees the guard", guard.canShow())
     }
 
     @Test

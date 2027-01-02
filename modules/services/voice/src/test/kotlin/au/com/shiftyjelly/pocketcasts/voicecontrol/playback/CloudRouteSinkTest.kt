@@ -8581,4 +8581,24 @@ class CloudRouteSinkTest {
         assertTrue("nothing sent", deps.feedbackSends.isEmpty())
         assertNull("the pending flow was cancelled by the refused reply", deps.pendingConfirmations.current())
     }
+
+    @Test
+    fun `a terms-held refusal before a turn is built cancels the pending confirmation`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        assertNotNull("a confirmation is pending after the read-back", deps.pendingConfirmations.current())
+
+        // The reply cannot reach the cloud (terms hold): nothing is sent, the pending flow ends,
+        // and the notice signal still fires — a later conversation's "yes" can never confirm a
+        // record whose confirming reply was never dispatched.
+        deps.termsOutdated = true
+        deps.events = flowOf()
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964fa")
+
+        assertEquals("the hold still raised the notice", 1, deps.termsHoldRequests)
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+        assertNull("the pending flow was cancelled by the refused reply", deps.pendingConfirmations.current())
+    }
 }

@@ -786,6 +786,10 @@ class CloudRouteSink internal constructor(
             )
             onTermsHoldEncountered()
             Timber.i("[CloudRoute] turn refused: terms hold; notice raised")
+            // The reply cannot reach the cloud: the pending flow is cancelled and nothing
+            // executes (voice-intents.md > Multi-turn and Confirmation) — same rule as the
+            // signed-out gate above.
+            cancelPendingBecauseReplyNeverDispatched("terms_hold", pendingAtStart)
             return CloudTurnResult(
                 feedback = if (resolved.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)

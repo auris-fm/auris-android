@@ -36,18 +36,18 @@ class SpokenTemplateResolver(
      * a line exists for it, else "en" with the default English line. The two always match, so a
      * fallback can never pair one language's text with another's voice (spec ruling 7c7575f6).
      */
-    fun resolveLocalized(intentKey: String, language: String?): ResolvedSpokenLine {
+    fun resolveLocalized(intentKey: String, language: String?, params: Map<String, String> = emptyMap()): ResolvedSpokenLine {
         val lang = language?.trim()?.substringBefore('-')?.lowercase()?.takeIf { it.isNotEmpty() }
-            ?: return ResolvedSpokenLine(resolve(intentKey), "en")
+            ?: return ResolvedSpokenLine(resolve(intentKey, params), "en")
         languageTemplates[lang]?.get(intentKey)?.takeIf { it.isNotBlank() }?.let {
-            return ResolvedSpokenLine(it, lang)
+            return ResolvedSpokenLine(fill(it, params), lang)
         }
-        val defaultText = resolve(intentKey)
+        val defaultText = resolve(intentKey, params)
         val ctx = context
         if (ctx != null && !lang.equals(Locale.ENGLISH.language, ignoreCase = true)) {
             val localized = runCatching {
                 SpokenTemplateResolver(loadTemplatesFromResources(localizedContext(ctx, lang)))
-                    .resolve(intentKey)
+                    .resolve(intentKey, params)
             }.getOrNull()
             // A resource lookup for an UNSUPPORTED language still returns the base (English)
             // string. When the localized lookup produced exactly the default text, this build
@@ -62,9 +62,11 @@ class SpokenTemplateResolver(
 
     fun resolve(intentKey: String, params: Map<String, String> = emptyMap()): String {
         val template = templates[intentKey] ?: return ""
-        return params.entries.fold(template) { acc, (key, value) ->
-            acc.replace("{$key}", value)
-        }
+        return fill(template, params)
+    }
+
+    private fun fill(template: String, params: Map<String, String>): String = params.entries.fold(template) { acc, (key, value) ->
+        acc.replace("{$key}", value)
     }
 
     /**
@@ -112,6 +114,12 @@ class SpokenTemplateResolver(
             // A signed-out question is refused client-side with the spec's sign-in line
             // (docs/specs/onboarding.md), overlaid so each locale's iOS-matching wording is spoken.
             templates[KEY_SIGN_IN_REQUIRED] = resources.getString(R.string.voice_sign_in_required)
+            // Voice feedback (voice-intents.md > feedback): the app reads the message back and asks,
+            // then speaks the result on confirm. Dedicated strings, overlaid per locale like every
+            // other spoken line.
+            templates[KEY_FEEDBACK_READBACK] = resources.getString(R.string.voice_feedback_readback)
+            templates[KEY_FEEDBACK_SENT] = resources.getString(R.string.voice_feedback_sent)
+            templates[KEY_FEEDBACK_FAILED] = resources.getString(R.string.voice_feedback_failed)
             // The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"): a
             // foreground turn says the notice was opened, a background one says to open Auris.
             // Overlaid like the lines above so each locale's translation is spoken.
@@ -163,6 +171,9 @@ class SpokenTemplateResolver(
         private const val KEY_INTERNAL_ERROR = "cloud_error_internal_error"
         private const val KEY_GENERIC = "cloud_error_generic"
         private const val KEY_SIGN_IN_REQUIRED = "general.sign_in_required"
+        private const val KEY_FEEDBACK_READBACK = "feedback.readback"
+        private const val KEY_FEEDBACK_SENT = "feedback.sent"
+        private const val KEY_FEEDBACK_FAILED = "feedback.failed"
         private const val KEY_TERMS_OUTDATED_FOREGROUND = "general.terms_outdated_foreground"
         private const val KEY_TERMS_OUTDATED_BACKGROUND = "general.terms_outdated_background"
     }

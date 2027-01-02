@@ -20,4 +20,7 @@
     <string name="voice_cloud_error_turn_conflict">Je suis encore en train de répondre à votre dernière question. Veuillez réessayer dans un instant.</string>
     <string name="voice_cloud_error_corrupt_record">Désolé, j\'ai perdu le fil de notre conversation. Reposez votre question pour en commencer une nouvelle.</string>
     <string name="voice_cloud_error_connection_lost">La connexion a été perdue. Veuillez réessayer.</string>
+    <string name="voice_feedback_readback">Je vais envoyer ce commentaire : {message}. L\'envoyer ?</string>
+    <string name="voice_feedback_sent">Merci, votre commentaire sera envoyé</string>
+    <string name="voice_feedback_failed">Désolé, votre commentaire n\'a pas pu être envoyé</string>
 </resources>

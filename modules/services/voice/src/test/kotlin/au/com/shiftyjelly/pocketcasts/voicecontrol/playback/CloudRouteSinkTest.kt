@@ -5144,6 +5144,15 @@ class CloudRouteSinkTest {
         /** The admission component the sink uses, so a case can declare its live window. */
         val conversationAdmission = CloudConversationAdmission()
 
+        /** The app's live pending confirmation (voice-intents.md > Multi-turn and Confirmation). */
+        val pendingConfirmations = au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore()
+
+        /** The feedback sender a confirmed `feedback.send` goes through; null = the graph gave none. */
+        var feedbackSender: au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender? = null
+
+        /** Every `(message, source)` a confirmed send handed the sender. */
+        val feedbackSends = mutableListOf<Pair<String, String>>()
+
         /** @param locale the app's UI locale AT PREPARE TIME; a case that cares overrides it. */
         fun sink(locale: java.util.Locale = this.locale): CloudRouteSink = sink(localeProvider = { locale })
 
@@ -5219,6 +5228,15 @@ class CloudRouteSinkTest {
                 }
             },
             gracePeriodSignal = gracePeriodSignal,
+            pendingConfirmations = pendingConfirmations,
+            feedbackSender = {
+                feedbackSender ?: object : au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender {
+                    override fun send(message: String, source: String): au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult {
+                        feedbackSends += message to source
+                        return au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult.ACCEPTED
+                    }
+                }
+            },
         )
     }
 
@@ -8215,5 +8233,372 @@ class CloudRouteSinkTest {
             mutationOrder.indexOf("play") != -1 &&
                 (mutationOrder.indexOf("stop") == -1 || mutationOrder.indexOf("play") < mutationOrder.indexOf("stop")),
         )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // VOICE FEEDBACK: an app-confirmed operation (voice-intents.md > feedback; cloud-assistant.md,
+    // Turn control fields). The app never sends on the cloud action's arrival: it plays
+    // CONFIRM_REQUIRED, begins a pending confirmation of the exact operation, reads the message
+    // back, and sends only on a matching `pending_resolution` `confirm`.
+    // ---------------------------------------------------------------------------------------------
+
+    private fun feedbackAction(message: String = "the player stops after a while") = CloudRouteEvent.Action(
+        tool = "feedback",
+        action = "send",
+        params = mapOf("message" to message),
+    )
+
+    @Test
+    fun `a cloud feedback send begins a pending confirmation, plays CONFIRM_REQUIRED and reads the message back`() = runTest {
+        val deps = TestDeps(
+            events = flowOf(
+                feedbackAction(),
+                CloudRouteEvent.Done(0, 0),
+            ),
+        )
+        val sink = deps.sink()
+
+        val result = sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        // Nothing was sent: the turn's outcome is the app's own read-back, with the earcon.
+        assertTrue("no send before the listener confirms (sends=${deps.feedbackSends})", deps.feedbackSends.isEmpty())
+        val feedback = result.feedback
+        assertTrue("the outcome is the earcon plus the read-back, got $feedback", feedback is VoiceResponse.Combined)
+        feedback as VoiceResponse.Combined
+        assertEquals(EarconId.CONFIRM_REQUIRED, feedback.earcon)
+        assertTrue(
+            "the read-back names the message (got: ${feedback.spokenText})",
+            feedback.spokenText.contains("the player stops after a while"),
+        )
+        assertTrue(
+            "the read-back asks the question (got: ${feedback.spokenText})",
+            feedback.spokenText.contains("Send it?"),
+        )
+        // The pending confirmation is HELD by the app with the exact operation and arguments.
+        val pending = deps.pendingConfirmations.current()
+        assertTrue("a pending confirmation is live", pending != null)
+        assertEquals("feedback", pending!!.tool)
+        assertEquals("send", pending.action)
+        assertEquals(mapOf("message" to "the player stops after a while"), pending.arguments)
+        assertEquals(feedback.spokenText, pending.question)
+        assertEquals(
+            "the read-back names the pending record it asks about, so its interruption cancels only that record",
+            pending.pendingId,
+            feedback.pendingConfirmationId,
+        )
+    }
+
+    @Test
+    fun `the next turn carries the live pending confirmation so the cloud can resolve it`() = runTest {
+        val deps = TestDeps(
+            events = flowOf(
+                feedbackAction(),
+                CloudRouteEvent.Done(0, 0),
+            ),
+        )
+        val sink = deps.sink()
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val pending = deps.pendingConfirmations.current()!!
+
+        // The next turn reads the pending record at prepare time and puts it on the wire.
+        val next = sink.prepareTurn(
+            request = "yes",
+            context = playbackContext,
+            capturedOrigin = null,
+            logicalRequestId = "feedback-confirm-turn",
+        )!!
+        assertEquals(pending.pendingId, next.pendingConfirmation?.pendingId)
+        assertEquals("feedback", next.pendingConfirmation?.operation?.tool)
+        assertEquals("send", next.pendingConfirmation?.operation?.action)
+        assertEquals(mapOf("message" to "the player stops after a while"), next.pendingConfirmation?.operation?.arguments)
+        assertEquals(pending.question, next.pendingConfirmation?.question)
+    }
+
+    @Test
+    fun `a matching confirm resolution sends through the form's path tagged voice_feedback and speaks the sent line`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        // First turn: begin the pending confirmation.
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val pendingId = deps.pendingConfirmations.current()!!.pendingId
+
+        // Second turn: the server answers the carried pending_confirmation with a matching confirm.
+        deps.events = flowOf(
+            CloudRouteEvent.PendingResolution(pendingId, CloudRouteEvent.PendingResolutionOutcome.Confirm),
+            CloudRouteEvent.Done(0, 0),
+        )
+        val result = sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f1")
+
+        assertEquals(
+            "the confirmed message reaches the sender once, tagged voice_feedback",
+            listOf("the player stops after a while" to "voice_feedback"),
+            deps.feedbackSends,
+        )
+        assertNull("the pending confirmation is settled", deps.pendingConfirmations.current())
+        val feedback = result.feedback
+        assertTrue("the sent line is spoken, got $feedback", feedback is VoiceResponse.Spoken)
+        assertEquals("Thanks, your feedback will be sent", (feedback as VoiceResponse.Spoken).text)
+    }
+
+    @Test
+    fun `deny and cancel resolve the pending confirmation silently and send nothing`() = runTest {
+        for (outcome in listOf(CloudRouteEvent.PendingResolutionOutcome.Deny, CloudRouteEvent.PendingResolutionOutcome.Cancel)) {
+            val deps = TestDeps()
+            val sink = deps.sink()
+            deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+            sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+            val pendingId = deps.pendingConfirmations.current()!!.pendingId
+
+            deps.events = flowOf(
+                CloudRouteEvent.PendingResolution(pendingId, outcome),
+                CloudRouteEvent.Done(0, 0),
+            )
+            val result = sink.routeToCloud("no", playbackContext, admitted = if (outcome == CloudRouteEvent.PendingResolutionOutcome.Deny) "6f9619ff-8b86-d011-b42d-00c04fc964f2" else "6f9619ff-8b86-d011-b42d-00c04fc964f3")
+
+            assertTrue("${outcome.name}: nothing sent", deps.feedbackSends.isEmpty())
+            assertNull("${outcome.name}: pending settled", deps.pendingConfirmations.current())
+            assertEquals("${outcome.name}: the app speaks nothing", VoiceResponse.Silent, result.feedback)
+        }
+    }
+
+    @Test
+    fun `a resolution naming another pending id executes nothing and the unresolved carried confirmation is cancelled`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val live = deps.pendingConfirmations.current()!!
+
+        // The resolution names someone else's id: it matches nothing in the app.
+        deps.events = flowOf(
+            CloudRouteEvent.PendingResolution("someone-elses-id", CloudRouteEvent.PendingResolutionOutcome.Confirm),
+            CloudRouteEvent.Done(0, 0),
+        )
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f4")
+
+        assertTrue("a stale confirm sends nothing", deps.feedbackSends.isEmpty())
+        assertNull(
+            "the carried confirmation was NOT resolved this turn, so turn end cancels it (it was ${live.pendingId})",
+            deps.pendingConfirmations.current(),
+        )
+    }
+
+    @Test
+    fun `a read-back that was never this turn's outcome cancels the confirmation it began`() = runTest {
+        // The feedback action begins a pending confirmation, but the turn ends on a server error
+        // instead of speaking the read-back: the listener never heard the question, so a later
+        // "yes" must not send the message.
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Error("internal_error", "boom"))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        assertNull("the begun confirmation is cancelled when its read-back was never the outcome", deps.pendingConfirmations.current())
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+    }
+
+    @Test
+    fun `a started read-back whose turn is interrupted cancels the confirmation it began`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0, CloudRouteEvent.Outcome.Interrupted))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        assertNull("an interrupted turn cancels the confirmation it began", deps.pendingConfirmations.current())
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+    }
+
+    @Test
+    fun `a turn that carried the pending confirmation and ended without a resolution cancels it and sends nothing`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        assertTrue(deps.pendingConfirmations.current() != null)
+
+        // The next turn carries it, but the server ends with `done` and no pending_resolution.
+        deps.events = flowOf(CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("hmm", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f5")
+
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+        assertNull("the carried confirmation is cancelled by the unresolved turn end", deps.pendingConfirmations.current())
+    }
+
+    @Test
+    fun `a turn carrying the pending confirmation that fails also cancels it and sends nothing`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        assertTrue(deps.pendingConfirmations.current() != null)
+
+        deps.events = flowOf(CloudRouteEvent.Error("internal_error", "boom"))
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f6")
+
+        assertTrue("nothing sent on a failed turn", deps.feedbackSends.isEmpty())
+        assertNull("the pending flow is cancelled on the failed turn", deps.pendingConfirmations.current())
+    }
+
+    @Test
+    fun `new_command cancels the pending confirmation without sending and the rest of the turn is an ordinary request`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val pendingId = deps.pendingConfirmations.current()!!.pendingId
+
+        deps.events = flowOf(
+            CloudRouteEvent.PendingResolution(pendingId, CloudRouteEvent.PendingResolutionOutcome.NewCommand),
+            CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap()),
+            CloudRouteEvent.Done(0, 0),
+        )
+        val result = sink.routeToCloud("actually pause", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f7")
+
+        assertTrue("new_command sends nothing", deps.feedbackSends.isEmpty())
+        assertNull("the pending confirmation is cancelled", deps.pendingConfirmations.current())
+        assertTrue(
+            "the rest of the turn is handled as an ordinary request (calls=${deps.playback.calls})",
+            deps.playback.calls.any { it.startsWith("pause") },
+        )
+        assertEquals(VoiceResponse.Silent, result.feedback)
+    }
+
+    @Test
+    fun `a second pending_resolution in one turn is refused outright`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val pendingId = deps.pendingConfirmations.current()!!.pendingId
+
+        deps.events = flowOf(
+            CloudRouteEvent.PendingResolution(pendingId, CloudRouteEvent.PendingResolutionOutcome.Confirm),
+            CloudRouteEvent.PendingResolution(pendingId, CloudRouteEvent.PendingResolutionOutcome.Confirm),
+            CloudRouteEvent.Done(0, 0),
+        )
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f8")
+
+        assertEquals("the message is sent exactly once", 1, deps.feedbackSends.size)
+    }
+
+    @Test
+    fun `a refused report speaks the failed line and is not retried and the message is not kept`() = runTest {
+        val deps = TestDeps()
+        deps.feedbackSender = object : au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender {
+            override fun send(message: String, source: String): au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult {
+                deps.feedbackSends += message to source
+                return au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult.REFUSED
+            }
+        }
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val pendingId = deps.pendingConfirmations.current()!!.pendingId
+
+        deps.events = flowOf(
+            CloudRouteEvent.PendingResolution(pendingId, CloudRouteEvent.PendingResolutionOutcome.Confirm),
+            CloudRouteEvent.Done(0, 0),
+        )
+        val result = sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964f9")
+
+        assertEquals("one attempt, no retry", 1, deps.feedbackSends.size)
+        assertTrue("the failed line is spoken, got ${result.feedback}", result.feedback is VoiceResponse.Spoken)
+        assertEquals("Sorry, your feedback couldn't be sent", (result.feedback as VoiceResponse.Spoken).text)
+        assertNull("the message is not kept: no pending confirmation remains", deps.pendingConfirmations.current())
+    }
+
+    @Test
+    fun `a feedback action with a blank message is refused and begins no confirmation`() = runTest {
+        val deps = TestDeps(
+            events = flowOf(
+                feedbackAction(message = "   "),
+                CloudRouteEvent.Done(0, 0),
+            ),
+        )
+        val sink = deps.sink()
+
+        sink.routeToCloud("tell the team something", playbackContext, admitted = testWireId)
+
+        assertNull("no pending confirmation for a blank message", deps.pendingConfirmations.current())
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+    }
+
+    @Test
+    fun `a server cancel resolution cancels the pending confirmation without sending`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        val pendingId = deps.pendingConfirmations.current()!!.pendingId
+
+        // A `cancel` resolution is what the cloud sends when the read-back was interrupted or the
+        // listener said something else; the app sends nothing and clears the flow.
+        deps.events = flowOf(
+            CloudRouteEvent.PendingResolution(pendingId, CloudRouteEvent.PendingResolutionOutcome.Cancel),
+            CloudRouteEvent.Done(0, 0),
+        )
+        sink.routeToCloud("something else entirely", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964fa")
+
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+        assertNull("the pending flow is gone", deps.pendingConfirmations.current())
+    }
+
+    @Test
+    fun `the read-back response is marked so its text is never logged`() = runTest {
+        val deps = TestDeps(
+            events = flowOf(
+                feedbackAction(message = "the player stops after a while"),
+                CloudRouteEvent.Done(0, 0),
+            ),
+        )
+        val sink = deps.sink()
+
+        val result = sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+
+        val feedback = result.feedback as VoiceResponse.Combined
+        assertTrue("the read-back carries the listener's words", feedback.spokenText.contains("the player stops after a while"))
+        assertTrue("the response says its text must not be logged", feedback.redactText)
+        val described = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer.describeForLog(feedback)
+        assertFalse("the description never contains the message: $described", described.contains("the player stops"))
+        assertTrue("the description keeps the length and digest: $described", described.contains("len=") && described.contains("digest="))
+    }
+
+    @Test
+    fun `a signed-out refusal before a turn is built cancels the pending confirmation`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        assertNotNull("a confirmation is pending after the read-back", deps.pendingConfirmations.current())
+
+        // The reply cannot reach the cloud (signed out): nothing is sent and the pending flow ends,
+        // so a later conversation's "yes" can never confirm it.
+        deps.signedIn = false
+        deps.events = flowOf()
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964fa")
+
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+        assertNull("the pending flow was cancelled by the refused reply", deps.pendingConfirmations.current())
+    }
+
+    @Test
+    fun `a terms-held refusal before a turn is built cancels the pending confirmation`() = runTest {
+        val deps = TestDeps()
+        val sink = deps.sink()
+        deps.events = flowOf(feedbackAction(), CloudRouteEvent.Done(0, 0))
+        sink.routeToCloud("tell the team the player stops after a while", playbackContext, admitted = testWireId)
+        assertNotNull("a confirmation is pending after the read-back", deps.pendingConfirmations.current())
+
+        // The reply cannot reach the cloud (terms hold): nothing is sent, the pending flow ends,
+        // and the notice signal still fires — a later conversation's "yes" can never confirm a
+        // record whose confirming reply was never dispatched.
+        deps.termsOutdated = true
+        deps.events = flowOf()
+        sink.routeToCloud("yes", playbackContext, admitted = "6f9619ff-8b86-d011-b42d-00c04fc964fa")
+
+        assertEquals("the hold still raised the notice", 1, deps.termsHoldRequests)
+        assertTrue("nothing sent", deps.feedbackSends.isEmpty())
+        assertNull("the pending flow was cancelled by the refused reply", deps.pendingConfirmations.current())
     }
 }

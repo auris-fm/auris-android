@@ -83,6 +83,7 @@ class CloudTurnRoute(
             conversationId = turn.conversationId,
             conversationMode = turn.conversationMode,
             interrupts = pendingInterrupts?.invoke(),
+            pendingConfirmation = turn.pendingConfirmation,
         )
         // Adopt the connection opened for THIS utterance, if one is still held and usable.
         //

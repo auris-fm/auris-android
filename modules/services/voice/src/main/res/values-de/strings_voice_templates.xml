@@ -20,4 +20,7 @@
     <string name="voice_cloud_error_turn_conflict">Ich beantworte gerade noch deine letzte Frage. Bitte versuche es gleich noch einmal.</string>
     <string name="voice_cloud_error_corrupt_record">Entschuldigung, ich habe den Überblick über unser Gespräch verloren. Bitte frag noch einmal, dann beginnt ein neues.</string>
     <string name="voice_cloud_error_connection_lost">Die Verbindung wurde unterbrochen. Bitte versuche es noch einmal.</string>
+    <string name="voice_feedback_readback">Ich sende dieses Feedback: {message}. Senden?</string>
+    <string name="voice_feedback_sent">Danke, dein Feedback wird gesendet</string>
+    <string name="voice_feedback_failed">Entschuldigung, dein Feedback konnte nicht gesendet werden</string>
 </resources>

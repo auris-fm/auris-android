@@ -85,6 +85,26 @@ class SentryFeedbackSenderTest {
     }
 
     @Test
+    fun `a voice feedback report carries the voice_feedback source tag and the same attachment`() {
+        // voice-intents.md > feedback: a confirmed voice send goes through the form's path with the
+        // redacted log attached and `source: voice_feedback` instead of `help_feedback`.
+        File(logDir, "debug.log").writeText("I 29/12 10:00:00.000 ordinary line\n")
+
+        val result = sender.send("The player stops after a while", FeedbackSender.SOURCE_VOICE_FEEDBACK)
+
+        assertEquals(FeedbackSendResult.ACCEPTED, result)
+        val envelope = envelopes.single()
+        val items = envelope.items.toList()
+        assertEquals(listOf(SentryItemType.Feedback, SentryItemType.Attachment), items.map { it.header.type })
+        val report = feedbackReport(envelope)
+        assertEquals("voice_feedback", report.getJSONObject("tags").getString("source"))
+        assertEquals(
+            "The player stops after a while",
+            report.getJSONObject("contexts").getJSONObject("feedback").getString("message"),
+        )
+    }
+
+    @Test
     fun `an accepted feedback carries the message, the two tags and the redacted log`() {
         File(logDir, "debug.log").writeText(
             "I 29/12 10:00:00.000 request with Bearer abcDEF123456 to merlin@example.com\n" +
@@ -233,6 +253,18 @@ class SentryFeedbackSenderTest {
         Sentry.close()
 
         assertEquals(FeedbackSendResult.REFUSED, sender.send("no sdk"))
+        assertTrue(envelopes.isEmpty())
+    }
+
+    @Test
+    fun `an SDK initialized with a blank DSN refuses the report`() {
+        // The staging debug build: no secret.properties on the build machine, so SENTRY_DSN is
+        // blank and the crash-logging library starts (or leaves) the SDK disabled. Nothing can
+        // go anywhere; the app must speak the failed line, never "sent".
+        Sentry.close()
+        SentryAndroid.init(RuntimeEnvironment.getApplication()) { options -> options.dsn = "" }
+
+        assertEquals(FeedbackSendResult.REFUSED, sender.send("nothing can send this"))
         assertTrue(envelopes.isEmpty())
     }
 

@@ -62,5 +62,11 @@ sealed interface CloudTurnFrame {
          * existed before the field.
          */
         val interrupts: InterruptReport? = null,
+        /**
+         * The app-owned confirmation this turn answers, while one is pending
+         * (`pending_confirmation`, cloud-assistant.md > Turn control fields). Null for an ordinary
+         * turn, and omitted on the wire then.
+         */
+        val pendingConfirmation: CloudPendingConfirmation? = null,
     ) : CloudTurnFrame
 }

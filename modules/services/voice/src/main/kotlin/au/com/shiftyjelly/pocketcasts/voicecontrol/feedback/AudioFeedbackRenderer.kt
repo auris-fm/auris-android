@@ -96,8 +96,11 @@ class AudioFeedbackRenderer(
      * invocation's flag, and that invocation's own catch reads it — no string-ID comparisons and
      * no shared slot across invocations.
      */
-    private class RenderInvocation(val requestId: String?) {
+    private class RenderInvocation(val requestId: String?, val response: VoiceResponse) {
         val superseded = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Report-once guard for [onResponseInterrupted]: one invocation is interrupted once. */
+        val interruptionReported = java.util.concurrent.atomic.AtomicBoolean(false)
 
         /** Set when the coroutine body actually begins: a job cancelled before this point never ran its catch/finally. */
         val started = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -171,6 +174,20 @@ class AudioFeedbackRenderer(
     }
 
     /**
+     * Called when a response's output was INTERRUPTED before it finished playing: superseded by a
+     * newer response, cancelled by a session end, or the render released mid-flight. A spoken
+     * reply the listener never heard to the end is a fact its owner may need — the feedback
+     * read-back's interruption cancels the pending confirmation it belongs to (voice-intents.md >
+     * feedback). Reported at most once per invocation.
+     */
+    var onResponseInterrupted: ((VoiceResponse) -> Unit)? = null
+
+    private fun reportInterrupted(invocation: RenderInvocation) {
+        if (!invocation.interruptionReported.compareAndSet(false, true)) return
+        onResponseInterrupted?.invoke(invocation.response)
+    }
+
+    /**
      * Renders one response and returns whether it ACCEPTED OWNERSHIP of any transferred output hold.
      * True means the renderer will release the hold at its own terminal; false means the caller must
      * release (the renderer cannot or will not play this response). Reviewer 664f82d0: map insertion
@@ -195,7 +212,7 @@ class AudioFeedbackRenderer(
         // belonging to the PRIOR invocation, regardless of what replaces it (cloud, local, or a
         // same-ID retry). The PRIOR invocation's own flag is marked so its catch does not add a
         // second "cancelled" record, and its finally clears nothing of THIS invocation's.
-        val thisCall = RenderInvocation(requestId)
+        val thisCall = RenderInvocation(requestId, response)
         currentInvocation?.takeIf { it.job.isActive }?.let { prior ->
             // SUPERSESSION RELEASE ORDER (reviewer 664f82d0): the predecessor's output must reach
             // its terminal BEFORE the hold releases. Cancelling first risks releasing while cleanup
@@ -203,6 +220,7 @@ class AudioFeedbackRenderer(
             // the predecessor's own catch does not double-record; the cancel runs AFTER, and the
             // predecessor's finally releases the hold at its actual terminal boundary.
             prior.requestId?.let { recordDrop(it, "superseded", "superseded_by_new_render") }
+            reportInterrupted(prior)
             // A NEVER-STARTED predecessor's body catch/finally will never run (reviewer b25287c6):
             // cancelling its job orphans the transferred hold. The release happens HERE — safe,
             // because no output has started, so there is nothing to stop or clear first.
@@ -309,6 +327,9 @@ class AudioFeedbackRenderer(
                 }
             } catch (e: TtsPlaybackIncompleteException) {
                 // DROP/FAILURE boundary: submission did not complete.
+                // A reply that stopped mid-speech was never heard to its end: report it as
+                // interrupted, the same fact a superseded or cancelled render states.
+                reportInterrupted(thisCall)
                 if (requestId != null) {
                     VoiceLifecycleDiagnostics.record(
                         VoiceLifecycleDiagnostics.Event(
@@ -337,12 +358,15 @@ class AudioFeedbackRenderer(
                 // own flag, marked only when a successor superseded it. Rethrown so structured
                 // concurrency still unwinds.
                 if (requestId != null && !thisCall.superseded.get()) recordDrop(requestId, "cancelled", "render_cancelled")
+                reportInterrupted(thisCall)
                 releaseOutputHold(requestId, cancelled = true)
                 throw cancellation
             } catch (failure: Exception) {
                 // ALL TERMINAL FAILURES RELEASE (reviewer 664f82d0): a generic render/TTS exception is
                 // as much an output terminal as an incomplete playback — the held window must not wait
                 // on output that will never sound. Observed as submission_failed, hold released.
+                // The reply never finished playing: interrupted, like any other cut-off output.
+                reportInterrupted(thisCall)
                 if (requestId != null) {
                     VoiceLifecycleDiagnostics.record(
                         VoiceLifecycleDiagnostics.Event(
@@ -838,6 +862,10 @@ class AudioFeedbackRenderer(
         pendingEarcon: Job?,
     ): Boolean {
         if (delivered) return false
+        // The engine never synthesized the line: the listener heard nothing of it, so the response
+        // is interrupted rather than delivered (the feedback read-back's owner cancels the pending
+        // confirmation it belongs to).
+        reportInterrupted(this)
         // The original cue's observation is dead weight now: its half of the combined output will
         // never be joined, so stop it before the fallback cue takes the admission slot.
         pendingEarcon?.cancelAndJoin()
@@ -888,6 +916,7 @@ class AudioFeedbackRenderer(
             invocation.superseded.set(true)
             currentInvocation = null
         }
+        reportInterrupted(invocation)
         invocation.job.cancel()
     }
 
@@ -959,16 +988,25 @@ class AudioFeedbackRenderer(
 
             is VoiceResponse.Earcon -> "kind=earcon earcon=${response.id} nothing_spoken"
 
-            is VoiceResponse.Spoken -> spokenForLog("spoken", response.text, response.language)
+            is VoiceResponse.Spoken -> spokenForLog("spoken", response.text, response.language, redactText = response.redactText)
 
             is VoiceResponse.Combined -> spokenForLog(
                 "combined earcon=${response.earcon}",
                 response.spokenText,
                 response.language,
+                redactText = response.redactText,
             )
         }
 
-        private fun spokenForLog(prefix: String, text: String, language: String): String = "kind=$prefix lang=$language len=${text.length} digest=${digest(text)} text=\"${escapeForLog(text)}\""
+        /**
+         * The text itself is written UNLESS [redactText] says the line is the user's own words
+         * (the feedback read-back): then the length and digest stay — enough to tell one answer
+         * from another — and the text is dropped (voice-intents.md > feedback).
+         */
+        private fun spokenForLog(prefix: String, text: String, language: String, redactText: Boolean = false): String {
+            val head = "kind=$prefix lang=$language len=${text.length} digest=${digest(text)}"
+            return if (redactText) "$head text=redacted" else "$head text=\"${escapeForLog(text)}\""
+        }
 
         internal fun digest(text: String): String = text.hashCode().toUInt().toString(16)
 

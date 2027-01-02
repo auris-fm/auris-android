@@ -28,7 +28,7 @@ class FeedbackViewModelTest {
     ) = FeedbackViewModel(
         savedStateHandle = savedStateHandle,
         feedbackSender = object : FeedbackSender {
-            override fun send(message: String): FeedbackSendResult {
+            override fun send(message: String, source: String): FeedbackSendResult {
                 sent += message
                 return result
             }
@@ -170,7 +170,7 @@ class FeedbackViewModelTest {
         val viewModel = FeedbackViewModel(
             savedStateHandle = SavedStateHandle(),
             feedbackSender = object : FeedbackSender {
-                override fun send(message: String): FeedbackSendResult {
+                override fun send(message: String, source: String): FeedbackSendResult {
                     sent += message
                     return FeedbackSendResult.ACCEPTED
                 }
@@ -198,7 +198,7 @@ class FeedbackViewModelTest {
         val viewModel = FeedbackViewModel(
             savedStateHandle = SavedStateHandle(),
             feedbackSender = object : FeedbackSender {
-                override fun send(message: String): FeedbackSendResult = throw IllegalStateException("unreadable log")
+                override fun send(message: String, source: String): FeedbackSendResult = throw IllegalStateException("unreadable log")
             },
             ioDispatcher = coroutineRule.testDispatcher,
             sentryDsn = "https://o@example.ingest.sentry.io/1",

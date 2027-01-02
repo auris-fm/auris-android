@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsPlaybackIncompleteException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -2083,6 +2084,96 @@ class AudioFeedbackRendererTest {
             assertNull("ownership must be cleared by the cancel site: $falseDrop", falseDrop)
             localRenderer.release()
         }
+    }
+
+    // ── Interruption of a spoken response ──────────────────────────
+
+    @Test
+    fun `a superseded response is reported interrupted with the response that was cut off`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakGate = kotlinx.coroutines.CompletableDeferred()
+        val first = VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, "I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(first)
+        runCurrent()
+        renderer.render(VoiceResponse.Silent)
+        runCurrent()
+
+        assertEquals("the cut-off response is the one reported", listOf(first), interrupted)
+    }
+
+    @Test
+    fun `a response cut off by a session end is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakGate = kotlinx.coroutines.CompletableDeferred()
+        val line = VoiceResponse.Spoken("I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(line)
+        runCurrent()
+        renderer.endSession()
+        runCurrent()
+
+        assertEquals("a read-back cut off by the session end is reported", listOf(line), interrupted)
+    }
+
+    @Test
+    fun `a response that finished speaking is not reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+
+        renderer.render(VoiceResponse.Spoken("the answer", "en"))
+        advanceUntilIdle()
+        renderer.endSession()
+        runCurrent()
+
+        assertTrue("a finished response is not an interruption: $interrupted", interrupted.isEmpty())
+    }
+
+    @Test
+    fun `a read-back the engine never synthesized is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakResult = false
+        val readback = VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, "I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(readback)
+        advanceUntilIdle()
+
+        assertEquals("a line the engine never synthesized was never heard; reported interrupted", listOf(readback), interrupted)
+    }
+
+    @Test
+    fun `a read-back that stopped mid-speech is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakFailure = TtsPlaybackIncompleteException(framesWritten = 30, framesPlayed = 10)
+        val readback = VoiceResponse.Combined(EarconId.CONFIRM_REQUIRED, "I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(readback)
+        advanceUntilIdle()
+
+        assertEquals("an incomplete playback is an interrupted read-back", listOf(readback), interrupted)
+    }
+
+    @Test
+    fun `a read-back whose render threw is reported interrupted`() = runTest {
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val interrupted = mutableListOf<VoiceResponse>()
+        renderer.onResponseInterrupted = { interrupted += it }
+        ttsEngine.speakFailure = IllegalStateException("tts died")
+        val readback = VoiceResponse.Spoken("I'll send this feedback: it stops. Send it?", "en", redactText = true)
+
+        renderer.render(readback)
+        advanceUntilIdle()
+
+        assertEquals("a render that threw never finished the line", listOf(readback), interrupted)
     }
 
     /** Queues dispatched blocks until released, then runs them on the Default dispatcher. */

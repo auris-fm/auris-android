@@ -93,12 +93,41 @@ data class CloudRouteTurn(
      * sent as nothing, never as an empty or invented tag the server would read as a real claim.
      */
     val uiLanguage: String? = null,
+    /**
+     * The app-owned confirmation this turn answers, when one is pending. Null for an ordinary turn,
+     * and then omitted from the frame (byte-identical to the frame that existed before the field).
+     */
+    val pendingConfirmation: CloudPendingConfirmation? = null,
 )
 
 /** Capability names negotiated with the server (cloud-assistant.md). */
 object CloudRouteCapabilities {
     const val SEARCH_RESULTS_V1 = "search_results_v1"
 }
+
+/**
+ * One app-owned confirmation the app is holding, as the turn frame carries it
+ * (`pending_confirmation`, cloud-assistant.md > Turn control fields).
+ *
+ * Typed CURRENT STATE, not conversation history: the operation is the exact one the app began, so
+ * the server resolves the listener's reply against it and never has to reconstruct what was pending.
+ * [question] is the app's own confirmation line (what it spoke), so the server knows what was asked.
+ */
+data class CloudPendingConfirmation(
+    val pendingId: String,
+    val operation: CloudPendingOperation,
+    val question: String,
+)
+
+/**
+ * The exact pending operation: `{tool, action, arguments}`. [arguments] is the operation's own
+ * argument object (for `feedback.send`, `{message}`); it is the app's live record, never re-derived.
+ */
+data class CloudPendingOperation(
+    val tool: String,
+    val action: String,
+    val arguments: Map<String, Any?> = emptyMap(),
+)
 
 @JsonClass(generateAdapter = true)
 internal data class CloudRouteErrorPayload(

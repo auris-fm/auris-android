@@ -95,6 +95,19 @@ class VoiceControlService : Service() {
     @Inject lateinit var voiceDialogManager:
         au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager
 
+    /**
+     * The app's live app-owned confirmation (voice-intents.md > Multi-turn and Confirmation). It
+     * lasts only as long as the voice conversation: the pending confirmation is cancelled when the
+     * grace period CLOSES (the inactivity timeout, a route change or capture becoming disallowed —
+     * a wake word during the window only resets the timer and does not cancel it) and when its
+     * read-back is interrupted.
+     *
+     * A non-null `lateinit` because tests construct the service without injection, so the
+     * grace-close guard checks `isInitialized` (same as [earlyConnectionOpener]).
+     */
+    @Inject lateinit var pendingConfirmations:
+        au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore
+
     @Inject lateinit var intentDispatcher: VoiceIntentDispatcher
 
     @Inject lateinit var playbackContextMonitor: PlaybackContextMonitor
@@ -985,6 +998,19 @@ class VoiceControlService : Service() {
             val retired = voicePlaybackIntentExecutor.endWindow(ended)
             if (retired.isNotEmpty()) {
                 Timber.i("[VoiceControl] window %d ended, retired %d prepared turn(s)", ended, retired.size)
+            }
+        }
+
+        // THE CONVERSATION ENDED, SO ITS PENDING CONFIRMATION ENDS TOO: a confirmation lasts only as
+        // long as the voice conversation (voice-intents.md > Multi-turn and Confirmation), so a
+        // later conversation's unrelated "yes" can never confirm it. No timer; the grace period is
+        // the lifetime. NOT on a wake word spoken during the window: it only resets the timer and
+        // the conversation continues, so "Auris, yes" answers the pending confirmation. That is
+        // why this is bound to the grace-period CLOSE (timeout, route change, capture disallowed)
+        // rather than to onWindowEnded, which also reports a replaced window.
+        gracePeriodSignal.onGracePeriodClosed = { closed ->
+            if (this::pendingConfirmations.isInitialized && pendingConfirmations.cancel() != null) {
+                Timber.i("[VoiceControl] grace period %d closed, pending confirmation cancelled", closed)
             }
         }
 
@@ -2059,6 +2085,7 @@ class VoiceControlService : Service() {
                     voicePlaybackIntentExecutor.unbindDialogAbandonment()
                     voicePlaybackIntentExecutor.onRetirementFailure = null
                     gracePeriodSignal.onWindowEnded = null
+                    gracePeriodSignal.onGracePeriodClosed = null
                 }
 
                 "recognizer" -> voiceRecognizer.release()

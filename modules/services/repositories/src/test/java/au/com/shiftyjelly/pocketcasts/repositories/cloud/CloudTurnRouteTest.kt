@@ -406,4 +406,45 @@ class CloudTurnRouteTest {
             encodedFrame.contains("\"request_id\":\"$admittedB\""),
         )
     }
+
+    @Test
+    fun `a turn carrying a pending confirmation serializes it on the wire, and a turn without one omits the key`() {
+        // cloud-assistant.md, Turn control fields: the client sends
+        // pending_confirmation {pending_id, operation {tool, action, arguments}, question} on
+        // EVERY turn while it holds a confirmation. A turn without one must not carry the key at
+        // all, so the server never reads a confirmation the app is not asking about.
+        val pending = CloudPendingConfirmation(
+            pendingId = "p-9",
+            operation = CloudPendingOperation(
+                tool = "feedback",
+                action = "send",
+                arguments = mapOf("message" to "the player stops after a while"),
+            ),
+            question = "I'll send this feedback: the player stops after a while. Send it?",
+        )
+        val frame = CloudTurnFrame.Authenticate(
+            conversationId = turn.conversationId,
+            conversationMode = turn.conversationMode,
+            accessToken = "tok",
+            requestId = turn.requestId,
+            request = turn.request,
+            context = turn.context,
+            capabilities = turn.capabilities,
+            codecs = CloudRouteCodecs.advertised,
+            routeHint = null,
+            pendingConfirmation = pending,
+        )
+
+        val json = CloudRouteJson.authenticateAdapter.toJson(frame)
+        assertTrue("pending_confirmation on the wire (json=$json)", json.contains("\"pending_confirmation\""))
+        assertTrue("its pending_id", json.contains("\"pending_id\":\"p-9\""))
+        assertTrue("its operation tool", json.contains("\"tool\":\"feedback\""))
+        assertTrue("its operation action", json.contains("\"action\":\"send\""))
+        assertTrue("its operation arguments", json.contains("the player stops after a while"))
+        assertTrue("its question", json.contains("I'll send this feedback"))
+
+        val without = frame.copy(pendingConfirmation = null)
+        val withoutJson = CloudRouteJson.authenticateAdapter.toJson(without)
+        assertFalse("no key without a pending confirmation (json=$withoutJson)", withoutJson.contains("pending_confirmation"))
+    }
 }

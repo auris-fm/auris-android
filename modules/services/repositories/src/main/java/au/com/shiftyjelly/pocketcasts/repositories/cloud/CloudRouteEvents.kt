@@ -65,6 +65,22 @@ internal object CloudRouteEvents {
 
                 "done" -> decodeDone(payload)
 
+                // The server's answer to the `pending_confirmation` this turn carried. Invalid or
+                // unknown outcomes are refused rather than read as a default: no decision is not
+                // the same as any decision, and a defaulted `confirm` would authorize an execution.
+                "pending_resolution" -> CloudRouteJson.flexibleMapAdapter.fromJson(payload)
+                    ?.let { map ->
+                        val pendingId = (map["pending_id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+                        val outcome = when (map["outcome"]) {
+                            "confirm" -> CloudRouteEvent.PendingResolutionOutcome.Confirm
+                            "deny" -> CloudRouteEvent.PendingResolutionOutcome.Deny
+                            "cancel" -> CloudRouteEvent.PendingResolutionOutcome.Cancel
+                            "new_command" -> CloudRouteEvent.PendingResolutionOutcome.NewCommand
+                            else -> return null
+                        }
+                        CloudRouteEvent.PendingResolution(pendingId = pendingId, outcome = outcome)
+                    }
+
                 "error" -> CloudRouteJson.errorAdapter.fromJson(payload)
                     ?.let { CloudRouteEvent.Error(code = it.code, message = it.message) }
 

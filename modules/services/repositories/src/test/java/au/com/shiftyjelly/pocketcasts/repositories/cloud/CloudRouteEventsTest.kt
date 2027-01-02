@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -108,5 +109,39 @@ class CloudRouteEventsTest {
         val hostile = """{"type":"seek\u0000to\u00e9villain"}"""
         assertEquals("unrecognized", CloudRouteEvents.typeOf(hostile))
         assertEquals("unrecognized", CloudRouteEvents.typeOf("""{"tool":"playback"}"""))
+    }
+
+    @Test
+    fun `decode parses pending_resolution with its pending id and outcome`() {
+        // cloud-assistant.md, Turn control fields: the server answers the turn's
+        // pending_confirmation with one pending_resolution naming the record and its outcome.
+        val confirm = CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"p-1","outcome":"confirm"}""")
+        assertEquals(CloudRouteEvent.PendingResolution("p-1", CloudRouteEvent.PendingResolutionOutcome.Confirm), confirm)
+        assertEquals(
+            CloudRouteEvent.PendingResolutionOutcome.Deny,
+            (CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"p-2","outcome":"deny"}""") as CloudRouteEvent.PendingResolution).outcome,
+        )
+        assertEquals(
+            CloudRouteEvent.PendingResolutionOutcome.Cancel,
+            (CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"p-3","outcome":"cancel"}""") as CloudRouteEvent.PendingResolution).outcome,
+        )
+        assertEquals(
+            CloudRouteEvent.PendingResolutionOutcome.NewCommand,
+            (CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"p-4","outcome":"new_command"}""") as CloudRouteEvent.PendingResolution).outcome,
+        )
+    }
+
+    @Test
+    fun `a pending_resolution with a blank id or unknown outcome decodes to null, not a guess`() {
+        // An unknown outcome is not silently mapped: executing on a guess could send what the
+        // listener refused. Null means the sink sees no resolution and the pending flow cancels.
+        assertNull(CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"","outcome":"confirm"}"""))
+        assertNull(CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"p-1","outcome":"maybe"}"""))
+        assertNull(CloudRouteEvents.decode("""{"type":"pending_resolution","pending_id":"p-1"}"""))
+    }
+
+    @Test
+    fun `pending_resolution is a parseable frame type`() {
+        assertEquals("pending_resolution", CloudRouteEvents.typeOf("""{"type":"pending_resolution","pending_id":"p-1","outcome":"confirm"}"""))
     }
 }

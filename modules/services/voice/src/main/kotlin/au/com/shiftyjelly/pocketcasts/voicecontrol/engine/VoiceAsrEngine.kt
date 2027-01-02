@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentEndNs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentStartMs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
+import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingAnswerPhrases
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
@@ -171,6 +172,14 @@ class VoiceAsrEngine @Inject constructor(
     // the recognition job's scheduling by hand. Dagger does not apply Kotlin defaults, so
     // the module binding is required.
     private val recognitionDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+    /**
+     * The app's live app-owned confirmation. While one is pending, a confidently-mapped local
+     * control that is not a pending answer phrase preempts it and cancels the pending flow
+     * (voice-intents.md > Multi-turn and Confirmation); every other utterance goes to the cloud
+     * with `pending_confirmation` (the sink reads the same store). Null in tests that do not
+     * exercise it.
+     */
+    private val pendingConfirmations: au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore? = null,
 ) {
 
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1799,6 +1808,10 @@ class VoiceAsrEngine @Inject constructor(
         onDispatch: (toCloud: Boolean) -> Unit = {},
     ) {
         val recognizer = intentRecognizer
+        // The pending confirmation live when the utterance ARRIVED: a preempting local control
+        // cancels only this record, so a confirmation begun while the router classifies the
+        // utterance survives the preempt.
+        val pendingAtArrival = pendingConfirmations?.current()
         val handler = onIntent ?: run {
             // No handler is wired, so routing cannot happen for this capture. Recorded as its own
             // cause: leaving the record's routing unreported would let a misconfigured build look
@@ -1819,6 +1832,27 @@ class VoiceAsrEngine @Inject constructor(
             // The router was attempted and could not be used. A fault, and the one fact that
             // explains why nothing was routed, so it is joined before returning.
             capture?.let { joinOutcome(CollectionOutcome.RoutingFailed(it.captureId, ROUTER_UNAVAILABLE)) }
+            // A PENDING CONFIRMATION OWES THE CLOUD THE REPLY. The router's failure is not an
+            // answer: while a confirmation is pending, the listener's addressed reply still goes
+            // to the cloud with `pending_confirmation`, whatever the router did
+            // (voice-intents.md > Multi-turn and Confirmation).
+            if (shouldDispatchPendingReply(addressed)) {
+                Timber.i("[VoicePipeline] intent not ready; pending confirmation reply goes to the cloud")
+                dispatchCloudEscalation(
+                    handler = handler,
+                    input = input,
+                    admittedId = admittedId,
+                    claimSeq = claimSeq,
+                    windowAtRequest = gracePeriodSignal.capturedGeneration(),
+                    speechOnsetAtRequest = utteranceSpeechOnsetMs,
+                    reason = ROUTER_UNAVAILABLE,
+                    capture = capture,
+                    captureIdentity = captureIdentity,
+                    onDispatch = onDispatch,
+                    routed = { category -> routed(category) },
+                )
+                return
+            }
             // The router never ran, which is the same class as the router's own
             // `model_not_loaded`: a turn happened and nothing an answer it. Say
             // so — silence here is the complaint this change exists to remove.
@@ -1863,23 +1897,56 @@ class VoiceAsrEngine @Inject constructor(
         val diagnostic = outcome.diagnostic
 
         if (intent != null) {
+            // A PENDING CONFIRMATION AND A CONFIDENT LOCAL CONTROL (voice-intents.md > Multi-turn
+            // and Confirmation): while a confirmation is pending, the router still classifies each
+            // utterance. A confidently-mapped local control that is NOT a pending answer phrase
+            // preempts the pending flow and CANCELS it — the cancelled flow cannot later execute
+            // from a stale reply. A pending answer phrase (in English routing text) is never a
+            // preemption: it goes to the cloud with `pending_confirmation`, where the cloud
+            // decides whether it confirms, denies, cancels or is a new command. A cloud_route
+            // intent is not a local control either, so it goes to the cloud as usual.
+            var effectiveIntent = intent
+            if (intent !is VoiceIntent.CloudRoute && pendingAtArrival != null) {
+                if (!replyCountsAsAddressed(addressed)) {
+                    // Speech the wake did not cover is not a reply to the read-back: it runs as
+                    // the local control it is and leaves the pending confirmation untouched.
+                } else if (PendingAnswerPhrases.isPendingAnswerPhrase(input.routerTranscript)) {
+                    // A pending answer phrase: the cloud coordinator resolves it. The router's
+                    // local mapping for the phrase is NOT executed; the utterance goes to the
+                    // cloud as a routing-failure escalation (its own origin, its own identity).
+                    Timber.i("[VoicePipeline] pending confirmation: utterance is a pending answer phrase; routing to cloud")
+                    effectiveIntent = VoiceIntent.CloudRoute(
+                        request = input.sourceTranscript ?: input.routerTranscript,
+                        sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                        windowGeneration = windowAtRequest,
+                        origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                    )
+                } else {
+                    // An ADDRESSED confidently-mapped local control that is not a pending answer
+                    // phrase preempts and cancels the pending flow. Cancel only the record that
+                    // was live when the utterance arrived: a confirmation begun meanwhile is not
+                    // this utterance's to cancel.
+                    pendingConfirmations.cancelIfMatching(pendingAtArrival.pendingId)
+                    Timber.i("[VoicePipeline] pending confirmation preempted by a local control; flow cancelled")
+                }
+            }
             Timber.i(
                 "[VoicePipeline] intent %s %dms chars=%d",
-                intentCategory(intent) ?: intent::class.simpleName,
+                intentCategory(effectiveIntent) ?: effectiveIntent::class.simpleName,
                 elapsedMs,
                 input.routerTranscript.length,
             )
             // A cloud turn outlives the window it was issued in, so it carries
             // that window's identity and cannot extend a later one.
-            routed(intentCategory(intent))
+            routed(intentCategory(effectiveIntent))
             pendingExecutionContext = capture
             pendingCaptureIdentity = captureIdentity
-            onDispatch(intent is VoiceIntent.CloudRoute)
+            onDispatch(effectiveIntent is VoiceIntent.CloudRoute)
             // NO QUEUE: a local call keeps the recognition slot busy until it has EXECUTED — the
             // dispatcher signals keyed by this utterance's admitted id, before any spoken
             // response renders. A cloud answer is not local recognition; its slot ends at
             // dispatch, which is this function's return for it.
-            val executionSignal = if (intent is VoiceIntent.CloudRoute) {
+            val executionSignal = if (effectiveIntent is VoiceIntent.CloudRoute) {
                 null
             } else {
                 CompletableDeferred<Unit>().also { executionSignals[admittedId] = it }
@@ -1893,15 +1960,15 @@ class VoiceAsrEngine @Inject constructor(
                     // Bind the immutable input for this recognition, not model-authored cloud text.
                     // Local intents keep their English routing protocol unchanged.
                     (
-                        if (intent is VoiceIntent.CloudRoute) {
-                            intent.copy(
+                        if (effectiveIntent is VoiceIntent.CloudRoute) {
+                            effectiveIntent.copy(
                                 request = input.sourceTranscript ?: input.routerTranscript,
                                 sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
                                 // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
                                 speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                             )
                         } else {
-                            intent
+                            effectiveIntent
                         }
                         )
                         .stampedForWindow(windowAtRequest)
@@ -1940,7 +2007,16 @@ class VoiceAsrEngine @Inject constructor(
         // its normal outcome. NONTERMINAL fact.
         capture?.let { joinOutcome(CollectionOutcome.RoutingNone(it.captureId, diagnostic?.reason)) }
 
-        val escalation = CloudEscalationPolicy.decide(reason, addressed)
+        // A PENDING CONFIRMATION OWES THE CLOUD THE REPLY (voice-intents.md > Multi-turn and
+        // Confirmation): while one is pending, a reply the user addressed to the app goes to the
+        // cloud with `pending_confirmation` whatever the router returned, even when the router
+        // returned nothing (`no_match` would otherwise stay local and the reply would never be
+        // sent). Speech from the room the wake did not cover is not a reply and is not dispatched.
+        val escalation = if (shouldDispatchPendingReply(addressed)) {
+            CloudEscalation.DISPATCH
+        } else {
+            CloudEscalationPolicy.decide(reason, addressed)
+        }
         // THE RECORD STAYS OPEN WHILE THE CLOUD OWNS THE TURN. A local `no_intent` that escalates
         // does not end the turn: the cloud answers it, and the FIRST SOUND is what finishes the
         // table. publish() unregisters the record, so publishing here made the route sink's
@@ -1990,44 +2066,91 @@ class VoiceAsrEngine @Inject constructor(
             // through the same handler a chosen `cloud_route` uses, so
             // superseded-turn cancellation and the auto-pause obligation apply.
             CloudEscalation.DISPATCH -> {
-                // THE ORIGIN IS THE ONE CAPTURED AT REGISTRATION, not the window that happens to be
-                // live now. Recognition can take seconds, and a wake arriving meanwhile opens a NEW
-                // window: escalating under that window would let OLD recognition consume its
-                // successor's conversation. A stale origin is rejected before dispatch.
-                if (!gracePeriodSignal.isCurrent(windowAtRequest)) {
-                    Timber.i(
-                        "[VoicePipeline] cloud escalation skipped: origin %d is no longer live",
-                        windowAtRequest,
-                    )
-                    audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
-                    return
-                }
-                routed("cloud_escalation")
-                pendingExecutionContext = capture
-                pendingCaptureIdentity = captureIdentity
-                Timber.i("[VoicePipeline] cloud escalation chars=%d (reason=%s)", input.routerTranscript.length, reason)
-                onDispatch(true)
-                invokeHandler(
-                    handler,
-                    VoiceIntent.CloudRoute(
-                        request = input.sourceTranscript ?: input.routerTranscript,
-                        sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                        // STAMPED WITH THE CAPTURED ORIGIN, matching the window this recognition was
-                        // issued under -- the same value the chosen-route path uses.
-                        windowGeneration = windowAtRequest,
-                        origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
-                        // THE REGISTERED IDENTITY, not a second one: this escalation belongs to the SAME
-                        // logical request as the recognition it follows, so a retry of that request
-                        // names one identity rather than two.
-                        logicalRequestId = admittedId,
-                        // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
-                        speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
-                    ),
-                    admittedId,
+                dispatchCloudEscalation(
+                    handler = handler,
+                    input = input,
+                    admittedId = admittedId,
                     claimSeq = claimSeq,
+                    windowAtRequest = windowAtRequest,
+                    speechOnsetAtRequest = speechOnsetAtRequest,
+                    reason = reason,
+                    capture = capture,
+                    captureIdentity = captureIdentity,
+                    onDispatch = onDispatch,
+                    routed = { category -> routed(category) },
                 )
             }
         }
+    }
+
+    /**
+     * Whether a reply spoken while a confirmation is pending ARRIVES CLAIMED BY US: the segment's
+     * own wake detection, or the follow-up window the wake opened (Continuous mode). Room speech
+     * the wake did not cover is not addressed and must not start a cloud turn just because a
+     * confirmation is pending.
+     */
+    private fun replyCountsAsAddressed(addressed: Boolean): Boolean = addressed || currentMode == ListeningMode.Continuous
+
+    /**
+     * Whether a confirmation is pending AND this utterance is a reply addressed to the app, so the
+     * cloud coordinator must receive it with `pending_confirmation` (voice-intents.md > Multi-turn
+     * and Confirmation).
+     */
+    private fun shouldDispatchPendingReply(addressed: Boolean): Boolean = pendingConfirmations?.current() != null && replyCountsAsAddressed(addressed)
+
+    /**
+     * The ONE cloud-escalation dispatch (routing failure, and a pending-confirmation reply the
+     * router could not map): both sites send the same `CloudRoute` under the captured origin.
+     */
+    private suspend fun dispatchCloudEscalation(
+        handler: (VoiceIntent, InvocationToken?, String?) -> Boolean,
+        input: IntentRoutingInput,
+        admittedId: String,
+        claimSeq: Long,
+        windowAtRequest: Long,
+        speechOnsetAtRequest: Long,
+        reason: String,
+        capture: CaptureContext?,
+        captureIdentity: java.util.UUID?,
+        onDispatch: (toCloud: Boolean) -> Unit,
+        routed: (String?) -> Unit,
+    ) {
+        // THE ORIGIN IS THE ONE CAPTURED AT REGISTRATION, not the window that happens to be
+        // live now. Recognition can take seconds, and a wake arriving meanwhile opens a NEW
+        // window: escalating under that window would let OLD recognition consume its
+        // successor's conversation. A stale origin is rejected before dispatch.
+        if (!gracePeriodSignal.isCurrent(windowAtRequest)) {
+            Timber.i(
+                "[VoicePipeline] cloud escalation skipped: origin %d is no longer live",
+                windowAtRequest,
+            )
+            audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+            return
+        }
+        routed("cloud_escalation")
+        pendingExecutionContext = capture
+        pendingCaptureIdentity = captureIdentity
+        Timber.i("[VoicePipeline] cloud escalation chars=%d (reason=%s)", input.routerTranscript.length, reason)
+        onDispatch(true)
+        invokeHandler(
+            handler,
+            VoiceIntent.CloudRoute(
+                request = input.sourceTranscript ?: input.routerTranscript,
+                sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                // STAMPED WITH THE CAPTURED ORIGIN, matching the window this recognition was
+                // issued under -- the same value the chosen-route path uses.
+                windowGeneration = windowAtRequest,
+                origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                // THE REGISTERED IDENTITY, not a second one: this escalation belongs to the SAME
+                // logical request as the recognition it follows, so a retry of that request
+                // names one identity rather than two.
+                logicalRequestId = admittedId,
+                // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
+                speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
+            ),
+            admittedId,
+            claimSeq = claimSeq,
+        )
     }
 
     /**

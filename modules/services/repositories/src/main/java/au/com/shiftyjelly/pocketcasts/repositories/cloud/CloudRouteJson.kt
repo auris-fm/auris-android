@@ -8,13 +8,16 @@ import com.squareup.moshi.Moshi
 internal object CloudRouteJson {
     val moshi: Moshi = Moshi.Builder().build()
 
+    // Declared BEFORE authenticateAdapter: the auth adapter reads it while constructing (for the
+    // pending confirmation's arguments), and an object's properties initialize in declaration order.
+    val flexibleMapAdapter: JsonAdapter<Map<String, Any?>> = FlexibleMapAdapter()
+
     val authenticateAdapter: JsonAdapter<CloudTurnFrame.Authenticate> =
         CloudTurnAuthenticateJsonAdapter(moshi)
     val interruptAdapter: JsonAdapter<CloudTurnFrame.Interrupt> =
         CloudTurnInterruptJsonAdapter()
     val connectedAdapter: JsonAdapter<CloudRouteConnectedPayload> = CloudRouteConnectedPayloadJsonAdapter(moshi)
     val errorAdapter: JsonAdapter<CloudRouteErrorPayload> = CloudRouteErrorPayloadJsonAdapter(moshi)
-    val flexibleMapAdapter: JsonAdapter<Map<String, Any?>> = FlexibleMapAdapter()
 
     val resultAdapter: JsonAdapter<CloudSearchResults> = CloudSearchResultsJsonAdapter(moshi)
     val prefetchRequestAdapter: JsonAdapter<CloudPrefetchRequest> = CloudPrefetchRequestJsonAdapter(moshi)

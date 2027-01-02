@@ -32,7 +32,7 @@ internal class SentryFeedbackSender @Inject constructor(
     private val localeProvider: LocaleProvider,
 ) : FeedbackSender {
 
-    override fun send(message: String): FeedbackSendResult {
+    override fun send(message: String, source: String): FeedbackSendResult {
         val attachment = Attachment(
             FeedbackLogAttachment.read(logDirectory),
             FeedbackLogAttachment.fileName(PLATFORM, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Instant.now()),
@@ -40,7 +40,7 @@ internal class SentryFeedbackSender @Inject constructor(
         )
         val hint = Hint().apply { addAttachment(attachment) }
         val sentryId = Sentry.feedback().capture(Feedback(message), hint) { scope ->
-            scope.setTag(TAG_SOURCE, SOURCE_HELP_FEEDBACK)
+            scope.setTag(TAG_SOURCE, source)
             localeProvider.provideLocale()?.let { locale ->
                 scope.setTag(TAG_APP_LANGUAGE, locale.toLanguageTag())
             }
@@ -58,7 +58,8 @@ internal class SentryFeedbackSender @Inject constructor(
     companion object {
         const val PLATFORM = "android"
         const val TAG_SOURCE = "source"
-        const val SOURCE_HELP_FEEDBACK = "help_feedback"
+        const val SOURCE_HELP_FEEDBACK = FeedbackSender.SOURCE_HELP_FEEDBACK
+        const val SOURCE_VOICE_FEEDBACK = FeedbackSender.SOURCE_VOICE_FEEDBACK
         const val TAG_APP_LANGUAGE = "app_language"
         private const val LOG_CONTENT_TYPE = "text/plain"
     }

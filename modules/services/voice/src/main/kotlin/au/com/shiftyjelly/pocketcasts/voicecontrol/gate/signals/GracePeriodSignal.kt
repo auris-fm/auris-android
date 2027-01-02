@@ -576,6 +576,7 @@ class GracePeriodSignal @Inject constructor() {
         val closedEpoch = bumpCloseEpochLocked()
         onWindowEnded?.invoke(ended)
         onWindowClosed?.invoke(closedEpoch)
+        onGracePeriodClosed?.invoke(ended)
     }
 
     /**
@@ -596,6 +597,15 @@ class GracePeriodSignal @Inject constructor() {
      * reference was established.
      */
     var onWindowClosed: ((closeEpoch: Long) -> Unit)? = null
+
+    /**
+     * Told when the CONVERSATION's grace period closes: the inactivity timeout and every privacy
+     * close (route change, capture disallowed). NOT a successor open — a wake word or a command
+     * during the window only resets the timer and continues the same conversation ("Auris, yes"
+     * answers a pending confirmation), so this is a separate slot from [onWindowEnded], which
+     * also reports a replaced window (voice-intents.md > Multi-turn and Confirmation).
+     */
+    var onGracePeriodClosed: ((generation: Long) -> Unit)? = null
 
     /**
      * How many closes have happened. Incremented by every close (timeout expiry, privacy
@@ -664,5 +674,6 @@ class GracePeriodSignal @Inject constructor() {
         // deadlock against a component that calls back in.
         onWindowEnded?.invoke(ended)
         onWindowClosed?.invoke(closedEpoch)
+        onGracePeriodClosed?.invoke(ended)
     }
 }

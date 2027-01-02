@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
+import android.content.Context
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
@@ -168,5 +169,16 @@ class TermsAcceptanceGateTest {
         g.updateFromSession(account(termsCurrent = false))
         g.clear()
         assertFalse(g.outdated.value)
+    }
+
+    @Test
+    fun `signing out also resets the hold notification's once-cap`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val g = gate()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
+        assertFalse(policy.shouldPost())
+        g.clear()
+        assertTrue(policy.shouldPost())
     }
 }

@@ -109,6 +109,9 @@ class TermsAcceptanceGate @Inject constructor(
     /** Signing out ends the account's terms state; the next sign-in is a new server answer. */
     fun clear() {
         setOutdated(false)
+        // The hold ended with the account: a later hold episode may post its notification
+        // again — the once-cap describes one hold, not the app's lifetime.
+        TermsHoldNotificationPolicy(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)).onNoticeOpened()
     }
 
     private fun setOutdated(value: Boolean) {

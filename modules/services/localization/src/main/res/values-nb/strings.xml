@@ -398,9 +398,8 @@ Language: nb_NO
     <string name="settings_about_privacy_policy">Retningslinjer for personvern</string>
     <string name="settings_about_terms_of_serivce">Tjenestevilkår</string>
     <string name="settings_about_legal">Juridisk og mer</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Gi oss en rangering</string>
-    <string name="settings_about_share_with_friends_message">Hei! Her er en lenke for å laste ned Auris-appen. Jeg liker den svært godt, og det tror jeg du også vil gjøre. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Hei! Her er en lenke for å laste ned Auris-appen. Jeg liker den svært godt, og det tror jeg du også vil gjøre. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Del med venner</string>
     <string name="collapsed">Skjult</string>
     <string name="expanded">Vist</string>
@@ -612,6 +611,7 @@ Language: nb_NO
     <string name="settings_website_link">Kobling til nettsted</string>
     <string name="settings_view">Vis</string>
     <string name="settings_version">Versjon %1$s (%2$s)</string>
+    <string name="settings_app_icon">Appikon</string>
     <string name="settings_use_android_light_dark_mode">Bruk lys/mørk Android-modus</string>
     <string name="settings_up_next_tap_summary">Hvis på, vil det spilles av ved å trykke på et element i Neste-køen. Et langt trykk viser episodealternativene.</string>
     <string name="settings_up_next_tap">Spill av Neste-episode ved trykking</string>
@@ -696,7 +696,6 @@ Language: nb_NO
     <string name="settings_learn_more">Finn ut mer</string>
     <string name="settings_keep_screen_awake_summary">Hvis på, låses ikke skjermen under avspilling.</string>
     <string name="settings_keep_screen_awake">Hold skjermen våken</string>
-    <string name="settings_instagram">Instagram-kobling</string>
     <string name="settings_inactive_episodes">Inaktive episoder</string>
     <string name="settings_import_opml_toast">Importerer podcaster …</string>
     <string name="settings_import_opml_title">Importer OPML</string>
@@ -753,7 +752,6 @@ Language: nb_NO
     <string name="settings_apply_group_by">Vil du endre alle eksisterende podcaster til å bli gruppert av %s?</string>
     <string name="settings_apply_archived_show">Vil du endre alle eksisterende podcaster til å vise de arkiverte?</string>
     <string name="settings_apply_archived_hide">Vil du endre alle eksisterende podcaster til å skjule de arkiverte?</string>
-    <string name="settings_app_icon">Appikon</string>
     <string name="settings">Innstillinger</string>
     <string name="plus_monthly">Månedlig</string>
     <string name="plus_yearly">Årlig</string>

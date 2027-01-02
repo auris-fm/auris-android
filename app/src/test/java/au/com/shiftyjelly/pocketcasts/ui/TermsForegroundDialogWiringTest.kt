@@ -37,14 +37,13 @@ import org.robolectric.shadows.ShadowDialog
 
 /**
  * The foreground terms notice, driven through the REAL activity: which answer holds the
- * one-dialog guard and which releases it (ACCEPTED and FAILED release, STALE hands the
- * guard to the stale dialog), and what a cancel or Not now does.
+ * process-wide `TermsDialogGuard` and which releases it (ACCEPTED and FAILED release, STALE
+ * hands the guard to the stale dialog), and what a cancel or Not now does.
  *
- * [TermsForegroundDialogGuardTest] only flips the flag itself; the wiring that decides when
- * the flag moves lives in `MainActivity.showTermsForegroundDialog`, and the signed-out
- * check in `MainActivity`'s collector, and this is the control that fails if that wiring
- * regresses (the dismissal listener releasing unconditionally, a STALE hand-off dropping
- * the guard, or the signed-in check being dropped, each fail here).
+ * The wiring that decides when the flag moves lives in `MainActivity.showTermsForegroundDialog`,
+ * and the signed-out check in `MainActivity`'s collector — this is the control that fails if
+ * that wiring regresses (the dismissal listener releasing unconditionally, a STALE hand-off
+ * dropping the guard, or the signed-in check being dropped, each fail here).
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -125,6 +124,24 @@ class TermsForegroundDialogWiringTest {
         start()
         resume()
         idleMainLooper()
+    }
+
+    @Test
+    fun `a request that pends before the collector starts opens the notice once the activity does`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create()
+            .also { controllers += it }
+        controller.get().termsAcceptanceGate = gate
+        controller.get().syncManager = syncManager
+        // The ask lands while the activity is only CREATED: another activity (onboarding,
+        // sign-in, the relay) can be on top, or the STARTED collector not subscribed yet.
+        termsHoldActionSignal.requestOpen()
+        idleMainLooper()
+        assertTrue("created-but-not-started shows nothing yet", termsDialogs().isEmpty())
+
+        controller.start()
+        controller.resume()
+        idleMainLooper()
+        assertEquals("the pending ask opens the notice once the activity is up", 1, termsDialogs().size)
     }
 
     @Test

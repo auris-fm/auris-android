@@ -116,12 +116,18 @@ class TermsAcceptanceGateTest {
         tokenPathAnswers(acceptance(accessToken = "access-new", termsCurrent = true))
         whenever(accounts.getAccount()).thenReturn(android.accounts.Account("owner", "type"))
         val g = gate()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
         g.updateFromSession(account(termsCurrent = false))
+
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
+        assertFalse(policy.shouldPost())
 
         assertEquals(TermsAcceptanceOutcome.ACCEPTED, g.accept())
 
         verify(accounts).setAccessToken(AccessToken("access-new"))
         assertFalse("the acceptance said terms_current true", g.outdated.value)
+        assertTrue("agreeing ends the hold episode: a later hold may post again", policy.shouldPost())
     }
 
     @Test
@@ -149,8 +155,13 @@ class TermsAcceptanceGateTest {
         val g = gate()
         g.updateFromSession(account(termsCurrent = false))
 
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
+
         assertEquals(TermsAcceptanceOutcome.STALE, g.accept())
         assertTrue("a refused acceptance does not lift the hold", g.outdated.value)
+        assertFalse("a stale answer is not an agreement: the hold episode continues", policy.shouldPost())
     }
 
     @Test

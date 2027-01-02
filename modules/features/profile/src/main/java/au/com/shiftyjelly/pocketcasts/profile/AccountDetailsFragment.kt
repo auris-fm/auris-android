@@ -33,6 +33,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
@@ -81,7 +82,7 @@ class AccountDetailsFragment : BaseFragment() {
 
     @Inject lateinit var settings: Settings
 
-    @Inject lateinit var termsNoticeOpener: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
+    @Inject lateinit var termsNoticeOpener: TermsNoticeOpener
 
     @Inject lateinit var upNextQueue: UpNextQueue
 
@@ -109,7 +110,7 @@ class AccountDetailsFragment : BaseFragment() {
         val termsNotice = accountViewModel.termsNotice.collectAsState(initial = TermsNotice.Hidden).value
         LaunchedEffect(termsNotice) {
             if (termsNotice != TermsNotice.Hidden) {
-                showTermsUpdatedDialog(stale = termsNotice is TermsNotice.Stale)
+                showTermsUpdatedDialog()
             }
         }
 
@@ -322,11 +323,11 @@ class AccountDetailsFragment : BaseFragment() {
         activity?.onBackPressedDispatcher?.onBackPressed()
     }
 
-    private fun showTermsUpdatedDialog(stale: Boolean) {
+    private fun showTermsUpdatedDialog() {
         // The one door to the notice (docs/specs/accounts.md, After "Not now"): the foreground
         // activity opens it through the shared guarded opener — same dialog, same guard, and
-        // opening it releases the hold notification's once-cap. The account view model's own
-        // accept/dismiss stays wired for the stale-account case it tracks.
+        // opening it releases the hold notification's once-cap. The dialog's Agree, stale and
+        // failure arms are MainActivity's.
         termsNoticeOpener.requestOpen()
     }
 }

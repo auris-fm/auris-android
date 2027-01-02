@@ -18,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -54,7 +53,6 @@ class TermsHoldActionHandlerTest {
     private val signal = TermsHoldActionSignal()
     private val opener = TermsNoticeOpener()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val openedRequests = mutableListOf<Unit>()
 
     private val gate: TermsAcceptanceGate = mock()
     private val monitor = ForegroundStateMonitor(
@@ -67,9 +65,6 @@ class TermsHoldActionHandlerTest {
     @Before
     fun setUp() {
         whenever(gate.outdated).thenReturn(outdated as StateFlow<Boolean>)
-        scope.launch {
-            opener.requests.collect { openedRequests += Unit }
-        }
     }
 
     private fun handler() = TermsHoldActionHandler(
@@ -100,7 +95,7 @@ class TermsHoldActionHandlerTest {
             it.id == Settings.NotificationId.TERMS_HOLD.value
         }
         assertTrue("the background hold must post its notification", posted)
-        assertEquals(0, openedRequests.size)
+        assertEquals("the background branch must not ask for the notice", false, opener.pending.value)
     }
 
     @Test
@@ -114,7 +109,7 @@ class TermsHoldActionHandlerTest {
         signal.request()
         runBlocking { kotlinx.coroutines.delay(0) }
 
-        assertEquals(1, openedRequests.size)
+        assertEquals("the foreground branch must leave the notice pending for the activity", true, opener.pending.value)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertNull(notificationManager.activeNotifications.firstOrNull { it.id == Settings.NotificationId.TERMS_HOLD.value })
     }
@@ -129,7 +124,7 @@ class TermsHoldActionHandlerTest {
         signal.request()
         runBlocking { kotlinx.coroutines.delay(0) }
 
-        assertEquals(0, openedRequests.size)
+        assertEquals(false, opener.pending.value)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertNull(notificationManager.activeNotifications.firstOrNull { it.id == Settings.NotificationId.TERMS_HOLD.value })
     }

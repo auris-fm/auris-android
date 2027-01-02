@@ -15,7 +15,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
@@ -49,37 +48,10 @@ class AccountDetailsViewModel @Inject constructor(
 ) : ViewModel() {
     internal val deleteAccountState = MutableStateFlow<DeleteAccountState>(DeleteAccountState.Empty)
 
-    /** True once the server refused an acceptance with `terms_outdated`: only an update fixes it. */
-    private val termsStale = MutableStateFlow(false)
-
-    /** The updated-terms notice, driven by the acceptance gate the whole app reads. */
-    internal val termsNotice = combine(termsAcceptanceGate.outdated, termsStale) { outdated, stale ->
-        when {
-            stale -> TermsNotice.Stale
-            outdated -> TermsNotice.Updated
-            else -> TermsNotice.Hidden
-        }
-    }
-
-    /** The notice's Agree: accept the current terms, or report that the app is stale. */
-    fun acceptUpdatedTerms() {
-        viewModelScope.launch {
-            when (termsAcceptanceGate.accept()) {
-                TermsAcceptanceOutcome.ACCEPTED -> Unit
-
-                TermsAcceptanceOutcome.STALE -> termsStale.value = true
-
-                // The service did not answer or the commit was dropped; the notice stays and the
-                // user can try again.
-                TermsAcceptanceOutcome.FAILED -> Unit
-            }
-        }
-    }
-
-    fun dismissTermsNotice() {
-        // Dismissing hides the notice for this visit; the hold itself is the gate's, and it
-        // stands until an acceptance lands. A stale notice comes back on the next screen.
-        termsStale.value = false
+    // The updated-terms notice, driven by the acceptance gate the whole app reads. Showing it
+    // — and the dialog's Agree, stale and failure arms — is MainActivity's shared guarded dialog.
+    internal val termsNotice = termsAcceptanceGate.outdated.map { outdated ->
+        if (outdated) TermsNotice.Updated else TermsNotice.Hidden
     }
     internal val signInState = userManager.getSignInState()
     internal val marketingOptIn = settings.marketingOptIn.flow
@@ -253,7 +225,4 @@ internal sealed interface TermsNotice {
 
     /** The account owes an acceptance; Agree posts the version the notice showed. */
     data object Updated : TermsNotice
-
-    /** The app's shown version is older than the server's; only an update fixes it. */
-    data object Stale : TermsNotice
 }

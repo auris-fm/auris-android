@@ -734,13 +734,15 @@ class MainActivity :
                     }
                 }
                 launch {
-                    termsNoticeOpener.requests.collect {
+                    termsNoticeOpener.pending.collect { requested ->
                         // A held action happened (docs/specs/accounts.md, After "Not now") — the
                         // app-lifetime [TermsHoldActionHandler] decided this is the foreground —
                         // or the Settings row / account screen asked for the notice: open it right
                         // away. A held action is the spec's own re-offer, so it overrides a
-                        // "Not now" this launch; the guard keeps one dialog.
-                        openTermsNoticeNow()
+                        // "Not now" this launch; the guard keeps one dialog. The request pends
+                        // until this collector is up, so one made while another activity was on
+                        // top still opens here.
+                        if (requested) openTermsNoticeNow()
                     }
                 }
                 launch {
@@ -1917,6 +1919,9 @@ class MainActivity :
 
     /** The held action's re-offer: the notice opens NOW, even after a "Not now" this launch. */
     private fun openTermsNoticeNow() {
+        // Consumed either way: if the guard refuses, a terms dialog already shows and its
+        // dismissal covers this request.
+        termsNoticeOpener.consume()
         if (termsForegroundDialogGuard.canShow()) {
             showTermsForegroundDialog()
         }

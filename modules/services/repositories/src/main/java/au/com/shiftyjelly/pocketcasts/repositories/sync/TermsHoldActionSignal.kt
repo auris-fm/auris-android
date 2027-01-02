@@ -47,8 +47,8 @@ class TermsNoticeOpener @Inject constructor() {
         mutablePending.value = true
     }
 
-    // The activity consumed the request: it opened the notice, a dialog already shows, or
-    // the app is signed out and no notice may open over a signed-out app.
+    /** The activity consumed the request: it opened the notice, a dialog already shows, or
+     *  the app is signed out and no notice may open over a signed-out app. */
     fun consume() {
         mutablePending.value = false
     }

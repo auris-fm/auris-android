@@ -35,7 +35,7 @@ import org.robolectric.shadows.ShadowDialog
  * The notice's ONE shared flow (TermsNoticePresenter), the one the account screen hosts on a
  * host without a MainActivity (automotive). It covers what the two hosts share: the dialog
  * opens through the process-wide guard, opening it releases the hold notification's once-cap,
- * and Agree posts through the gate. Uses the presenters module's policy class directly.
+ * and Agree posts through the gate.
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)

@@ -180,7 +180,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.EXTRA_OPEN_TERMS_NOTICE
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
@@ -198,7 +197,7 @@ import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
-import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsNoticePresenter
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
@@ -404,6 +403,16 @@ class MainActivity :
     // return, and a copy still on screen must not be stacked onto.
     @Inject
     lateinit var termsForegroundDialogGuard: TermsDialogGuard
+
+    /** The notice's one flow, shared with the account screen's non-MainActivity host. */
+    private val termsNoticePresenter: TermsNoticePresenter
+        get() = TermsNoticePresenter(
+            context = this,
+            scope = lifecycleScope,
+            termsAcceptanceGate = termsAcceptanceGate,
+            termsHoldNotification = termsHoldNotification,
+            termsDialogGuard = termsForegroundDialogGuard,
+        )
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -2494,53 +2503,6 @@ class MainActivity :
      * stale variant, and anything else leaves the notice to come back on the next foreground.
      */
     private fun showTermsForegroundDialog() {
-        var answered = false
-        termsForegroundDialogGuard.onShown()
-        termsHoldNotification.onNoticeOpened()
-        // The guard stays held across the whole Agree path: the dialog is gone the moment
-        // Agree is tapped, but accept() is still in flight, and a foreground return during
-        // the call must not show the notice again on top of that one. So the dismissal of
-        // an answered dialog clears nothing; back or a tap outside (no answer) does.
-        fun onAnswer() {
-            answered = true
-        }
-        TermsUpdatedDialog.show(
-            context = this,
-            stale = false,
-            onAgree = {
-                onAnswer()
-                lifecycleScope.launch {
-                    when (termsAcceptanceGate.accept()) {
-                        // Accepted: the gate is current now, so the notice may show again
-                        // if it ever goes outdated anew.
-                        TermsAcceptanceOutcome.ACCEPTED -> termsForegroundDialogGuard.onDismissed()
-
-                        TermsAcceptanceOutcome.STALE -> {
-                            // Hand the guard to the stale variant, which keeps it until
-                            // it is closed: the gate is still outdated, and an unguarded
-                            // variant would itself be stacked onto by the next foreground return.
-                            TermsUpdatedDialog.show(
-                                context = this@MainActivity,
-                                stale = true,
-                                onAgree = {},
-                                onNotNow = {},
-                            ).setOnDismissListener { termsForegroundDialogGuard.onDismissed() }
-                        }
-
-                        // The service did not answer or the commit was dropped; the notice
-                        // returns on the next foreground, so release it now.
-                        TermsAcceptanceOutcome.FAILED -> termsForegroundDialogGuard.onDismissed()
-                    }
-                }
-            },
-            onNotNow = {
-                onAnswer()
-                termsNoticeDismissedThisLaunch = true
-                termsForegroundDialogGuard.onDismissed()
-            },
-        ).setOnDismissListener {
-            // Only an unanswered dismissal reaches here: back, or a tap outside.
-            if (!answered) termsForegroundDialogGuard.onDismissed()
-        }
+        termsNoticePresenter.show(onNotNow = { termsNoticeDismissedThisLaunch = true })
     }
 }

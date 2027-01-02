@@ -34,15 +34,15 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
-import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsNoticePresenter
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
@@ -91,6 +91,8 @@ class AccountDetailsFragment : BaseFragment() {
     @Inject lateinit var termsAcceptanceGate: TermsAcceptanceGate
 
     @Inject lateinit var termsDialogGuard: TermsDialogGuard
+
+    @Inject lateinit var termsHoldNotification: TermsHoldNotification
 
     @Inject lateinit var upNextQueue: UpNextQueue
 
@@ -333,60 +335,26 @@ class AccountDetailsFragment : BaseFragment() {
 
     private fun showTermsUpdatedDialog() {
         // The one door to the notice (docs/specs/accounts.md, After "Not now") is the shared
-        // guarded opener, which MainActivity collects — same dialog, same guard, cap released
-        // on open, and the dialog's Agree/stale/failure arms live there. A host WITHOUT a
-        // MainActivity (automotive: no MainActivity, handler never started, nothing consumes
-        // the request) would dead-end, so it shows the dialog right here through the same
-        // process-wide guard; the hold itself is the gate's, and accept() ends it.
+        // guarded opener, which MainActivity collects. A host WITHOUT a MainActivity
+        // (automotive: handler never started, nothing consumes the request) would dead-end,
+        // so it hosts the notice's shared TermsNoticePresenter itself — same dialog, same
+        // guard, same cap release and Agree/stale/failure arms.
         if (Util.isAutomotive(requireContext())) {
-            // Automotive runs no MainActivity: the pending request would have no consumer.
-            if (!termsDialogGuard.canShow()) return
-            showDirectTermsUpdatedDialog()
+            // Automotive runs no MainActivity: the pending request would have no consumer,
+            // so the screen hosts the notice's own one flow itself.
+            termsNoticePresenter.show()
             return
         }
         // Every other host is MainActivity, whose STARTED collector consumes the request.
         termsNoticeOpener.requestOpen()
     }
 
-    /** The automotive (or any non-MainActivity) host's own notice: same dialog, same guard. */
-    private fun showDirectTermsUpdatedDialog() {
-        val host = activity ?: return
-        termsDialogGuard.onShown()
-        var answered = false
-        fun onAnswer() {
-            answered = true
-        }
-        TermsUpdatedDialog.show(
-            context = host,
-            stale = false,
-            onAgree = {
-                onAnswer()
-                viewLifecycleOwner.lifecycleScope.launch {
-                    when (termsAcceptanceGate.accept()) {
-                        TermsAcceptanceOutcome.ACCEPTED -> termsDialogGuard.onDismissed()
-
-                        TermsAcceptanceOutcome.STALE -> {
-                            // Hand the guard to the stale variant, which keeps it until it is
-                            // closed — the gate is still outdated and the unguarded variant
-                            // would be stacked onto by the next collect.
-                            TermsUpdatedDialog.show(
-                                context = host,
-                                stale = true,
-                                onAgree = {},
-                                onNotNow = {},
-                            ).setOnDismissListener { termsDialogGuard.onDismissed() }
-                        }
-
-                        TermsAcceptanceOutcome.FAILED -> termsDialogGuard.onDismissed()
-                    }
-                }
-            },
-            onNotNow = {
-                onAnswer()
-                termsDialogGuard.onDismissed()
-            },
-        ).setOnDismissListener {
-            if (!answered) termsDialogGuard.onDismissed()
-        }
-    }
+    private val termsNoticePresenter: TermsNoticePresenter
+        get() = TermsNoticePresenter(
+            context = requireContext(),
+            scope = viewLifecycleOwner.lifecycleScope,
+            termsAcceptanceGate = termsAcceptanceGate,
+            termsHoldNotification = termsHoldNotification,
+            termsDialogGuard = termsDialogGuard,
+        )
 }

@@ -269,6 +269,31 @@ class TermsForegroundDialogWiringTest {
     }
 
     @Test
+    fun `a recreated activity does not re-open the notice from the tap intent after Not now`() {
+        val controller = activity()
+        outdated.value = true
+        idleMainLooper()
+        termsDialogs().single().getButton(Dialog.BUTTON_NEGATIVE).performClick()
+        idleMainLooper()
+        assertTrue(termsDialogs().isEmpty())
+
+        // A rotation or theme change delivers the SAME launch intent to a fresh instance with
+        // a saved state; it must not replay the tap over the "Not now".
+        val intent = android.content.Intent(controller.get(), MainActivity::class.java)
+            .putExtra(au.com.shiftyjelly.pocketcasts.repositories.sync.EXTRA_OPEN_TERMS_NOTICE, true)
+        val recreated = Robolectric.buildActivity(MainActivity::class.java, intent)
+            .also { controllers += it }
+        recreated.get().termsAcceptanceGate = gate
+        recreated.get().syncManager = syncManager
+        recreated.create(android.os.Bundle())
+        recreated.start()
+        recreated.resume()
+        idleMainLooper()
+
+        assertTrue("a recreated activity must not re-open the dismissed notice", termsDialogs().isEmpty())
+    }
+
+    @Test
     fun `STALE hands the guard to the stale dialog, which keeps it until it is closed`() {
         val controller = activity()
         outdated.value = true

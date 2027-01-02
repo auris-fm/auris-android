@@ -1,0 +1,79 @@
+package au.com.shiftyjelly.pocketcasts.ui.helper
+
+import android.content.Context
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The updated-terms notice's ONE dialog flow (docs/specs/accounts.md#accounts), for every host
+ * that can show it: MainActivity on the app's foreground, and the account screen on a host
+ * without a MainActivity (automotive). It owns the process-wide [TermsDialogGuard], the
+ * notification once-cap release, the Agree/stale/failure arms, and the unanswered-dismiss rule;
+ * a host only supplies what "Not now" means for it via [onNotNow].
+ *
+ * The guard stays held across the whole Agree path: the dialog is gone the moment Agree is
+ * tapped, but accept() is still in flight, and a foreground return during the call must not
+ * show the notice again on top of that one. So the dismissal of an answered dialog clears
+ * nothing; back or a tap outside (no answer) does.
+ */
+class TermsNoticePresenter(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val termsAcceptanceGate: TermsAcceptanceGate,
+    private val termsHoldNotification: TermsHoldNotification,
+    private val termsDialogGuard: TermsDialogGuard,
+) {
+    /** Shows the notice through the guard; returns false (and shows nothing) if one shows. */
+    fun show(onNotNow: () -> Unit = {}): Boolean {
+        if (!termsDialogGuard.canShow()) return false
+        var answered = false
+        termsDialogGuard.onShown()
+        termsHoldNotification.onNoticeOpened()
+        fun onAnswer() {
+            answered = true
+        }
+        TermsUpdatedDialog.show(
+            context = context,
+            stale = false,
+            onAgree = {
+                onAnswer()
+                scope.launch {
+                    when (termsAcceptanceGate.accept()) {
+                        // Accepted: the gate is current now, so the notice may show again
+                        // if it ever goes outdated anew.
+                        TermsAcceptanceOutcome.ACCEPTED -> termsDialogGuard.onDismissed()
+
+                        TermsAcceptanceOutcome.STALE -> {
+                            // Hand the guard to the stale variant, which keeps it until
+                            // it is closed: the gate is still outdated, and an unguarded
+                            // variant would itself be stacked onto by the next foreground return.
+                            TermsUpdatedDialog.show(
+                                context = context,
+                                stale = true,
+                                onAgree = {},
+                                onNotNow = {},
+                            ).setOnDismissListener { termsDialogGuard.onDismissed() }
+                        }
+
+                        // The service did not answer or the commit was dropped; the notice
+                        // returns on the next foreground, so release it now.
+                        TermsAcceptanceOutcome.FAILED -> termsDialogGuard.onDismissed()
+                    }
+                }
+            },
+            onNotNow = {
+                onAnswer()
+                onNotNow()
+                termsDialogGuard.onDismissed()
+            },
+        ).setOnDismissListener {
+            // Only an unanswered dismissal reaches here: back, or a tap outside.
+            if (!answered) termsDialogGuard.onDismissed()
+        }
+        return true
+    }
+}

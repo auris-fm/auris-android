@@ -26,8 +26,9 @@ class SherpaOnnxKeepRulesTest {
 
     @Test
     fun `the sherpa-onnx JNI package is kept from renaming in release builds`() {
+        // A commented-out rule is the most plausible regression, so ignore '#' lines.
         val keptByName = Regex("""-keep\s+(?:[^\n]*\s)?class\s+com\.k2fsa\.sherpa\.onnx\.\*\*""")
-            .containsMatchIn(releaseRules)
+            .containsMatchIn(releaseRules.lineSequence().filterNot { it.trimStart().startsWith("#") }.joinToString("\n"))
         assertTrue(
             "no -keep rule for com.k2fsa.sherpa.onnx.** — R8 will rename the config fields the JNI reads by name",
             keptByName,

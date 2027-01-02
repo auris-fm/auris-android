@@ -256,6 +256,18 @@ class SentryFeedbackSenderTest {
         assertTrue(envelopes.isEmpty())
     }
 
+    @Test
+    fun `an SDK initialized with a blank DSN refuses the report`() {
+        // The staging debug build: no secret.properties on the build machine, so SENTRY_DSN is
+        // blank and the crash-logging library starts (or leaves) the SDK disabled. Nothing can
+        // go anywhere; the app must speak the failed line, never "sent".
+        Sentry.close()
+        SentryAndroid.init(RuntimeEnvironment.getApplication()) { options -> options.dsn = "" }
+
+        assertEquals(FeedbackSendResult.REFUSED, sender.send("nothing can send this"))
+        assertTrue(envelopes.isEmpty())
+    }
+
     private fun JSONObject.fieldNames(): Set<String> = keys().asSequence().toSet()
 
     private companion object {

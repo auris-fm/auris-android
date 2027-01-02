@@ -1490,12 +1490,11 @@ Language: zh_TW
     <string name="settings_about_privacy_policy">隱私權政策</string>
     <string name="settings_about_terms_of_serivce">服務條款</string>
     <string name="settings_about_legal">法律與其他</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">幫我們評分</string>
     <string name="settings_about_share_with_friends">與朋友分享</string>
     <string name="collapsed">已收合</string>
     <string name="expanded">已展開</string>
-    <string name="settings_about_share_with_friends_message">嗨！分享 Auris 的下載連結。我很喜歡這個 App，相信你也會喜歡它。 \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">嗨！分享 Auris 的下載連結。我很喜歡這個 App，相信你也會喜歡它。 \nhttps://auris.fm</string>
     <string name="off">關閉</string>
     <string name="discover_popular_in">在%s十分熱門</string>
     <string name="discover_popular">熱門</string>
@@ -1622,7 +1621,6 @@ Language: zh_TW
     <string name="settings_theme_indigo">靛藍色</string>
     <string name="settings_theme_radioactivity">放射線</string>
     <string name="settings_theme_rose">玫瑰</string>
-    <string name="settings_app_icon">應用程式圖示</string>
     <string name="settings_podcast_artwork">Podcast 封面作品</string>
     <string name="settings_theme">佈景主題</string>
     <string name="settings_auto_up_next_bottom">底部</string>
@@ -1770,7 +1768,6 @@ Language: zh_TW
     <string name="settings_lock_image">鎖定圖片</string>
     <string name="settings_keep_screen_awake_summary">若啟用，播放時螢幕不會鎖定。</string>
     <string name="settings_keep_screen_awake">保持螢幕喚醒</string>
-    <string name="settings_instagram">Instagram 連結</string>
     <string name="settings_import_opml_toast">正在匯入 Podcast…</string>
     <string name="settings_import_opml_title">匯入 OPML</string>
     <string name="settings_import_opml_stop">停止</string>

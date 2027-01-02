@@ -1489,9 +1489,8 @@ Language: zh_CN
     <string name="settings_about_privacy_policy">隐私政策</string>
     <string name="settings_about_terms_of_serivce">服务条款</string>
     <string name="settings_about_legal">法律及更多信息</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">给我们评分</string>
-    <string name="settings_about_share_with_friends_message">嘿！ 这是下载 Auris 应用的链接。我非常喜欢这个应用，希望您也喜欢。 \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">嘿！ 这是下载 Auris 应用的链接。我非常喜欢这个应用，希望您也喜欢。 \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">分享给朋友</string>
     <string name="collapsed">已折叠</string>
     <string name="expanded">已展开</string>
@@ -1622,7 +1621,6 @@ Language: zh_CN
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">App 图标</string>
     <string name="settings_podcast_artwork">播客插图</string>
     <string name="settings_theme">主题</string>
     <string name="settings_auto_up_next_bottom">底部</string>
@@ -1804,7 +1802,6 @@ Language: zh_CN
     <string name="settings_learn_more">了解更多</string>
     <string name="settings_keep_screen_awake_summary">如果打开，则播放时不会锁定屏幕。</string>
     <string name="settings_keep_screen_awake">保持屏幕为唤醒状态</string>
-    <string name="settings_instagram">Instagram 链接</string>
     <string name="settings_inactive_episodes">非活动剧集</string>
     <string name="settings_import_opml_toast">正在导入播客…</string>
     <string name="settings_import_opml_title">导入 OPML</string>

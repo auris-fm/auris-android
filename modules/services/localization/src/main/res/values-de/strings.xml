@@ -1490,12 +1490,11 @@ Language: de
     <string name="settings_about_privacy_policy">Datenschutzerklärung</string>
     <string name="settings_about_terms_of_serivce">Geschäftsbedingungen</string>
     <string name="settings_about_legal">Rechtliches und mehr</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Bewerte uns</string>
     <string name="settings_about_share_with_friends">Mit Freunden teilen</string>
     <string name="collapsed">Ausgeblendet</string>
     <string name="expanded">Erweitert</string>
-    <string name="settings_about_share_with_friends_message">Hallo! Hier ist ein Link zum Herunterladen der Auris-App. Mir gefällt sie sehr gut und ich dachte, sie könnte dir auch gefallen.\nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Hallo! Hier ist ein Link zum Herunterladen der Auris-App. Mir gefällt sie sehr gut und ich dachte, sie könnte dir auch gefallen.\nhttps://auris.fm</string>
     <string name="off">Aus</string>
     <string name="discover_popular_in">Beliebt in %s</string>
     <string name="discover_popular">Beliebt</string>
@@ -1621,7 +1620,6 @@ Language: de
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">App-Icon</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_whats_new_done">Fertig</string>
     <string name="plus_month">Monat</string>
@@ -1740,7 +1738,6 @@ Language: de
     <string name="settings_notifications_new_episodes">Neue Folgen</string>
     <string name="settings_lock_image">Sperrbild</string>
     <string name="settings_learn_more">Weitere Informationen</string>
-    <string name="settings_instagram">Instagram-Link</string>
     <string name="settings_inactive_episodes">Inaktive Folgen</string>
     <string name="settings_import_opml_toast">Podcasts werden importiert …</string>
     <string name="settings_import_opml_title">OPML importieren</string>

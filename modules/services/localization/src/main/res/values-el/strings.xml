@@ -1461,9 +1461,8 @@ Language: el_GR
     <string name="settings_about_terms_of_serivce">Όροι υπηρεσίας</string>
     <string name="settings_about_share_with_friends">Μοιράσου με φίλους</string>
     <string name="settings_about_privacy_policy">Πολιτική απορρήτου</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Βαθμολόγησε μας</string>
-    <string name="settings_about_share_with_friends_message">Γεια! Εδώ είναι ένας σύνδεσμος για να κατεβάσεις την Εφαρμογή Auris. Μου αρέσει πολύ και σκέφτηκα ότι μπορεί να σου αρέσει κι εσένα. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Γεια! Εδώ είναι ένας σύνδεσμος για να κατεβάσεις την Εφαρμογή Auris. Μου αρέσει πολύ και σκέφτηκα ότι μπορεί να σου αρέσει κι εσένα. \nhttps://auris.fm</string>
     <string name="settings_about_acknowledgements">Εύσημα</string>
     <string name="settings_about_legal">Νομικά και άλλα</string>
     <string name="collapsed">Συμπτυγμένο</string>
@@ -1670,7 +1669,6 @@ Language: el_GR
     <string name="settings_learn_more">Μάθε περισσότερα</string>
     <string name="settings_keep_screen_awake_summary">Αν είναι ενεργό, η οθόνη δεν θα κλειδώνει κατά την αναπαραγωγή.</string>
     <string name="settings_keep_screen_awake">Κράτα την οθόνη ενεργή</string>
-    <string name="settings_instagram">Σύνδεσμος Instagram</string>
     <string name="settings_inactive_episodes">Ανενεργά επεισόδια</string>
     <string name="settings_import_opml_toast">Εισαγωγή podcasts…</string>
     <string name="settings_opml_exporting">Εξαγωγή podcasts…</string>
@@ -1813,7 +1811,6 @@ Language: el_GR
     <string name="settings_auto_archive_episode_limit">Όριο επεισοδίων</string>
     <string name="settings_apply_to_existing_podcasts">Εφαρμογή σε υπάρχοντα podcasts;</string>
     <string name="settings_apply_to_existing">Εφαρμογή σε υπάρχοντα</string>
-    <string name="settings_app_icon">Εικονίδιο Εφαρμογής</string>
     <string name="plus_monthly">Μηνιαία</string>
     <string name="plus_month">μήνας</string>
     <string name="plus_renews_automatically_monthly">Ανανεώνεται αυτόματα κάθε μήνα</string>

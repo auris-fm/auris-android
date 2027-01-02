@@ -1490,9 +1490,8 @@ Language: ru
     <string name="settings_about_privacy_policy">Политика конфиденциальности</string>
     <string name="settings_about_terms_of_serivce">Условия предоставления услуг</string>
     <string name="settings_about_legal">Юридическая информация и прочее</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Оцените нас</string>
-    <string name="settings_about_share_with_friends_message">Привет! Вот ссылка для загрузки приложения Auris. Мне оно нравится, рекомендую. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Привет! Вот ссылка для загрузки приложения Auris. Мне оно нравится, рекомендую. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Поделитесь с друзьями</string>
     <string name="collapsed">Свернутый</string>
     <string name="expanded">Развернутый</string>
@@ -1621,7 +1620,6 @@ Language: ru
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">Значок приложения</string>
     <string name="settings_podcast_artwork">Тема подкаста</string>
     <string name="settings_theme">Тема</string>
     <string name="settings_auto_up_next_bottom">Низ</string>
@@ -1800,7 +1798,6 @@ Language: ru
     <string name="settings_learn_more">Подробнее</string>
     <string name="settings_keep_screen_awake_summary">Если этот параметр включён, экран не будет блокироваться во время воспроизведения.</string>
     <string name="settings_keep_screen_awake">Не допускать блокировки экрана</string>
-    <string name="settings_instagram">сслыка на instagram</string>
     <string name="settings_inactive_episodes">Неактивные выпуски</string>
     <string name="settings_import_opml_toast">Импорт подкастов…</string>
     <string name="settings_import_opml_title">Импортировать OPML</string>

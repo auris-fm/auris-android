@@ -1490,9 +1490,8 @@ Language: ar
     <string name="settings_about_privacy_policy">سياسة الخصوصية</string>
     <string name="settings_about_terms_of_serivce">شروط الخدمة</string>
     <string name="settings_about_legal">الشؤون القانونية وغيرها</string>
-    <string name="settings_about_instagram">إنستغرام</string>
     <string name="settings_about_rate_us">تقييمنا</string>
-    <string name="settings_about_share_with_friends_message">مرحبًا! فيما يأتي رابط لتنزيل تطبيق Auris. إنني استمتع به حقًا واعتقد أنك قد تستمتع به كذلك. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">مرحبًا! فيما يأتي رابط لتنزيل تطبيق Auris. إنني استمتع به حقًا واعتقد أنك قد تستمتع به كذلك. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">المشاركة مع الأصدقاء</string>
     <string name="collapsed">تم الطي</string>
     <string name="expanded">تمت التوسعة</string>
@@ -1788,7 +1787,6 @@ Language: ar
     <string name="settings_learn_more">أعرف أكثر</string>
     <string name="settings_keep_screen_awake_summary">إذا كان قيد التشغيل، فلن تقفل الشاشة في أثناء التشغيل.</string>
     <string name="settings_keep_screen_awake">إبقاء الشاشة نشطة</string>
-    <string name="settings_instagram">رابط إنستغرام</string>
     <string name="settings_inactive_episodes">البث الصوتي غير النشط</string>
     <string name="settings_import_opml_toast">جارٍ استيراد البث الصوتي…</string>
     <string name="settings_import_opml_title">استيراد OPML</string>
@@ -1845,7 +1843,6 @@ Language: ar
     <string name="settings_apply_group_by">هل ترغب في تغيير جميع حلقات البث الصوتي الموجودة الخاصة بك ليتم تجميعها حسب %s؟</string>
     <string name="settings_apply_archived_show">هل ترغب في تغيير جميع حلقات البث الصوتي الموجودة الخاصة بك لعرض حلقات البث الصوتي التي تمت أرشفتها؟</string>
     <string name="settings_apply_archived_hide">هل ترغب في تغيير جميع حلقات البث الصوتي الموجودة الخاصة بك لإخفاء حلقات البث الصوتي التي تمت أرشفتها؟</string>
-    <string name="settings_app_icon">أيقونة التطبيق</string>
     <string name="settings">الإعدادات</string>
     <string name="plus_monthly">شهريًا</string>
     <string name="plus_yearly">سنوي</string>

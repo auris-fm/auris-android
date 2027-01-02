@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.preferences.gateway
 
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
-
 /**
  * Resolves the base URLs the app talks to.
  *

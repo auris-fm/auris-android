@@ -29,7 +29,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.AudioDeviceInfoBuilder
-import org.robolectric.shadows.ShadowAudioManager
 
 /**
  * The Off branch fires acquisition from AVAILABILITY (the enumeration surface that answers "is an

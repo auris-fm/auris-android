@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -63,7 +62,6 @@ import androidx.mediarouter.media.MediaRouter
 import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
 import au.com.shiftyjelly.pocketcasts.account.AccountActivity
-import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
@@ -179,9 +177,12 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
+import au.com.shiftyjelly.pocketcasts.repositories.sync.EXTRA_OPEN_TERMS_NOTICE
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -196,7 +197,7 @@ import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
-import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsNoticePresenter
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
@@ -215,9 +216,7 @@ import au.com.shiftyjelly.pocketcasts.views.helper.HasBackstack
 import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
-import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryOffer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
-import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
 import com.automattic.eventhorizon.EndOfYearModalDismissedEvent
@@ -356,6 +355,12 @@ class MainActivity :
     lateinit var signInRequestSignal: SignInRequestSignal
 
     @Inject
+    lateinit var termsNoticeOpener: TermsNoticeOpener
+
+    @Inject
+    lateinit var termsHoldNotification: TermsHoldNotification
+
+    @Inject
     lateinit var eventHorizon: EventHorizon
 
     @Inject
@@ -393,9 +398,22 @@ class MainActivity :
     /** "Not now" on the foreground terms notice dismisses it until the next launch. */
     private var termsNoticeDismissedThisLaunch = false
 
-    // One terms dialog at a time: the STARTED collector re-sees the gate's current value on
-    // every foreground return, and a copy still on screen must not be stacked onto.
-    private val termsForegroundDialogGuard = TermsForegroundDialogGuard()
+    // One terms dialog at a time (a @Singleton shared with the Settings row and the account
+    // screen): the STARTED collector re-sees the gate's current value on every foreground
+    // return, and a copy still on screen must not be stacked onto.
+    @Inject
+    lateinit var termsForegroundDialogGuard: TermsDialogGuard
+
+    /** The notice's one flow, shared with the account screen's non-MainActivity host. */
+    private val termsNoticePresenter: TermsNoticePresenter
+        get() = TermsNoticePresenter(
+            context = this,
+            scope = lifecycleScope,
+            lifecycleOwner = this,
+            termsAcceptanceGate = termsAcceptanceGate,
+            termsHoldNotification = termsHoldNotification,
+            termsDialogGuard = termsForegroundDialogGuard,
+        )
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -705,6 +723,12 @@ class MainActivity :
             showPlayback2026SheetIfNeeded()
         }
 
+        // The terms notification's tap lands here on a cold start: open the notice over the
+        // app once the lifecycle is up. Warm starts go through onNewIntent. A recreated
+        // activity (rotation, theme change) gets the same launch intent again — skip it, or
+        // "Not now" would be undone by a rotation (as handleIntent does).
+        if (savedInstanceState == null) maybeOpenTermsNotice(intent)
+
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The updated-terms notice follows the app into the foreground once per launch
@@ -719,6 +743,18 @@ class MainActivity :
                         if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
                             showTermsForegroundDialog()
                         }
+                    }
+                }
+                launch {
+                    termsNoticeOpener.pending.collect { requested ->
+                        // A held action happened (docs/specs/accounts.md, After "Not now") — the
+                        // app-lifetime [TermsHoldActionHandler] decided this is the foreground —
+                        // or the Settings row / account screen asked for the notice: open it right
+                        // away. A held action is the spec's own re-offer, so it overrides a
+                        // "Not now" this launch; the guard keeps one dialog. The request pends
+                        // until this collector is up, so one made while another activity was on
+                        // top still opens here.
+                        if (requested) openTermsNoticeNow()
                     }
                 }
                 launch {
@@ -1893,9 +1929,29 @@ class MainActivity :
         viewModel.signInState.observeOnce(this, observer)
     }
 
+    /** The held action's re-offer: the notice opens NOW, even after a "Not now" this launch. */
+    private fun openTermsNoticeNow() {
+        // Consumed either way: if a check refuses, a dialog already shows (guard) or no
+        // dialog may show over a signed-out app (a request that outlived a sign-out).
+        termsNoticeOpener.consume()
+        if (syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
+            showTermsForegroundDialog()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        maybeOpenTermsNotice(intent)
         handleIntent(intent, null)
+    }
+
+    private fun maybeOpenTermsNotice(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_TERMS_NOTICE, false) == true &&
+            syncManager.isLoggedIn() &&
+            termsAcceptanceGate.outdated.value
+        ) {
+            openTermsNoticeNow()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -2448,52 +2504,6 @@ class MainActivity :
      * stale variant, and anything else leaves the notice to come back on the next foreground.
      */
     private fun showTermsForegroundDialog() {
-        var answered = false
-        termsForegroundDialogGuard.onShown()
-        // The guard stays held across the whole Agree path: the dialog is gone the moment
-        // Agree is tapped, but accept() is still in flight, and a foreground return during
-        // the call must not show the notice again on top of that one. So the dismissal of
-        // an answered dialog clears nothing; back or a tap outside (no answer) does.
-        fun onAnswer() {
-            answered = true
-        }
-        TermsUpdatedDialog.show(
-            context = this,
-            stale = false,
-            onAgree = {
-                onAnswer()
-                lifecycleScope.launch {
-                    when (termsAcceptanceGate.accept()) {
-                        // Accepted: the gate is current now, so the notice may show again
-                        // if it ever goes outdated anew.
-                        TermsAcceptanceOutcome.ACCEPTED -> termsForegroundDialogGuard.onDismissed()
-
-                        TermsAcceptanceOutcome.STALE -> {
-                            // Hand the guard to the stale variant, which keeps it until
-                            // it is closed: the gate is still outdated, and an unguarded
-                            // variant would itself be stacked onto by the next foreground return.
-                            TermsUpdatedDialog.show(
-                                context = this@MainActivity,
-                                stale = true,
-                                onAgree = {},
-                                onNotNow = {},
-                            ).setOnDismissListener { termsForegroundDialogGuard.onDismissed() }
-                        }
-
-                        // The service did not answer or the commit was dropped; the notice
-                        // returns on the next foreground, so release it now.
-                        TermsAcceptanceOutcome.FAILED -> termsForegroundDialogGuard.onDismissed()
-                    }
-                }
-            },
-            onNotNow = {
-                onAnswer()
-                termsNoticeDismissedThisLaunch = true
-                termsForegroundDialogGuard.onDismissed()
-            },
-        ).setOnDismissListener {
-            // Only an unanswered dismissal reaches here: back, or a tap outside.
-            if (!answered) termsForegroundDialogGuard.onDismissed()
-        }
+        termsNoticePresenter.show(onNotNow = { termsNoticeDismissedThisLaunch = true })
     }
 }

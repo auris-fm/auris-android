@@ -4,7 +4,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMu
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentController
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
-import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel

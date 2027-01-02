@@ -1071,6 +1071,10 @@ Language: pt_BR
     <string name="bookmark_notification_title_added">Favorito adicionado</string>
     <string name="notification_channel_description_bookmark">Aparece quando um favorito é adicionado usando um headset</string>
     <string name="notification_channel_description_sign_in_error">Aparece quando o usuário é desconectado em segundo plano e não é possível refazer login automaticamente</string>
+    <string name="notification_channel_description_terms_hold">Aparece quando você precisa aceitar os Termos atualizados antes que o assistente e a sincronização continuem</string>
+    <string name="terms_hold_notification_title">Aceite os Termos atualizados</string>
+    <string name="terms_hold_notification_text">O assistente e a sincronização esperam sua aceitação. Abra o Auris para aceitar.</string>
+    <string name="settings_terms_hold_row">Aceite os Termos atualizados para usar o assistente e a sincronização</string>
     <string name="notification_channel_description_podcast_import">Importar coleções de podcast</string>
     <string name="notification_channel_description_playback">Aparece quando o Auris está reproduzindo áudio</string>
     <string name="notification_channel_description_playback_error">Erros durante a reprodução</string>
@@ -1490,12 +1494,11 @@ Language: pt_BR
     <string name="settings_about_privacy_policy">Política de privacidade</string>
     <string name="settings_about_terms_of_serivce">Termos de serviço</string>
     <string name="settings_about_legal">Jurídico e mais</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Classifique-nos</string>
     <string name="settings_about_share_with_friends">Compartilhe com seus amigos</string>
     <string name="collapsed">Recolhido</string>
     <string name="expanded">Expandido</string>
-    <string name="settings_about_share_with_friends_message">Oi! Este é um link para fazer download do aplicativo do Auris. Eu estou gostando muito de usá-lo e acho que talvez você goste também. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Oi! Este é um link para fazer download do aplicativo do Auris. Eu estou gostando muito de usá-lo e acho que talvez você goste também. \nhttps://auris.fm</string>
     <string name="off">Desativado</string>
     <string name="discover_popular_in">Populares em %s</string>
     <string name="discover_popular">Populares</string>
@@ -1622,7 +1625,6 @@ Language: pt_BR
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">Ícone do app</string>
     <string name="settings_podcast_artwork">Arte do podcast</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_auto_up_next_bottom">Último</string>
@@ -1736,6 +1738,7 @@ Language: pt_BR
     <string name="settings_website_link">link do site</string>
     <string name="settings_view">Visualizar</string>
     <string name="settings_version">Versão %1$s (%2$s)</string>
+    <string name="settings_app_icon">Ícone do app</string>
     <string name="settings_use_android_light_dark_mode">Usar modo claro/escuro do Android</string>
     <string name="settings_up_next_tap_summary">Se esta opção estiver ativa, um item na sua lista de Próximos será reproduzido ao tocar nele. Manter pressionado exibirá as opções do episódio.</string>
     <string name="settings_up_next_tap">Reproduzir lista de Próximos com toque</string>
@@ -1805,7 +1808,6 @@ Language: pt_BR
     <string name="settings_learn_more">Saiba mais</string>
     <string name="settings_keep_screen_awake_summary">Se esta opção estiver ativa, a tela não será bloqueada durante a reprodução.</string>
     <string name="settings_keep_screen_awake">Manter a tela acesa</string>
-    <string name="settings_instagram">link do instagram</string>
     <string name="settings_inactive_episodes">Episódios inativos</string>
     <string name="settings_import_opml_toast">Importando podcasts…</string>
     <string name="settings_import_opml_title">Importar OPML</string>

@@ -41,10 +41,9 @@ import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.shared.AppLifecycleObserver
 import au.com.shiftyjelly.pocketcasts.shared.DownloadStatisticsReporter
+import au.com.shiftyjelly.pocketcasts.ui.TermsHoldActionHandler
 import au.com.shiftyjelly.pocketcasts.utils.ChainedExceptionHandler
 import au.com.shiftyjelly.pocketcasts.utils.TimberDebugTree
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBufferTree
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBufferUncaughtExceptionHandler
@@ -112,6 +111,8 @@ class PocketCastsApplication :
     @Inject lateinit var modelDownloadLauncher: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadLauncher
 
     @Inject lateinit var guidedTryStartup: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStartup
+
+    @Inject lateinit var termsHoldActionHandler: TermsHoldActionHandler
 
     @Inject @ProcessLifecycle
     lateinit var processLifecycleOwner: LifecycleOwner
@@ -199,6 +200,11 @@ class PocketCastsApplication :
         // Guided first try (Onboarding): watch for the models finishing in the
         // background to offer the try by notification.
         guidedTryStartup.start()
+        // Updated-terms hold (docs/specs/accounts.md, After "Not now"): the app-lifetime
+        // decision for a held action — the foreground opens the notice, the background
+        // posts its one notification — lives outside any activity, which is stopped
+        // exactly when the background branch matters.
+        termsHoldActionHandler.start(applicationScope)
         processLifecycleOwner.lifecycle.addObserver(
             object : androidx.lifecycle.DefaultLifecycleObserver {
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {

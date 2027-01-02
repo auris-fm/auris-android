@@ -1071,6 +1071,10 @@ Language: sv_SE
     <string name="bookmark_notification_title_added">Bokmärke tillagt</string>
     <string name="notification_channel_description_bookmark">Visas när ett bokmärke läggs till med hörlurar</string>
     <string name="notification_channel_description_sign_in_error">Visas vid utloggning i bakgrunden när automatisk återinloggning inte är möjlig</string>
+    <string name="notification_channel_description_terms_hold">Visas när du först behöver godkänna de uppdaterade villkoren innan assistenten och synkroniseringen fortsätter</string>
+    <string name="terms_hold_notification_title">Godkänn de uppdaterade villkoren</string>
+    <string name="terms_hold_notification_text">Assistenten och synkroniseringen väntar på ditt godkännande. Öppna Auris för att godkänna.</string>
+    <string name="settings_terms_hold_row">Godkänn de uppdaterade villkoren för att använda assistenten och synkronisering</string>
     <string name="notification_channel_description_podcast_import">Importera podcastsamlingar</string>
     <string name="notification_channel_description_playback">Visas när Auris spelar upp ljud</string>
     <string name="notification_channel_description_playback_error">Fel vid uppspelning</string>
@@ -1490,9 +1494,8 @@ Language: sv_SE
     <string name="settings_about_privacy_policy">Integritetspolicy</string>
     <string name="settings_about_terms_of_serivce">Användarvillkor</string>
     <string name="settings_about_legal">Juridisk information med mera</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Betygsätt oss</string>
-    <string name="settings_about_share_with_friends_message">Hej! Här är en länk för att ladda ner Auris-appen. Jag tycker att den är jättebra och tänkte att du också skulle gilla den. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Hej! Här är en länk för att ladda ner Auris-appen. Jag tycker att den är jättebra och tänkte att du också skulle gilla den. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Dela med vänner</string>
     <string name="collapsed">Minimerad</string>
     <string name="expanded">Expanderad</string>
@@ -1623,7 +1626,6 @@ Language: sv_SE
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioaktivitet</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">App-ikon</string>
     <string name="settings_podcast_artwork">Podcastomslag</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_auto_up_next_bottom">Botten</string>
@@ -1732,6 +1734,7 @@ Language: sv_SE
     <string name="settings_website_link">webbplatslänk</string>
     <string name="settings_view">Visa</string>
     <string name="settings_version">Version %1$s (%2$s)</string>
+    <string name="settings_app_icon">App-ikon</string>
     <string name="settings_use_android_light_dark_mode">Använd ljust/mörkt läge för Android</string>
     <string name="settings_up_next_tap_summary">Om detta är aktiverat spelas objekt i din Nästa-kö upp om du trycker på dem. En lång tryckning visar avsnittsalternativen.</string>
     <string name="settings_up_next_tap">Spela upp nästa avsnitt vid tryckning</string>
@@ -1797,7 +1800,6 @@ Language: sv_SE
     <string name="settings_learn_more">Lär dig mer</string>
     <string name="settings_keep_screen_awake_summary">Om detta är aktiverat låses inte skärmen under uppspelning.</string>
     <string name="settings_keep_screen_awake">Håll skärmen vaken</string>
-    <string name="settings_instagram">instagram-länk</string>
     <string name="settings_inactive_episodes">Inaktiva avsnitt</string>
     <string name="settings_import_opml_title">Importera OPML</string>
     <string name="settings_import_opml_stop">Stoppa</string>

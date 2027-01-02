@@ -94,18 +94,21 @@ val spotlessPreCommitFiles = providers.gradleProperty("spotlessPreCommitFiles").
             .map { rootProject.file(it) }
             .filter { it.isFile }
     }
+// The Kotlin source roots spotless owns: the app, every module, and the automotive, tv and wear
+// sources kept for upstream merges (not built; see settings.gradle.kts).
+val spotlessKotlinSourceRoots = listOf("app/src/", "automotive/src/", "modules/", "tv/src/", "wear/src/")
 val spotlessPreCommitKotlinFiles = spotlessPreCommitFiles?.filter { file ->
     val path = file.relativeTo(rootDir).invariantSeparatorsPath
     path.endsWith(".kt") &&
         "/uniffi/" !in path &&
         "/.cxx/" !in path &&
-        (
-            path.startsWith("app/src/") ||
-                path.startsWith("automotive/src/") ||
-                path.startsWith("tv/src/") ||
-                path.startsWith("wear/src/") ||
-                (path.startsWith("modules/") && "/src/" in path)
-            )
+        spotlessKotlinSourceRoots.any { root ->
+            if (root.startsWith("modules/")) {
+                path.startsWith(root) && "/src/" in path
+            } else {
+                path.startsWith(root)
+            }
+        }
 }
 val spotlessPreCommitKotlinGradleFiles = spotlessPreCommitFiles?.filter { file ->
     val path = file.relativeTo(rootDir).invariantSeparatorsPath
@@ -118,6 +121,9 @@ spotless {
         "ktlint_standard_multiline-expression-wrapping" to "disabled",
         "ktlint_standard_backing-property-naming" to "disabled",
         "ktlint_function_naming_ignore_when_annotated_with" to "Composable",
+        // ktlint's no-unused-imports rule only runs when enabled in editorconfig config; without
+        // this override unused imports pass the check.
+        "ktlint_standard_no-unused-imports" to "enabled",
     )
     val ktLintConfigComposeOverride = mapOf(
         "ktlint_compose_compositionlocal-allowlist" to "disabled",
@@ -130,11 +136,9 @@ spotless {
             target(
                 fileTree(rootDir) {
                     include(
-                        "app/src/**/*.kt",
-                        "automotive/src/**/*.kt",
-                        "modules/**/src/**/*.kt",
-                        "tv/src/**/*.kt",
-                        "wear/src/**/*.kt",
+                        spotlessKotlinSourceRoots.map { root ->
+                            if (root.startsWith("modules/")) "$root**/src/**/*.kt" else "$root**/*.kt"
+                        },
                     )
                     exclude(
                         "**/build/**",

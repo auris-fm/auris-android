@@ -12,7 +12,6 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
-import org.mockito.kotlin.whenever
 
 /**
  * Year-in-review sync is a hard off in code: it never sends playback history

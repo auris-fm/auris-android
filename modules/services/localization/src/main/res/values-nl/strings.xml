@@ -1071,6 +1071,10 @@ Language: nl
     <string name="bookmark_notification_title_added">Bladwijzer toegevoegd</string>
     <string name="notification_channel_description_bookmark">Wordt weergegeven wanneer bladwijzer wordt toegevoegd met koptelefoon</string>
     <string name="notification_channel_description_sign_in_error">Wordt weergegeven wanneer er op de achtergrond wordt uitgelogd en er niet automatisch opnieuw kan worden ingelogd</string>
+    <string name="notification_channel_description_terms_hold">Wordt getoond wanneer je eerst de bijgewerkte Voorwaarden moet accepteren voordat de assistent en synchronisatie doorgaan</string>
+    <string name="terms_hold_notification_title">Accepteer de bijgewerkte Voorwaarden</string>
+    <string name="terms_hold_notification_text">De assistent en synchronisatie wachten op je acceptatie. Open Auris om te accepteren.</string>
+    <string name="settings_terms_hold_row">Accepteer de bijgewerkte Voorwaarden om de assistent en synchronisatie te gebruiken</string>
     <string name="notification_channel_description_podcast_import">Podcastverzamelingen importeren</string>
     <string name="notification_channel_description_playback">Wordt weergegeven wanneer Auris audio afspeelt</string>
     <string name="notification_channel_description_playback_error">Fouten tijdens playback</string>
@@ -1490,9 +1494,8 @@ Language: nl
     <string name="settings_about_privacy_policy">Privacybeleid</string>
     <string name="settings_about_terms_of_serivce">Servicevoorwaarden</string>
     <string name="settings_about_legal">Juridisch en meer</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Beoordeel ons</string>
-    <string name="settings_about_share_with_friends_message">Hallo! Alsjeblieft, een downloadlink voor de Auris-app. Ik vind hem geweldig en ik dacht, jij vast ook. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Hallo! Alsjeblieft, een downloadlink voor de Auris-app. Ik vind hem geweldig en ik dacht, jij vast ook. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Delen met vrienden</string>
     <string name="collapsed">Ingevouwen</string>
     <string name="expanded">Uitgeklapt</string>
@@ -1623,7 +1626,6 @@ Language: nl
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioactiviteit</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">App-pictogram</string>
     <string name="settings_podcast_artwork">Podcast-artwork</string>
     <string name="settings_theme">Thema</string>
     <string name="settings_auto_up_next_bottom">Onder</string>
@@ -1733,6 +1735,7 @@ Language: nl
     <string name="settings_website_link">websitelink</string>
     <string name="settings_view">Bekijk</string>
     <string name="settings_version">Versie %1$s (%2$s)</string>
+    <string name="settings_app_icon">App-pictogram</string>
     <string name="settings_use_android_light_dark_mode">Lichte/donkere Android-modus gebruiken</string>
     <string name="settings_up_next_swipe_summary">Als je van links naar rechts swipet op een aflevering, is de standaardactie %s.</string>
     <string name="settings_twitter_link">twitterlink</string>
@@ -1796,7 +1799,6 @@ Language: nl
     <string name="settings_learn_more">Meer weten</string>
     <string name="settings_keep_screen_awake_summary">Indien ingeschakeld, vergrendelt het scherm niet tijdens afspelen.</string>
     <string name="settings_keep_screen_awake">Scherm geactiveerd houden</string>
-    <string name="settings_instagram">instagramlink</string>
     <string name="settings_inactive_episodes">Inactieve afleveringen</string>
     <string name="settings_import_opml_toast">Podcasts worden geïmporteerd…</string>
     <string name="settings_import_opml_title">OPML importeren</string>

@@ -1,24 +1,21 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
+import android.content.Context
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
-import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -120,12 +117,34 @@ class TermsAcceptanceGateTest {
         tokenPathAnswers(acceptance(accessToken = "access-new", termsCurrent = true))
         whenever(accounts.getAccount()).thenReturn(android.accounts.Account("owner", "type"))
         val g = gate()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
         g.updateFromSession(account(termsCurrent = false))
+
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
+        assertFalse(policy.shouldPost())
 
         assertEquals(TermsAcceptanceOutcome.ACCEPTED, g.accept())
 
         verify(accounts).setAccessToken(AccessToken("access-new"))
         assertFalse("the acceptance said terms_current true", g.outdated.value)
+        assertTrue("agreeing ends the hold episode: a later hold may post again", policy.shouldPost())
+    }
+
+    @Test
+    fun `agreeing clears the posted hold notification from the shade`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = androidx.core.app.NotificationManagerCompat.from(context)
+        manager.notify(Settings.NotificationId.TERMS_HOLD.value, androidx.core.app.NotificationCompat.Builder(context, "termsHold").setSmallIcon(android.R.drawable.ic_dialog_info).build())
+        assertTrue("precondition: the hold notification is in the shade", manager.activeNotifications.any { it.id == Settings.NotificationId.TERMS_HOLD.value })
+        tokenPathAnswers(acceptance(accessToken = "access-new", termsCurrent = true))
+        whenever(accounts.getAccount()).thenReturn(android.accounts.Account("owner", "type"))
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+
+        assertEquals(TermsAcceptanceOutcome.ACCEPTED, g.accept())
+
+        assertFalse("the agreed notification must not linger", manager.activeNotifications.any { it.id == Settings.NotificationId.TERMS_HOLD.value })
     }
 
     @Test
@@ -139,12 +158,16 @@ class TermsAcceptanceGateTest {
             android.accounts.Account("someone-else", "type"),
         )
         val g = gate()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
         g.updateFromSession(account(termsCurrent = false))
 
         assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
 
         verify(accounts, org.mockito.kotlin.never()).setAccessToken(any())
         assertTrue("a dropped commit leaves the hold standing", g.outdated.value)
+        assertFalse("a failed acceptance is not an agreement: the cap stands", policy.shouldPost())
     }
 
     @Test
@@ -153,18 +176,27 @@ class TermsAcceptanceGateTest {
         val g = gate()
         g.updateFromSession(account(termsCurrent = false))
 
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
+
         assertEquals(TermsAcceptanceOutcome.STALE, g.accept())
         assertTrue("a refused acceptance does not lift the hold", g.outdated.value)
+        assertFalse("a stale answer is not an agreement: the hold episode continues", policy.shouldPost())
     }
 
     @Test
     fun `a failed acceptance other than 409 propagates and the hold stands`() = runBlocking {
         tokenPathThrows(code = 500)
         val g = gate()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
         g.updateFromSession(account(termsCurrent = false))
 
         assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
         assertTrue(g.outdated.value)
+        assertFalse("a failed acceptance is not an agreement: the cap stands", policy.shouldPost())
     }
 
     @Test
@@ -173,5 +205,16 @@ class TermsAcceptanceGateTest {
         g.updateFromSession(account(termsCurrent = false))
         g.clear()
         assertFalse(g.outdated.value)
+    }
+
+    @Test
+    fun `signing out also resets the hold notification's once-cap`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val g = gate()
+        val policy = TermsHoldNotificationPolicy(context.getSharedPreferences("TermsAcceptance", Context.MODE_PRIVATE))
+        policy.onPosted()
+        assertFalse(policy.shouldPost())
+        g.clear()
+        assertTrue(policy.shouldPost())
     }
 }

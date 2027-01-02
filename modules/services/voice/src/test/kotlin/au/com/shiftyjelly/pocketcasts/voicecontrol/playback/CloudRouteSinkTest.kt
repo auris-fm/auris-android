@@ -2,14 +2,11 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudConversationMode
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteCapabilities
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteContext
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteErrorCodes
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteEvent
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteHint
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudSearchEvidenceItem
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudSearchResults
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport
@@ -34,7 +31,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
@@ -3300,6 +3296,67 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a held turn speaks the terms foreground line, opens the notice, and is never sent`() = runTest {
+        // docs/specs/accounts.md, After "Not now": a turn the phone holds because the account
+        // still owes a terms acceptance is reported as terms_outdated — never sent, never the
+        // generic failure — and the notice opens without waiting for a server answer.
+        val deps = TestDeps(termsOutdated = true)
+
+        val result = deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(
+            VoiceResponse.Spoken("You need to agree to the updated Terms first. I've opened them for you.", "en"),
+            result.feedback,
+        )
+        assertFalse(result.succeeded)
+        assertEquals(0, deps.routeCalls.size)
+        assertEquals(1, deps.termsHoldRequests)
+    }
+
+    @Test
+    fun `a held turn in the background speaks the background line`() = runTest {
+        val deps = TestDeps(termsOutdated = true, appInForeground = false)
+
+        val result = deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(
+            VoiceResponse.Spoken("You need to agree to the updated Terms first. Open Auris to agree.", "en"),
+            result.feedback,
+        )
+        assertEquals(0, deps.routeCalls.size)
+        assertEquals(1, deps.termsHoldRequests)
+    }
+
+    @Test
+    fun `a current-terms turn is not gated by the terms hold`() = runTest {
+        val deps = TestDeps(termsOutdated = false)
+
+        deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(1, deps.routeCalls.size)
+        assertEquals(0, deps.termsHoldRequests)
+    }
+
+    @Test
+    fun `a server terms_outdated refusal speaks the terms line and raises the notice`() = runTest {
+        // The server refused the sent turn with terms_outdated: the same two lines as a
+        // phone-held turn, plus the notice/notification signal, never the generic apology.
+        val deps = TestDeps(
+            events = flowOf(CloudRouteEvent.Error(CloudRouteErrorCodes.TERMS_OUTDATED, "")),
+        )
+
+        val result = deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals(
+            VoiceResponse.Spoken("You need to agree to the updated Terms first. I've opened them for you.", "en"),
+            result.feedback,
+        )
+        assertFalse(result.succeeded)
+        assertEquals(1, deps.routeCalls.size)
+        assertEquals(1, deps.termsHoldRequests)
+    }
+
+    @Test
     fun `a signed-in turn refused unauthorized refreshes silently with the generic line`() = runTest {
         // Signed in, but the route rejects the credential: the silent refresh and a re-send are
         // the contract's answer (cloud-assistant.md classifies unauthorized as Generic), so the
@@ -4997,6 +5054,12 @@ class CloudRouteSinkTest {
         var hostPlaying: Boolean = true,
         /** Whether a signed-in account backs the turn (docs/specs/onboarding.md gate). */
         var signedIn: Boolean = true,
+        /** Whether the signed-in account still owes a terms acceptance (docs/specs/accounts.md). */
+        var termsOutdated: Boolean = false,
+        /** Whether the app is in the foreground while the turn runs; picks the terms line. */
+        var appInForeground: Boolean = true,
+        /** Times the sink raised the updated-terms notice/notification; observed by the hold cases. */
+        var termsHoldRequests: Int = 0,
         /** Times the sink asked for the sign-in sheet; observed by the signed-out cases. */
         var signInRequests: Int = 0,
 
@@ -5111,6 +5174,9 @@ class CloudRouteSinkTest {
             currentLocale = localeProvider,
             isHostPlaying = { host.playing },
             isSignedIn = { signedIn },
+            isTermsOutdated = { termsOutdated },
+            isAppInForeground = { appInForeground },
+            onTermsHoldEncountered = { termsHoldRequests += 1 },
             onSignInRequired = { signInRequests += 1 },
             elapsedNowMs = { wallClockMs },
             onsetClockNowMs = { wallClockMs },

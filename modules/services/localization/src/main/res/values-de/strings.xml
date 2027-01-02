@@ -1071,6 +1071,10 @@ Language: de
     <string name="bookmark_notification_title_added">Lesezeichen hinzugefügt</string>
     <string name="notification_channel_description_bookmark">Wird angezeigt, wenn ein Lesezeichen mit Kopfhörern hinzugefügt wurde</string>
     <string name="notification_channel_description_sign_in_error">Wird angezeigt, wenn du dich im Hintergrund abgemeldet hast und dich nicht automatisch erneut anmelden kannst</string>
+    <string name="notification_channel_description_terms_hold">Erscheint, wenn du den aktualisierten Nutzungsbedingungen zuerst zustimmen musst, bevor Assistent und Sync weiterlaufen</string>
+    <string name="terms_hold_notification_title">Aktualisierten Nutzungsbedingungen zustimmen</string>
+    <string name="terms_hold_notification_text">Assistent und Sync warten auf deine Zustimmung. Öffne Auris, um zuzustimmen.</string>
+    <string name="settings_terms_hold_row">Stimme den aktualisierten Nutzungsbedingungen zu, um Assistent und Sync zu nutzen</string>
     <string name="notification_channel_description_podcast_import">Podcast-Sammlungen importieren</string>
     <string name="notification_channel_description_playback">Wird angezeigt, während Auris eine Audiodatei abspielt</string>
     <string name="notification_channel_description_playback_error">Fehler bei der Wiedergabe</string>
@@ -1490,12 +1494,11 @@ Language: de
     <string name="settings_about_privacy_policy">Datenschutzerklärung</string>
     <string name="settings_about_terms_of_serivce">Geschäftsbedingungen</string>
     <string name="settings_about_legal">Rechtliches und mehr</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Bewerte uns</string>
     <string name="settings_about_share_with_friends">Mit Freunden teilen</string>
     <string name="collapsed">Ausgeblendet</string>
     <string name="expanded">Erweitert</string>
-    <string name="settings_about_share_with_friends_message">Hallo! Hier ist ein Link zum Herunterladen der Auris-App. Mir gefällt sie sehr gut und ich dachte, sie könnte dir auch gefallen.\nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Hallo! Hier ist ein Link zum Herunterladen der Auris-App. Mir gefällt sie sehr gut und ich dachte, sie könnte dir auch gefallen.\nhttps://auris.fm</string>
     <string name="off">Aus</string>
     <string name="discover_popular_in">Beliebt in %s</string>
     <string name="discover_popular">Beliebt</string>
@@ -1621,7 +1624,6 @@ Language: de
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">App-Icon</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_whats_new_done">Fertig</string>
     <string name="plus_month">Monat</string>
@@ -1703,6 +1705,7 @@ Language: de
     <string name="settings_website_link">Website-Link</string>
     <string name="settings_view">Ansehen</string>
     <string name="settings_version">Version %1$s (%2$s)</string>
+    <string name="settings_app_icon">App-Icon</string>
     <string name="settings_twitter_link">Twitter-Link</string>
     <string name="settings_title_help">Hilfe &amp; Feedback</string>
     <string name="settings_title_excluded_podcasts">Ausgeschlossene Podcasts</string>
@@ -1740,7 +1743,6 @@ Language: de
     <string name="settings_notifications_new_episodes">Neue Folgen</string>
     <string name="settings_lock_image">Sperrbild</string>
     <string name="settings_learn_more">Weitere Informationen</string>
-    <string name="settings_instagram">Instagram-Link</string>
     <string name="settings_inactive_episodes">Inaktive Folgen</string>
     <string name="settings_import_opml_toast">Podcasts werden importiert …</string>
     <string name="settings_import_opml_title">OPML importieren</string>

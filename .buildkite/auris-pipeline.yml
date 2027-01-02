@@ -68,8 +68,11 @@ steps:
     # minutes. Same pipeline, so the secrets' main-branch-only policy
     # still applies; the step now reads the Play service account from
     # the secret store like the R2 keys it already reads there.
+    # linux-small (2 vCPU, 4 GB RAM, 47 GB disk) is enough: the step
+    # runs no Gradle, and the image (2.6 GB) plus tools, gems and the
+    # APK stay well under 5 GB.
     agents:
-      queue: linux-medium
+      queue: linux-small
     # Same pinned image as the other hosted Android jobs: known tool
     # versions (ruby, rclone, build-tools, JDK) instead of whatever the
     # bare agent happens to have. `mount-buildkite-agent` (on by default

@@ -306,6 +306,48 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
+     * The same hold-back as `refusal then terminal`, with the TERMS code: the interrupted
+     * turn's `terms_outdated` terminal lands after its failure was already reported by the
+     * refused interrupt's discard — the error arm takes the SILENT branch, and the
+     * updated-terms notice/notification signal never fires (docs/specs/accounts.md, After
+     * "Not now": the signal only rides a refusal THIS arm actually rendered).
+     */
+    @Test
+    fun `a terms_outdated terminal on an already-reported turn stays silent and raises no notice`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        var termsHoldRequests = 0
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = false,
+            onTermsHold = { termsHoldRequests += 1 },
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
+
+        // The late terms_outdated terminal: already reported by the interrupt discard —
+        // silent, and no notice signal.
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.TERMS_OUTDATED, message = ""))
+        assertEquals(VoiceResponse.Silent, withTimeout(10_000) { feedbackA.await() })
+        assertEquals("an already-reported refusal must not re-offer the notice", 0, termsHoldRequests)
+    }
+
+    /**
      * REFUSAL, THEN TERMINAL, THEN THE FOLLOW-UP: the refusal records its claim on the HELD
      * settlement, so the terminal that lands before any successor consumed the obligation
      * KEEPS that claim and stays silent — then the follow-up's earcon is the one failure.
@@ -2383,6 +2425,8 @@ private class CloudRouteSinkBargeInDeps(
     admissionOverride: CloudConversationAdmission? = null,
     /** The host's playing state, read live: a hold test flips it as the mock pause lands. */
     val hostPlaying: () -> Boolean = { true },
+    /** The terms-hold signal, for the cases that must (or must not) raise it. */
+    var onTermsHold: () -> Unit = {},
 ) {
     val conversationAdmission = admissionOverride ?: CloudConversationAdmission()
 
@@ -2441,6 +2485,7 @@ private class CloudRouteSinkBargeInDeps(
         currentPlaybackPositionMs = { 50_000 },
         audioPlayer = audioPlayer,
         transportFactory = factory,
+        onTermsHoldEncountered = { onTermsHold() },
     )
 }
 

@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.profile.whatsnew
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

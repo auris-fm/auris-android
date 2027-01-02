@@ -18,7 +18,6 @@ import dagger.hilt.components.SingletonComponent
 import java.io.File
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
-import timber.log.Timber
 
 /**
  * Production construction of the queue and the one uploader loop.

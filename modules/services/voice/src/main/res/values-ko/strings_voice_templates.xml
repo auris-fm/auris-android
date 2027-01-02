@@ -7,7 +7,10 @@
     <string name="voice_cloud_error_conversation_expired">그 대화는 종료되었습니다.</string>
     <string name="voice_cloud_error_answer_unavailable">죄송합니다. 지금은 답변드리지 못했습니다. 다시 시도해 주세요.</string>
     <string name="voice_cloud_error_generic">죄송합니다. 그 요청을 완료하지 못했습니다.</string>
-    <string name="voice_sign_in_required">이렇게 물어보려면 로그인이 필요해요.</string>
+        <!-- The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"). -->
+    <string name="voice_terms_outdated_foreground">먼저 업데이트된 약관에 동의해야 해요. 약관을 열어드렸어요.</string>
+    <string name="voice_terms_outdated_background">먼저 업데이트된 약관에 동의해야 해요. 동의하려면 Auris를 열어 주세요.</string>
+<string name="voice_sign_in_required">이렇게 물어보려면 로그인이 필요해요.</string>
     <!-- Cloud error lines, taken verbatim from the iOS copy so both apps say the same thing.
          Dedicated strings, not array entries: an array entry cannot be overridden per locale. -->
     <string name="voice_cloud_error_no_answer">죄송합니다. 그에 대한 답을 찾지 못했습니다. 다른 방식으로 물어봐 주세요.</string>

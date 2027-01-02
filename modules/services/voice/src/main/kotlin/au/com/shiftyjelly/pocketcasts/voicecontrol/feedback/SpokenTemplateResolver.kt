@@ -120,6 +120,11 @@ class SpokenTemplateResolver(
             templates[KEY_FEEDBACK_READBACK] = resources.getString(R.string.voice_feedback_readback)
             templates[KEY_FEEDBACK_SENT] = resources.getString(R.string.voice_feedback_sent)
             templates[KEY_FEEDBACK_FAILED] = resources.getString(R.string.voice_feedback_failed)
+            // The terms hold speaks by VISIBILITY (docs/specs/accounts.md, After "Not now"): a
+            // foreground turn says the notice was opened, a background one says to open Auris.
+            // Overlaid like the lines above so each locale's translation is spoken.
+            templates[KEY_TERMS_OUTDATED_FOREGROUND] = resources.getString(R.string.voice_terms_outdated_foreground)
+            templates[KEY_TERMS_OUTDATED_BACKGROUND] = resources.getString(R.string.voice_terms_outdated_background)
             // EVERY cloud error line is overlaid from its own string resource, for the same reason:
             // an array entry cannot be overridden per locale without redefining the whole array, so
             // these codes spoke English to every non-English speaker while the lines above them were
@@ -169,5 +174,7 @@ class SpokenTemplateResolver(
         private const val KEY_FEEDBACK_READBACK = "feedback.readback"
         private const val KEY_FEEDBACK_SENT = "feedback.sent"
         private const val KEY_FEEDBACK_FAILED = "feedback.failed"
+        private const val KEY_TERMS_OUTDATED_FOREGROUND = "general.terms_outdated_foreground"
+        private const val KEY_TERMS_OUTDATED_BACKGROUND = "general.terms_outdated_background"
     }
 }

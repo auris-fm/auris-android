@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
-import javax.inject.Singleton
-
 /**
  * Supplies the bearer token for every cloud call.
  *

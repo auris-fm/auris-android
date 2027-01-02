@@ -9,7 +9,6 @@ import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 @Stable
 class SearchFieldState(

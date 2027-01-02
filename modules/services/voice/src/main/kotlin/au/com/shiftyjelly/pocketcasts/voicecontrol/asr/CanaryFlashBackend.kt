@@ -212,11 +212,14 @@ class CanaryFlashBackend @Inject constructor(
     companion object {
         // INT8 export of NVIDIA canary-180m-flash (en/de/es/fr), confirmed on HuggingFace:
         // csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8
-        // PINNED REVISION (reviewer 704ef15a): resolve/main is mutable and the upstream export has
-        // no version tags, so the base URL names the exact repo commit the artifacts were verified
-        // at (9077164e0d3dd1d5353743e89ceaa1d3a770838c) — the LFS oids below pin file content.
+        // Hosted on the project's own R2 bucket (download.auris.fm): a byte-identical copy of the
+        // exact upstream repo commit the artifacts were verified at
+        // (9077164e0d3dd1d5353743e89ceaa1d3a770838c) — the LFS oids below still pin file content.
         private const val CANARY_BASE_URL =
-            "https://hf-mirror.com/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/resolve/9077164e0d3dd1d5353743e89ceaa1d3a770838c"
+            "https://download.auris.fm/asr/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/9077164e0d3dd1d5353743e89ceaa1d3a770838c"
+
+        @VisibleForTesting
+        internal fun modelBaseUrl() = CANARY_BASE_URL
         private const val CANARY_ENCODER_FILENAME = "encoder.int8.onnx"
         private const val CANARY_DECODER_FILENAME = "decoder.int8.onnx"
         private const val CANARY_TOKENS_FILENAME = "tokens.txt"

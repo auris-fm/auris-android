@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
@@ -103,12 +105,25 @@ class TermsAcceptanceGate @Inject constructor(
         // commit reads as a failure — the hold stands and the notice returns.
         if (!committed) return TermsAcceptanceOutcome.FAILED
         updateFromSession(acceptance.account)
+        // The hold ended with an agreement: a later hold episode may post its notification
+        // again — the once-cap describes one hold, not the app's lifetime.
+        resetNotificationCap()
         return TermsAcceptanceOutcome.ACCEPTED
     }
 
     /** Signing out ends the account's terms state; the next sign-in is a new server answer. */
     fun clear() {
         setOutdated(false)
+        // The hold ended with the account: a later hold episode may post its notification
+        // again — the once-cap describes one hold, not the app's lifetime.
+        resetNotificationCap()
+    }
+
+    private fun resetNotificationCap() {
+        // The posted notification's text is "Open Auris to agree"; once agreed it must not
+        // linger in the shade with a tap that does nothing any more.
+        NotificationManagerCompat.from(context).cancel(Settings.NotificationId.TERMS_HOLD.value)
+        TermsHoldNotificationPolicy(context.getSharedPreferences(TermsHoldNotificationPolicy.PREFS_NAME, Context.MODE_PRIVATE)).onNoticeOpened()
     }
 
     private fun setOutdated(value: Boolean) {

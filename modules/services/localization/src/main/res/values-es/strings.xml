@@ -1071,6 +1071,10 @@ Language: es
     <string name="bookmark_notification_title_added">Se ha añadido un marcador</string>
     <string name="notification_channel_description_bookmark">Se muestra cuando se añade un marcador utilizando auriculares</string>
     <string name="notification_channel_description_sign_in_error">Se muestra cuando se cierra la sesión en segundo plano y no se puede volver a iniciar sesión automáticamente</string>
+    <string name="notification_channel_description_terms_hold">Aparece cuando tienes que aceptar los Términos actualizados antes de que continúen el asistente y la sincronización</string>
+    <string name="terms_hold_notification_title">Aceptar los Términos actualizados</string>
+    <string name="terms_hold_notification_text">El asistente y la sincronización esperan tu aceptación. Abre Auris para aceptarlos.</string>
+    <string name="settings_terms_hold_row">Acepta los Términos actualizados para usar el asistente y la sincronización</string>
     <string name="notification_channel_description_podcast_import">Importar colecciones de podcast</string>
     <string name="notification_channel_description_playback">Se muestra mientras Auris está reproduciendo audio</string>
     <string name="notification_channel_description_playback_error">Errores durante la reproducción</string>
@@ -1488,13 +1492,12 @@ Language: es
     <string name="settings_about_acknowledgements">Agradecimientos</string>
     <string name="settings_about_privacy_policy">Política de privacidad</string>
     <string name="settings_about_legal">Legal y otros</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Puntúanos</string>
     <string name="collapsed">Cerrado</string>
     <string name="expanded">Ampliado</string>
     <string name="settings_about_website">Sitio web</string>
     <string name="settings_about_terms_of_serivce">Condiciones del servicio</string>
-    <string name="settings_about_share_with_friends_message">¡Hola! A continuación, encontrarás un enlace para descargar Auris. Esta aplicación me está gustando mucho y creo que a ti también te puede interesar. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">¡Hola! A continuación, encontrarás un enlace para descargar Auris. Esta aplicación me está gustando mucho y creo que a ti también te puede interesar. \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">Compártela con tus amigos</string>
     <string name="off">Off</string>
     <string name="discover_popular_in">Popular en %s</string>
@@ -1621,7 +1624,6 @@ Language: es
     <string name="settings_theme_classic">Clásico</string>
     <string name="settings_theme_dark">Oscuro</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">Icono de la aplicación</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_auto_up_next_bottom">Abajo</string>
     <string name="error_unable_to_cast_local">No se puede emitir el archivo local</string>
@@ -1729,6 +1731,7 @@ Language: es
     <string name="settings_website_link">enlace del sitio web</string>
     <string name="settings_view">Ver</string>
     <string name="settings_version">Versión %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icono de la aplicación</string>
     <string name="settings_use_android_light_dark_mode">Usar el modo oscuro o claro de Android</string>
     <string name="settings_up_next_tap_summary">Si se activa esta opción, se reproducirá el elemento cuando lo toques en la cola de A continuación. Si lo mantienes pulsado, se mostrarán las opciones del episodio.</string>
     <string name="settings_up_next_tap">Reproducir episodio de A continuación al tocar</string>
@@ -1794,7 +1797,6 @@ Language: es
     <string name="settings_learn_more">Aprender más</string>
     <string name="settings_keep_screen_awake_summary">Si se activa esta opción, la pantalla no se bloqueará mientras se reproduzca algo.</string>
     <string name="settings_keep_screen_awake">Mantener la pantalla activa</string>
-    <string name="settings_instagram">enlace de instagram</string>
     <string name="settings_inactive_episodes">Episodios inactivos</string>
     <string name="settings_import_opml_toast">Importando podcasts…</string>
     <string name="settings_import_opml_title">Importar OPML</string>

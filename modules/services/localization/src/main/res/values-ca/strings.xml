@@ -1075,6 +1075,10 @@ Language: ca
     <string name="notification_channel_description_download">Es mostra mentre Pocket Cast està descarregat episodis</string>
     <string name="notification_channel_description_bookmark">Mostra quan s\'afegeix un marcador utilitzant uns auriculars</string>
     <string name="notification_channel_description_sign_in_error">Es mostra quan es tanca la sessió en segon pla i no es pot tornar a iniciar sessió automàticament</string>
+    <string name="notification_channel_description_terms_hold">Apareix quan has d\'acceptar les Condicions actualitzades abans de continuar amb l\'assistència i la sincronització</string>
+    <string name="terms_hold_notification_title">Accepta les Condicions actualitzades</string>
+    <string name="terms_hold_notification_text">L\'assistència i la sincronització esperen la teva acceptació. Obre Auris per acceptar-les.</string>
+    <string name="settings_terms_hold_row">Accepta les Condicions actualitzades per fer servir l\'assistència i la sincronització</string>
     <string name="notification_channel_description_podcast_import">Importa col·leccions de pòdcasts</string>
     <string name="bookmark">Marcador</string>
     <string name="details">Notes</string>
@@ -1490,12 +1494,11 @@ Language: ca
     <string name="settings_about_website">Pàgina web</string>
     <string name="settings_about_privacy_policy">Política de privadesa</string>
     <string name="settings_about_legal">Legal i altres</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Puntua\'ns</string>
     <string name="collapsed">Col·lapsat</string>
     <string name="expanded">Expandit</string>
     <string name="settings_about_share_with_friends">Comparteix amb amics</string>
-    <string name="settings_about_share_with_friends_message">Ei! Aquí tens un enllaç per a descarregar l\'app Auris. Realment m\'està agradant i he pensat que a tu també et podria agradar. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Ei! Aquí tens un enllaç per a descarregar l\'app Auris. Realment m\'està agradant i he pensat que a tu també et podria agradar. \nhttps://auris.fm</string>
     <string name="discover_popular">Popular</string>
     <string name="discover_top">Primer</string>
     <string name="episode_bonus">Bonus</string>
@@ -1624,7 +1627,6 @@ Language: ca
     <string name="plus_thanks_for_your_support_bang">Gràcies pel teu suport!</string>
     <string name="plus_year">any</string>
     <string name="plus_yearly">Per any</string>
-    <string name="settings_app_icon">Icona de l\'aplicació</string>
     <string name="settings_apply_to_existing_podcasts">Ho aplico a tots els pòdcasts actuals?</string>
     <string name="settings_auto_archive_no_starred_summary">Els episodis destacats no s\'arxivaran</string>
     <string name="settings_auto_archive_starred_summary">Els episodis destacats s\'arxivaran automàticament</string>
@@ -1723,6 +1725,7 @@ Language: ca
     <string name="settings_auto_up_next_podcasts">Afegir pòdcasts automàticament</string>
     <string name="settings_website_link">enllaç del lloc web</string>
     <string name="settings_version">Versió %1$s (%2$s)</string>
+    <string name="settings_app_icon">Icona de l\'aplicació</string>
     <string name="settings_use_android_light_dark_mode">Empra el mode clar/fosc d\'Android</string>
     <string name="settings_refresh_artwork_message">Auris està actualitzant totes les imatges dels pòdcasts. Aquesta acció es farà en segon pla i és possible que tardi una mica de temps.</string>
     <string name="settings_refresh_all_podcast_artwork">Refresca totes les caràtules dels pòdcasts</string>
@@ -1736,7 +1739,6 @@ Language: ca
     <string name="settings_notification_vibrate">Vibra quan</string>
     <string name="settings_notification_actions_title">Selecciona 3 accions</string>
     <string name="settings_notification_sound_summary">Ha sonat el so de la notificació.</string>
-    <string name="settings_instagram">enllaç d\'Instagram</string>
     <string name="settings_inactive_episodes">Episodis inactius</string>
     <string name="settings_import_opml_progress">%1$d de %2$d pòdcasts</string>
     <string name="settings_import_choose_file">Tria un fitxer OPML.</string>

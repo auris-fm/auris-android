@@ -14,7 +14,6 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.FilePost
 import au.com.shiftyjelly.pocketcasts.servers.sync.PodcastEpisodesResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.UserChangeResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceTokenResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
 import com.automattic.eventhorizon.EventHorizon
@@ -229,6 +228,9 @@ class SyncManagerImplTest {
             }
         }
         org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+        // The central hold raises no notice signal (docs/specs/accounts.md, After "Not now"):
+        // it also serves automatic background sync, and only a USER-started held action —
+        // the cloud voice gate or a manual-sync gesture — may re-offer the notice.
     }
 
     @Test

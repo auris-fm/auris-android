@@ -33,12 +33,16 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsDialogGuard
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldNotification
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNoticeOpener
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
-import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsNoticePresenter
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
@@ -82,6 +86,14 @@ class AccountDetailsFragment : BaseFragment() {
 
     @Inject lateinit var settings: Settings
 
+    @Inject lateinit var termsNoticeOpener: TermsNoticeOpener
+
+    @Inject lateinit var termsAcceptanceGate: TermsAcceptanceGate
+
+    @Inject lateinit var termsDialogGuard: TermsDialogGuard
+
+    @Inject lateinit var termsHoldNotification: TermsHoldNotification
+
     @Inject lateinit var upNextQueue: UpNextQueue
 
     @Inject lateinit var userEpisodeManager: UserEpisodeManager
@@ -108,7 +120,7 @@ class AccountDetailsFragment : BaseFragment() {
         val termsNotice = accountViewModel.termsNotice.collectAsState(initial = TermsNotice.Hidden).value
         LaunchedEffect(termsNotice) {
             if (termsNotice != TermsNotice.Hidden) {
-                showTermsUpdatedDialog(stale = termsNotice is TermsNotice.Stale)
+                showTermsUpdatedDialog()
             }
         }
 
@@ -321,12 +333,29 @@ class AccountDetailsFragment : BaseFragment() {
         activity?.onBackPressedDispatcher?.onBackPressed()
     }
 
-    private fun showTermsUpdatedDialog(stale: Boolean) {
-        TermsUpdatedDialog.show(
-            context = requireContext(),
-            stale = stale,
-            onAgree = { accountViewModel.acceptUpdatedTerms() },
-            onNotNow = { accountViewModel.dismissTermsNotice() },
-        )
+    private fun showTermsUpdatedDialog() {
+        // The one door to the notice (docs/specs/accounts.md, After "Not now") is the shared
+        // guarded opener, which MainActivity collects. A host WITHOUT a MainActivity
+        // (automotive: handler never started, nothing consumes the request) would dead-end,
+        // so it hosts the notice's shared TermsNoticePresenter itself — same dialog, same
+        // guard, same cap release and Agree/stale/failure arms.
+        if (Util.isAutomotive(requireContext())) {
+            // Automotive runs no MainActivity: the pending request would have no consumer,
+            // so the screen hosts the notice's own one flow itself.
+            termsNoticePresenter.show()
+            return
+        }
+        // Every other host is MainActivity, whose STARTED collector consumes the request.
+        termsNoticeOpener.requestOpen()
     }
+
+    private val termsNoticePresenter: TermsNoticePresenter
+        get() = TermsNoticePresenter(
+            context = requireContext(),
+            scope = viewLifecycleOwner.lifecycleScope,
+            lifecycleOwner = viewLifecycleOwner,
+            termsAcceptanceGate = termsAcceptanceGate,
+            termsHoldNotification = termsHoldNotification,
+            termsDialogGuard = termsDialogGuard,
+        )
 }

@@ -3,14 +3,10 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.feedback
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
-import android.media.MediaPlayer
 import androidx.annotation.VisibleForTesting
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
 import java.io.InputStream
-import javax.inject.Inject
-import kotlin.math.roundToInt
 import timber.log.Timber
 
 /**

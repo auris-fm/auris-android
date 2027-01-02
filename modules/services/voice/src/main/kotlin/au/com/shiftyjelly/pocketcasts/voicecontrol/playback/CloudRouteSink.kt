@@ -12,10 +12,10 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnRoute
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
-import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudIdentity
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Kind
@@ -25,8 +25,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmation
 import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.PendingConfirmationStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.ResolvedSpokenLine
-import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.SignInRequestSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
@@ -36,7 +36,6 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +53,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import timber.log.Timber
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics as Trace
 
@@ -155,6 +153,21 @@ class CloudRouteSink internal constructor(
      */
     private val onTermsOutdated: (() -> Unit)? = null,
     /**
+     * Whether the signed-in account still owes a terms acceptance (docs/specs/accounts.md,
+     * After "Not now"). Read at the turn's entry, like the signed-out gate: the app already
+     * knows the hold, so a cloud-bound turn is refused on the phone without waiting for a
+     * server answer — no request is sent.
+     */
+    private val isTermsOutdated: () -> Boolean = { false },
+    /** Whether the app is in the foreground while the turn runs; it picks the terms line. */
+    private val isAppInForeground: () -> Boolean = { true },
+    /**
+     * The held action happened: the phone refused a cloud-bound turn (or the server answered
+     * `terms_outdated`). The app raises the updated-terms notice — opens it in the foreground,
+     * posts its one background notification otherwise (docs/specs/accounts.md, After "Not now").
+     */
+    private val onTermsHoldEncountered: () -> Unit = {},
+    /**
      * Emits on every user-initiated seek or skip outside the voice path, so a pending seek
      * correction stands down instead of yanking playback out of the user's hand.
      */
@@ -225,6 +238,10 @@ class CloudRouteSink internal constructor(
         // forces the gate's graph edge on construction and tests construct without Hilt. The
         // callback is derived here, not injected as a lambda — Dagger cannot provide one.
         termsAcceptanceGate: dagger.Lazy<TermsAcceptanceGate>? = null,
+        // Production wiring for [isAppInForeground]: the terms hold line follows the app's
+        // visibility (docs/specs/accounts.md, After "Not now"); optional like the other lazy
+        // seams so tests construct without Hilt.
+        foregroundStateMonitor: ForegroundStateMonitor? = null,
         // Production wiring for [isSignedIn] and [onSignInRequired], same lazy pattern as the
         // terms gate: tests construct without Hilt; Dagger cannot provide a lambda.
         syncManager: dagger.Lazy<SyncManager>? = null,
@@ -233,6 +250,8 @@ class CloudRouteSink internal constructor(
         // and the voice feedback send path: the same FeedbackSender the form uses.
         pendingConfirmations: PendingConfirmationStore = PendingConfirmationStore(),
         feedbackSender: dagger.Lazy<FeedbackSender>? = null,
+        // Production wiring for [onTermsHoldEncountered], same lazy pattern.
+        termsHoldActionSignal: dagger.Lazy<TermsHoldActionSignal>? = null,
     ) : this(
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,
@@ -263,6 +282,9 @@ class CloudRouteSink internal constructor(
         seekCorrectionScope = seekCorrectionScope,
         earlyConnectionOpener = earlyConnectionOpener,
         onTermsOutdated = termsAcceptanceGate?.let { lazy -> { lazy.get().markOutdated() } },
+        isTermsOutdated = { termsAcceptanceGate?.get()?.outdated?.value ?: false },
+        isAppInForeground = { foregroundStateMonitor?.isInForeground?.value ?: true },
+        onTermsHoldEncountered = { termsHoldActionSignal?.get()?.request() },
         isSignedIn = { syncManager?.get()?.isLoggedIn() ?: true },
         onSignInRequired = { signInRequestSignal?.get()?.request() },
     )
@@ -739,6 +761,31 @@ class CloudRouteSink internal constructor(
             // The reply cannot reach the cloud: the pending flow is cancelled and nothing executes
             // (voice-intents.md > Multi-turn and Confirmation).
             cancelPendingBecauseReplyNeverDispatched("signed_out", pendingAtStart)
+            return CloudTurnResult(
+                feedback = if (resolved.text.isBlank()) {
+                    VoiceResponse.Earcon(EarconId.ERROR)
+                } else {
+                    VoiceResponse.Spoken(resolved.text, resolved.languageTag)
+                },
+                action = CloudRouteActionOutcome.None,
+                succeeded = false,
+            )
+        }
+
+        // TERMS HOLD GATE (docs/specs/accounts.md, After "Not now"): the app already knows the
+        // account owes a terms acceptance, so a cloud-bound turn is refused HERE — no request is
+        // sent — and reported as `terms_outdated`, never as the generic or authentication
+        // failure. The line follows the app's visibility: foreground says the notice was opened
+        // (and the notice opens via [onTermsHoldEncountered]); background says to open Auris,
+        // where the notice returns on the next launch. A turn handled fully on the phone never
+        // reaches this gate and opens nothing.
+        if (isTermsOutdated()) {
+            val resolved = resolveLocalizedLine(
+                if (isAppInForeground()) KEY_TERMS_OUTDATED_FOREGROUND else KEY_TERMS_OUTDATED_BACKGROUND,
+                prepared?.sourceLanguage ?: uiLanguage,
+            )
+            onTermsHoldEncountered()
+            Timber.i("[CloudRoute] turn refused: terms hold; notice raised")
             return CloudTurnResult(
                 feedback = if (resolved.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)
@@ -1497,9 +1544,22 @@ class CloudRouteSink internal constructor(
                                 // THE UTTERANCE'S LANGUAGE, not the device locale: the refusal is spoken
                                 // in the language the user spoke (spec 54287f13). Falls back to the default
                                 // line when the language is missing or unsupported.
-                                val resolvedError = resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
-                                    .takeIf { it.text.isNotBlank() }
-                                    ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
+                                // The terms refusal is the updated-terms notice speaking
+                                // (docs/specs/accounts.md, After "Not now"), not the error table:
+                                // the line follows the app's VISIBILITY — foreground says the
+                                // notice was opened, background says to open Auris — and the
+                                // notice/notification rises through [onTermsHoldEncountered]
+                                // (the transport's [onTermsOutdated] has already marked the gate).
+                                val resolvedError = if (event.code == CloudRouteErrorCodes.TERMS_OUTDATED) {
+                                    resolveLocalizedLine(
+                                        if (isAppInForeground()) KEY_TERMS_OUTDATED_FOREGROUND else KEY_TERMS_OUTDATED_BACKGROUND,
+                                        turn.sourceLanguage,
+                                    )
+                                } else {
+                                    resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
+                                        .takeIf { it.text.isNotBlank() }
+                                        ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
+                                }
                                 val spoken = resolvedError.text
                                 // Rendered already means the user was told; adding a sound would say it again.
                                 // A claim recorded EARLIER for THIS request (the refusal's discard, the
@@ -1510,6 +1570,12 @@ class CloudRouteSink internal constructor(
                                     failureAlreadyReported || failureClaim == FailureClaim.BY_SUCCESSOR -> VoiceResponse.Silent
                                     spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
                                     else -> VoiceResponse.Spoken(spoken, resolvedError.languageTag)
+                                }
+                                // The notice/notification rises only when THIS arm actually rendered the
+                                // refusal (docs/specs/accounts.md, After "Not now"): a turn another failure
+                                // already reported stays silent and must not re-offer the notice.
+                                if (event.code == CloudRouteErrorCodes.TERMS_OUTDATED && outcome !is VoiceResponse.Silent) {
+                                    onTermsHoldEncountered()
                                 }
                                 // Transport boundary: feedback/render decision made for error turn.
                                 val errorFeedbackKind = when (outcome) {
@@ -3050,6 +3116,8 @@ class CloudRouteSink internal constructor(
         private const val KEY_FEEDBACK_READBACK = "feedback.readback"
         private const val KEY_FEEDBACK_SENT = "feedback.sent"
         private const val KEY_FEEDBACK_FAILED = "feedback.failed"
+        private const val KEY_TERMS_OUTDATED_FOREGROUND = "general.terms_outdated_foreground"
+        private const val KEY_TERMS_OUTDATED_BACKGROUND = "general.terms_outdated_background"
 
         /**
          * Reference-time difference under which a converged mapping counts as ON the target, so no

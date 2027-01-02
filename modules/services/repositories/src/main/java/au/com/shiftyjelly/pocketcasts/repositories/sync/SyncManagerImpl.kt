@@ -846,6 +846,10 @@ class SyncManagerImpl @Inject constructor(
      */
     override suspend fun <T> getCacheTokenOrLogin(accountRoute: Boolean, serverCall: suspend (token: AccessToken) -> T): T {
         if (!accountRoute && isLoggedIn() && termsOutdated.outdated.value) {
+            // Held, not sent. No notice is raised here: this door serves automatic background
+            // sync too, and the spec ties the notice/notification to a held action the USER
+            // tried — the cloud voice gate and the manual-sync gestures (pull to refresh, the
+            // profile refresh button) raise it through [TermsHoldActionSignal].
             throw TermsHoldException()
         }
         if (isLoggedIn()) {

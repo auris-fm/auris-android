@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.models.type
 
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
-import java.util.Date
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

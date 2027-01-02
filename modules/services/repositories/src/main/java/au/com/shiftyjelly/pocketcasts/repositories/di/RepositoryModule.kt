@@ -96,6 +96,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManagerImpl
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldActionSignal
 import au.com.shiftyjelly.pocketcasts.repositories.transcript.HtmlParser
 import au.com.shiftyjelly.pocketcasts.repositories.transcript.JsonParser
 import au.com.shiftyjelly.pocketcasts.repositories.transcript.SrtParser
@@ -320,6 +321,10 @@ abstract class RepositoryModule {
     abstract fun bindCloudConfig(impl: SharedPreferencesCloudConfig): CloudConfig
 
     companion object {
+        @Provides
+        @Singleton
+        fun provideTermsHoldActionSignal(): TermsHoldActionSignal = TermsHoldActionSignal()
+
         /**
          * The fingerprint manager's work scope. UNSCOPED on purpose: each manager must own its own
          * scope, or cancelling one would cancel another's preparation. Dagger does not apply Kotlin

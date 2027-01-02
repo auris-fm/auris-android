@@ -1045,6 +1045,10 @@ Language: el_GR
     <string name="notification_channel_description_playback">Εμφανίζεται ενώ το Auris αναπαράγει ήχο</string>
     <string name="notification_channel_description_download">Εμφανίζεται ενώ το Auris κατεβάζει επεισόδια</string>
     <string name="notification_channel_description_sign_in_error">Εμφανίζεται όταν αποσυνδέεται στο παρασκήνιο και δεν μπορεί να συνδεθεί αυτόματα εκ νέου</string>
+    <string name="notification_channel_description_terms_hold">Εμφανίζεται όταν πρέπει πρώτα να αποδεχτείς τους ενημερωμένους Όρους πριν συνεχίσει ο βοηθός και ο συγχρονισμός</string>
+    <string name="terms_hold_notification_title">Αποδέξου τους ενημερωμένους Όρους</string>
+    <string name="terms_hold_notification_text">Ο βοηθός και ο συγχρονισμός περιμένουν την αποδοχή σου. Άνοιξε το Auris για να αποδεχτείς.</string>
+    <string name="settings_terms_hold_row">Αποδέξου τους ενημερωμένους Όρους για να χρησιμοποιήσεις τον βοηθό και τον συγχρονισμό</string>
     <string name="notification_channel_description_bookmark">Εμφανίζεται όταν προστίθεται σελιδοδείκτης χρησιμοποιώντας ακουστικά</string>
     <string name="notification_channel_description_episode">Εμφανίζεται όταν βγαίνει ένα νέο επεισόδιο</string>
     <string name="bookmark_notification_title_added">Προστέθηκε σελιδοδείκτης</string>
@@ -1461,9 +1465,8 @@ Language: el_GR
     <string name="settings_about_terms_of_serivce">Όροι υπηρεσίας</string>
     <string name="settings_about_share_with_friends">Μοιράσου με φίλους</string>
     <string name="settings_about_privacy_policy">Πολιτική απορρήτου</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">Βαθμολόγησε μας</string>
-    <string name="settings_about_share_with_friends_message">Γεια! Εδώ είναι ένας σύνδεσμος για να κατεβάσεις την Εφαρμογή Auris. Μου αρέσει πολύ και σκέφτηκα ότι μπορεί να σου αρέσει κι εσένα. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Γεια! Εδώ είναι ένας σύνδεσμος για να κατεβάσεις την Εφαρμογή Auris. Μου αρέσει πολύ και σκέφτηκα ότι μπορεί να σου αρέσει κι εσένα. \nhttps://auris.fm</string>
     <string name="settings_about_acknowledgements">Εύσημα</string>
     <string name="settings_about_legal">Νομικά και άλλα</string>
     <string name="collapsed">Συμπτυγμένο</string>
@@ -1670,7 +1673,6 @@ Language: el_GR
     <string name="settings_learn_more">Μάθε περισσότερα</string>
     <string name="settings_keep_screen_awake_summary">Αν είναι ενεργό, η οθόνη δεν θα κλειδώνει κατά την αναπαραγωγή.</string>
     <string name="settings_keep_screen_awake">Κράτα την οθόνη ενεργή</string>
-    <string name="settings_instagram">Σύνδεσμος Instagram</string>
     <string name="settings_inactive_episodes">Ανενεργά επεισόδια</string>
     <string name="settings_import_opml_toast">Εισαγωγή podcasts…</string>
     <string name="settings_opml_exporting">Εξαγωγή podcasts…</string>
@@ -1721,6 +1723,7 @@ Language: el_GR
     <string name="settings_import_choose_file">Επίλεξε ένα αρχείο OPML.</string>
     <string name="settings_view">Προβολή</string>
     <string name="settings_version">Έκδοση %1$s (%2$s)</string>
+    <string name="settings_app_icon">Εικονίδιο Εφαρμογής</string>
     <string name="settings_title_playback">Γενικά</string>
     <string name="settings_title_import_export">Εισαγωγή &amp; εξαγωγή OPML</string>
     <string name="settings_title_help">Βοήθεια &amp; σχόλια</string>
@@ -1813,7 +1816,6 @@ Language: el_GR
     <string name="settings_auto_archive_episode_limit">Όριο επεισοδίων</string>
     <string name="settings_apply_to_existing_podcasts">Εφαρμογή σε υπάρχοντα podcasts;</string>
     <string name="settings_apply_to_existing">Εφαρμογή σε υπάρχοντα</string>
-    <string name="settings_app_icon">Εικονίδιο Εφαρμογής</string>
     <string name="plus_monthly">Μηνιαία</string>
     <string name="plus_month">μήνας</string>
     <string name="plus_renews_automatically_monthly">Ανανεώνεται αυτόματα κάθε μήνα</string>

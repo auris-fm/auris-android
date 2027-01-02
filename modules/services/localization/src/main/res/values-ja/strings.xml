@@ -1071,6 +1071,10 @@ Language: ja_JP
     <string name="bookmark_notification_title_added">ブックマークを追加しました</string>
     <string name="notification_channel_description_bookmark">ヘッドフォンを使用してブックマークを追加したときに表示されます</string>
     <string name="notification_channel_description_sign_in_error">バックグラウンドでログアウトし、自動で再ログインできないときに表示されます</string>
+    <string name="notification_channel_description_terms_hold">アシスタントと同期を続けるには、先に更新された利用規約に同意する必要があるときに表示されます</string>
+    <string name="terms_hold_notification_title">更新された利用規約に同意してください</string>
+    <string name="terms_hold_notification_text">アシスタントと同期があなたの同意を待っています。Auris を開いて同意してください。</string>
+    <string name="settings_terms_hold_row">アシスタントと同期を使うには、更新された利用規約に同意してください</string>
     <string name="notification_channel_description_podcast_import">ポッドキャストのコレクションをインポート</string>
     <string name="notification_channel_description_playback">Auris の音声の再生中に表示されます</string>
     <string name="notification_channel_description_playback_error">再生中のエラー</string>
@@ -1490,9 +1494,8 @@ Language: ja_JP
     <string name="settings_about_privacy_policy">プライバシーポリシー</string>
     <string name="settings_about_terms_of_serivce">利用規約</string>
     <string name="settings_about_legal">法的情報およびその他</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">評価してください</string>
-    <string name="settings_about_share_with_friends_message">注目! このリンクから Auris アプリをダウンロードできます。とても楽しく、どなたにも気に入ってもらえると思います。\nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">注目! このリンクから Auris アプリをダウンロードできます。とても楽しく、どなたにも気に入ってもらえると思います。\nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">友達と共有する</string>
     <string name="collapsed">折りたたみ表示</string>
     <string name="expanded">展開表示</string>
@@ -1623,7 +1626,6 @@ Language: ja_JP
     <string name="settings_theme_indigo">インディゴ</string>
     <string name="settings_theme_radioactivity">放射能</string>
     <string name="settings_theme_rose">ロゼ</string>
-    <string name="settings_app_icon">アプリアイコン</string>
     <string name="settings_podcast_artwork">ポッドキャストのアートワーク</string>
     <string name="settings_theme">テーマ</string>
     <string name="settings_auto_up_next_bottom">一番下</string>
@@ -1736,6 +1738,7 @@ Language: ja_JP
     <string name="settings_website_link">サイトのリンク</string>
     <string name="settings_view">表示</string>
     <string name="settings_version">バージョン%1$s (%2$s)</string>
+    <string name="settings_app_icon">アプリアイコン</string>
     <string name="settings_use_android_light_dark_mode">Android のライト / ダークモードを使用</string>
     <string name="settings_up_next_tap_summary">オンにすると、次のエピソード待機リストでアイテムをタップすることでアイテムが再生されます。 長押しするとエピソードオプションが表示されます。</string>
     <string name="settings_up_next_tap">タップして次のエピソードを再生</string>
@@ -1804,7 +1807,6 @@ Language: ja_JP
     <string name="settings_learn_more">もっと詳しく知る</string>
     <string name="settings_keep_screen_awake_summary">オンにすると、再生中に画面がロックされなくなります。</string>
     <string name="settings_keep_screen_awake">画面を消灯しない</string>
-    <string name="settings_instagram">Instagram のリンク</string>
     <string name="settings_inactive_episodes">非アクティブなエピソード</string>
     <string name="settings_import_opml_toast">ポッドキャストをインポートしています…</string>
     <string name="settings_import_opml_title">OPML をインポート</string>

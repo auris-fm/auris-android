@@ -4,7 +4,6 @@ import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
 import com.squareup.moshi.Moshi
-import java.lang.reflect.Type
 
 internal object CloudRouteJson {
     val moshi: Moshi = Moshi.Builder().build()

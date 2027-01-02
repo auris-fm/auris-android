@@ -1071,6 +1071,10 @@ Language: zh_CN
     <string name="bookmark_notification_title_added">已添加书签</string>
     <string name="notification_channel_description_bookmark">在使用耳机添加书签时显示</string>
     <string name="notification_channel_description_sign_in_error">在已经后台注销且无法自动重新登录时显示</string>
+    <string name="notification_channel_description_terms_hold">当你需要先同意更新后的服务条款才能继续使用助理和同步时显示</string>
+    <string name="terms_hold_notification_title">请同意更新后的服务条款</string>
+    <string name="terms_hold_notification_text">助理和同步正在等待你的同意。打开 Auris 进行同意。</string>
+    <string name="settings_terms_hold_row">同意更新后的服务条款以使用助理和同步功能</string>
     <string name="notification_channel_description_podcast_import">导入播客集</string>
     <string name="notification_channel_description_playback">在 Auris 播放音频时显示</string>
     <string name="notification_channel_description_playback_error">播放时出现错误</string>
@@ -1489,9 +1493,8 @@ Language: zh_CN
     <string name="settings_about_privacy_policy">隐私政策</string>
     <string name="settings_about_terms_of_serivce">服务条款</string>
     <string name="settings_about_legal">法律及更多信息</string>
-    <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_rate_us">给我们评分</string>
-    <string name="settings_about_share_with_friends_message">嘿！ 这是下载 Auris 应用的链接。我非常喜欢这个应用，希望您也喜欢。 \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">嘿！ 这是下载 Auris 应用的链接。我非常喜欢这个应用，希望您也喜欢。 \nhttps://auris.fm</string>
     <string name="settings_about_share_with_friends">分享给朋友</string>
     <string name="collapsed">已折叠</string>
     <string name="expanded">已展开</string>
@@ -1622,7 +1625,6 @@ Language: zh_CN
     <string name="settings_theme_indigo">Indigo</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon">App 图标</string>
     <string name="settings_podcast_artwork">播客插图</string>
     <string name="settings_theme">主题</string>
     <string name="settings_auto_up_next_bottom">底部</string>
@@ -1735,6 +1737,7 @@ Language: zh_CN
     <string name="settings_website_link">网站链接</string>
     <string name="settings_view">查看</string>
     <string name="settings_version">版本 %1$s (%2$s)</string>
+    <string name="settings_app_icon">App 图标</string>
     <string name="settings_use_android_light_dark_mode">使用 Android 浅色/深色模式</string>
     <string name="settings_up_next_tap_summary">如果打开，点按“接下来播放”队列中的某个项目将播放该项目。 长按将显示剧集选项。</string>
     <string name="settings_up_next_tap">点按时播放“接下来播放”剧集</string>
@@ -1804,7 +1807,6 @@ Language: zh_CN
     <string name="settings_learn_more">了解更多</string>
     <string name="settings_keep_screen_awake_summary">如果打开，则播放时不会锁定屏幕。</string>
     <string name="settings_keep_screen_awake">保持屏幕为唤醒状态</string>
-    <string name="settings_instagram">Instagram 链接</string>
     <string name="settings_inactive_episodes">非活动剧集</string>
     <string name="settings_import_opml_toast">正在导入播客…</string>
     <string name="settings_import_opml_title">导入 OPML</string>

@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 
 import kotlin.math.PI
 import kotlin.math.sin
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
